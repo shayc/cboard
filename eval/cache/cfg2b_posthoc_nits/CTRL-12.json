@@ -1,0 +1,64 @@
+{
+  "case_id": "CTRL-12",
+  "pr_number": 2133,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg2b_posthoc_nits",
+  "findings": [
+    {
+      "explanation": "`handleLockClick` and `handleLockNotify` validate `pinCode` inconsistently and can permanently lock the user out of unlocking the board and settings:\n1. In `handleLockClick`, when `pinLockEnabled && this.state.isLocked` is true, it unconditionally opens `PinDialog` (setting `pinError: !hasValidPinCode`) and returns without unlocking\u2014even when `hasValidPinCode` is `false` (e.g., if `pinCode` is `''`, `undefined`, shorter than 4 characters, or non-numeric from synced/saved state).\n2. In `handleLockNotify`, it checks `pinLockEnabled && pinCode && pinCode.length === 4` instead of `/^\\d{4}$/.test(pinCode)`. If `pinCode` is 4 non-digit characters (e.g. `'abcd'`), `PinDialog` opens; however, `PinDialog`'s `handleChange` strips all non-digit characters (`replace(/\\D/g, '')`), so the user can never enter a matching PIN. If `pinCode` is `''` or `< 4` chars, `handleLockNotify` falls through to the multi-click countdown and then calls `handleLockClick`, which opens the un-unlockable `PinDialog` with `pinError: true`. Because `PinDialog` only submits 4-digit strings and `handlePinSubmit` checks `this.state.pinAttempt === pinCode`, the user cannot unlock.",
+      "file": "src/components/Board/Board.container.js",
+      "line_hint": "handleLockClick (lines 790-807) and handleLockNotify (lines 932-955)",
+      "severity": "major",
+      "suggested_fix": "Extract a shared `hasValidPinCode = typeof pinCode === 'string' && /^\\d{4}$/.test(pinCode)` check and use `if (pinLockEnabled && hasValidPinCode && this.state.isLocked)` in `handleLockClick` and `if (pinLockEnabled && hasValidPinCode)` in `handleLockNotify`. When `pinLockEnabled` is true without a valid 4-digit numeric PIN, fall back to the standard unlock flow instead of opening `PinDialog`.",
+      "title": "Inconsistent PIN validation can permanently lock users out of unlocking",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Inconsistent PIN validation between handleLockClick and handleLockNotify (added in this PR) can open an un-unlockable PinDialog and permanently lock the user out of unlocking."
+    },
+    {
+      "explanation": "In `Navigation.component.js`, the `pinLock` `Switch` (and `pinCode` `TextField`) are disabled when `this.state.quickUnlockActive` is true, but the `quickUnlock` `Switch` remains enabled (`disabled={false}`) and `toggleQuickUnlock` does not clear `pinLockEnabled`. If a user already has `pinLockEnabled: true` and enables `quickUnlockActive`:\n1. The `pinLock` switch immediately becomes disabled while still checked (`true`), preventing the user from turning off PIN lock without first turning off Quick Unlock.\n2. Saving persists both `quickUnlockActive: true` and `pinLockEnabled: true`.\n3. On the board, `Board.container.js` `handleLockNotify` sees `quickUnlockActive` and calls `this.handleLockClick()`, which still checks `if (pinLockEnabled && this.state.isLocked)` and opens `PinDialog` instead of unlocking\u2014breaking single-click quick unlock.",
+      "file": "src/components/Settings/Navigation/Navigation.component.js",
+      "line_hint": "toggleQuickUnlock and pinLock ListItem (lines 67-76, 296-315) and Board.container.js handleLockClick",
+      "severity": "major",
+      "suggested_fix": "Make `quickUnlockActive` and `pinLockEnabled` mutually exclusive: either disable the `quickUnlock` switch when `this.state.pinLockEnabled` is true (mirroring how `pinLock` is disabled when `quickUnlockActive` is true), or clear `pinLockEnabled: false` inside `toggleQuickUnlock` when enabling `quickUnlockActive`. Also guard `handleLockClick` in `Board.container.js` with `!quickUnlockActive` so quick unlock cannot be blocked by stale `pinLockEnabled` state.",
+      "title": "Quick Unlock and PIN Lock conflict leaves PIN switch stuck disabled and breaks single-click unlock",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The new PIN lock switch/logic added in this PR conflicts with quickUnlockActive, leaving the PIN switch stuck disabled while checked and causing handleLockClick to block quick unlock with PinDialog."
+    },
+    {
+      "explanation": "In `Navigation.component.js`, `onSubmit` computes `pinLockEnabled: navigationSettings.pinLockEnabled && hasValidPinCode` and saves immediately. Meanwhile, `TextField` only shows an error when `pinCode?.length > 0 && pinCode?.length < 4` (showing no error at all when `pinCode` is empty). If a user enables PIN lock (or edits an existing valid PIN) and clicks Save with an empty or incomplete PIN, the dialog closes normally while silently disabling `pinLockEnabled` (and still persisting the partial `pinCode`), leaving the user believing their settings are PIN-protected when they are not.",
+      "file": "src/components/Settings/Navigation/Navigation.component.js",
+      "line_hint": "onSubmit (lines 121-130) and pinCode TextField (lines 355-375)",
+      "severity": "major",
+      "suggested_fix": "When `this.state.pinLockEnabled` is true and `!/^\\d{4}$/.test(this.state.pinCode || '')`, display the validation error (including when `pinCode` is empty) and prevent `onSubmit` from saving/closing until the user enters a valid 4-digit PIN or turns off the PIN lock switch.",
+      "title": "Saving Navigation settings with an empty or partial PIN silently disables PIN lock",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The new Navigation onSubmit and PIN TextField validation added in this PR silently disable pinLockEnabled on save with an empty or partial PIN while closing the dialog without blocking or showing an error for empty PINs."
+    },
+    {
+      "explanation": "New UI message keys were added to `src/components/Settings/Navigation/Navigation.messages.js` (`pinLock`, `pinLockSecondary`, `pinCodeLabel`, `pinCodeError`, `togglePinVisibility`) and `src/components/UI/PinDialog/PinDialog.messages.js` (`title`, `description`, `incorrectPin`, `cancel`, `unlock`, `togglePinVisibility`), including `aria-label` strings, but `src/translations/src/cboard.json` was not updated in this PR. Per project conventions, missing keys in `src/translations/src/cboard.json` prevent Crowdin from picking up the new strings for translation.",
+      "file": "src/components/UI/PinDialog/PinDialog.messages.js",
+      "line_hint": "PinDialog.messages.js (lines 1-28) and Navigation.messages.js (lines 24-40, 119-122)",
+      "severity": "minor",
+      "suggested_fix": "Add all 11 new message definitions from `Navigation.messages.js` and `PinDialog.messages.js` to `src/translations/src/cboard.json` and run `node scripts/check-messages.js` to verify 0 missing messages.",
+      "title": "New UI message keys are missing from src/translations/src/cboard.json",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The new UI message keys added in Navigation.messages.js and PinDialog.messages.js by this PR were not added to src/translations/src/cboard.json, breaking Crowdin i18n extraction for these strings."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 29644,
+    "est_output_tokens_flash": 1730,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg0_baseline"
+  }
+}

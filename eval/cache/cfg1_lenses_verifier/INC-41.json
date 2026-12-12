@@ -1,0 +1,37 @@
+{
+  "case_id": "INC-41",
+  "pr_number": 1182,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "`getVoiceLabel` evaluates `const isSerbianVoice = voice.lang?.startsWith('sr');` before the `if (!voice) { return undefined; }` null-guard. Although `voice.lang` uses optional chaining, `voice` itself is dereferenced unconditionally. `Speech.component.js` guards `voice` with `voice && ...` elsewhere (lines 102, 118, 123, 139) and `getVoiceLabel` explicitly handles `!voice`, showing `voice` can be `null` or `undefined` at runtime (for example, before voices finish loading or when no voice matches). Calling `getVoiceLabel(voice)` on line 98 in that state throws `TypeError: Cannot read properties of null/undefined (reading 'lang')` and crashes the Speech settings view.",
+      "file": "src/components/Settings/Speech/Speech.component.js",
+      "line_hint": "getVoiceLabel (lines 52-56)",
+      "severity": "major",
+      "suggested_fix": "Move `const isSerbianVoice = voice.lang?.startsWith('sr');` below the `if (!voice)` guard (or use `voice?.lang?.startsWith('sr')`):\n```js\nconst getVoiceLabel = voice => {\n  if (!voice) {\n    return undefined;\n  }\n  const isSerbianVoice = voice.lang?.startsWith('sr');\n  ...\n```",
+      "title": "Null/undefined dereference of `voice` in `getVoiceLabel` before the `!voice` guard"
+    },
+    {
+      "explanation": "`localizeSerbianVoicesNames` checks `if (voiceLang?.startsWith('sr'))`, but `getNativeNameOfDialect` only handles exact matches `'sr-ME'`, `'sr-SP'`, and `'sr-RS'` and has no fallback return value. For any other Serbian language tag (such as `'sr'`, `'sr-Latn-RS'`, `'sr-Cyrl-RS'`, `'sr_RS'`, or `'sr-BA'`), `getNativeNameOfDialect(voiceLang)` returns `undefined`, turning `voice.name` into `\"${voiceName} - undefined\"`. Additionally, if neither `name` nor `DisplayName` was present on the TTS voice object, `voiceName` is `undefined`, producing `\"undefined - ...\"`. Because `getVoiceLabel` also omits `voiceURI` when `voice.lang?.startsWith('sr')`, users see the raw `\"undefined\"` string in the Speech settings UI.",
+      "file": "src/providers/SpeechProvider/SpeechProvider.actions.js",
+      "line_hint": "localizeSerbianVoicesNames inside getVoices (lines 162-172, 198)",
+      "severity": "minor",
+      "suggested_fix": "Return `voiceName` unchanged when `voiceName` is falsy or when `getNativeNameOfDialect(voiceLang)` does not match a known dialect:\n```js\nconst localizeSerbianVoicesNames = (voiceName, voiceLang) => {\n  if (!voiceName || !voiceLang?.startsWith('sr')) {\n    return voiceName;\n  }\n  const getNativeNameOfDialect = lang => {\n    if (lang === 'sr-ME') return 'Crnogorski jezik';\n    if (lang === 'sr-SP') return '\u0421\u0440\u043f\u0441\u043a\u0438 \u0458\u0435\u0437\u0438\u043a';\n    if (lang === 'sr-RS') return 'Srpski jezik';\n    return null;\n  };\n  const nativeName = getNativeNameOfDialect(voiceLang);\n  return nativeName ? `${voiceName} - ${nativeName}` : voiceName;\n};\n```",
+      "title": "`getNativeNameOfDialect` returns `undefined` for non-exact `sr*` locale tags, producing `\"<voiceName> - undefined\"` in `voice.name`"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 18731,
+    "est_output_tokens_flash": 2534,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 6,
+    "post_verifier_count": 2
+  }
+}

@@ -1,0 +1,62 @@
+{
+  "case_id": "INC-10",
+  "pr_number": 2015,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg7_base_callers",
+  "findings": [
+    {
+      "explanation": "`tts.js` calls `initElevenLabsEngine()` at top-level module evaluation time, which invokes `getStore().getState()` and reads `speech.elevenLabsApiKey`. This violates Cboard's startup invariant against reading the Redux store or initializing TTS engines during module import: when `tts.js` is imported before `configureStore()` has run (e.g., via action/component imports during app bootstrap or in unit tests), `getStore()` is not yet initialized and `store.getState()` throws a `TypeError`, crashing app startup to a blank screen. Even if a store exists at import time, `redux-persist` rehydration and `LOGIN_SUCCESS` have not occurred yet, so `elevenLabsApiKey` is still `''` and stored user keys are never loaded into `elevenLabsEngine` on startup or login.",
+      "file": "src/providers/SpeechProvider/tts.js",
+      "line_hint": "initElevenLabsEngine (lines 53-62) and top-level call at line 85",
+      "severity": "critical",
+      "suggested_fix": "Remove the top-level `initElevenLabsEngine()` call from `tts.js`. Initialize `elevenLabsEngine` after Redux store creation/rehydration (for example, in `SpeechProvider.container.js` or `Speech.container.js` `componentDidMount` and when `LOGIN_SUCCESS` updates the key) or lazily inside `tts.js` methods when `store.getState().speech?.elevenLabsApiKey` is needed.",
+      "title": "Module-level Redux store read and engine initialization in `tts.js` can crash startup and misses rehydrated keys",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Top-level module execution of initElevenLabsEngine() in tts.js calls getStore().getState() during module import, which can throw a TypeError if the store is not yet configured and misses persisted/login-loaded API keys. Both initElevenLabsEngine() and its top-level invocation were added by this PR."
+    },
+    {
+      "explanation": "In `tts.js`, `initElevenLabsEngine()` only calls `elevenLabsEngine.initialize(elevenLabsApiKey)` when `elevenLabsApiKey` is truthy. When a user clears their API key via `handleUpdateElevenLabsApiKey('')` in `Speech.container.js`, `changeElevenLabsApiKey('')` clears Redux state, and `tts.reinitializeElevenLabs()` invokes `initElevenLabsEngine()`, which skips the `if (elevenLabsApiKey)` branch without calling `elevenLabsEngine.reset()`. As a result, `elevenLabsEngine` keeps using the old API key. In addition, `ElevenLabsEngine.isInitialized()` checks `this.apiKey !== null`, so calling `initialize('')` or `initialize(undefined)` causes `isInitialized()` to erroneously return `true`.",
+      "file": "src/providers/SpeechProvider/engine/elevenlabs.js",
+      "line_hint": "initialize / isInitialized (lines 8-14) and initElevenLabsEngine in src/providers/SpeechProvider/tts.js (lines 53-62)",
+      "severity": "major",
+      "suggested_fix": "In `initElevenLabsEngine()`, add an `else` branch that calls `elevenLabsEngine.reset()` when `elevenLabsApiKey` is empty/falsy. In `ElevenLabsEngine`, update `initialize(apiKey)` to set `this.apiKey = apiKey || null` and `isInitialized()` to return `Boolean(this.apiKey)`.",
+      "title": "Clearing the ElevenLabs API key does not reset `elevenLabsEngine`, and `isInitialized()` treats empty/undefined keys as initialized",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "initElevenLabsEngine() does not call elevenLabsEngine.reset() when elevenLabsApiKey is falsy/cleared, leaving stale keys active, and ElevenLabsEngine.isInitialized() checks `this.apiKey !== null`, causing empty/undefined keys to be treated as initialized. Both elevenlabs.js and initElevenLabsEngine() were introduced by this PR."
+    },
+    {
+      "explanation": "In `synthesizeSpeechElevenLabs`, when `settings.model_id` is omitted, the request body defaults `model_id` to `'elevenlabs_multilingual_v2'`. ElevenLabs' multilingual v2 model ID is `'eleven_multilingual_v2'`. Sending an invalid `model_id` causes `/v1/text-to-speech/${voiceId}` requests to fail with an API error.",
+      "file": "src/providers/SpeechProvider/engine/elevenlabs.js",
+      "line_hint": "synthesizeSpeechElevenLabs (line 68)",
+      "severity": "major",
+      "suggested_fix": "Change the default `model_id` from `'elevenlabs_multilingual_v2'` to `'eleven_multilingual_v2'`.",
+      "title": "Incorrect default `model_id` (`elevenlabs_multilingual_v2`) breaks ElevenLabs TTS synthesis",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "synthesizeSpeechElevenLabs defaults model_id to 'elevenlabs_multilingual_v2' instead of ElevenLabs' valid 'eleven_multilingual_v2', causing TTS synthesis API requests to fail. This code is in elevenlabs.js, which was added by this PR."
+    },
+    {
+      "explanation": "`Speech.container.js` has several wiring/implementation issues in the new code:\n1. In `render()`, `elevenLabsApiKey` is destructured from `speech.options` (`options: { voiceURI, pitch, rate, elevenLabsApiKey }`), whereas `SpeechProvider.reducer.js` stores `elevenLabsApiKey` directly on `state.speech` (so `elevenLabsApiKey` in `render()` is always `undefined` and unused).\n2. `handleUpdateElevenLabsApiKey` does `await this.updateSettings('elevenLabsApiKey', apiKey)`, but `updateSettings()` uses `setTimeout` and returns `undefined`, so `await` resolves immediately before the API request runs.\n3. `src/api/api.js` imports `ELEVENLABS_API_BASE_URL` and `ELEVENLABS_DEFAULT_TIMEOUT` without using them, and `ELEVENLABS_DEFAULT_TIMEOUT` is not used to time out `fetch` requests in `src/providers/SpeechProvider/engine/elevenlabs.js`.",
+      "file": "src/components/Settings/Speech/Speech.container.js",
+      "line_hint": "handleUpdateElevenLabsApiKey (lines 51-60) and render (lines 132-135); also src/api/api.js (lines 10-11)",
+      "severity": "minor",
+      "suggested_fix": "Remove the unused `elevenLabsApiKey` destructuring from `speech.options` in `Speech.container.js` `render()` (read from `this.props.speech.elevenLabsApiKey` if needed), remove unused `ELEVENLABS_API_BASE_URL`/`ELEVENLABS_DEFAULT_TIMEOUT` imports from `src/api/api.js`, and either apply `ELEVENLABS_DEFAULT_TIMEOUT` via `AbortController` in `elevenlabs.js` or remove the unused constant. If callers need to await `updateSettings`, return a Promise from `updateSettings`.",
+      "title": "Wrong destructuring path, ineffective `await` on `updateSettings`, and unused ElevenLabs constants",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR adds a wrong destructuring path (reading elevenLabsApiKey from speech.options instead of state.speech), introduces handleUpdateElevenLabsApiKey awaiting updateSettings() even though updateSettings() returns undefined and schedules a setTimeout, and adds/imports ELEVENLABS_DEFAULT_TIMEOUT without wiring it to fetch requests in elevenlabs.js. All of these defects are in lines added by this PR."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 33719,
+    "est_output_tokens_flash": 1697,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

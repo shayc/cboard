@@ -1,0 +1,48 @@
+{
+  "case_id": "CTRL-15",
+  "pr_number": 2082,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [
+    {
+      "category": "bug",
+      "explanation": "In `tts.js`, `getTtsDefaultEngine()` returns `synth.getDefaultEngine() || {}`, meaning `defaultEngine.name` can be `undefined` if the device/plugin does not report a default engine. Because the new guard in `SpeechProvider.container.js` requires `defaultEngine && defaultEngine.name` to be truthy, `setTtsEngine(ttsEngine.name)` is skipped when `defaultEngine.name` is missing, preventing a user's saved Android TTS engine from being restored on startup.",
+      "file": "src/providers/SpeechProvider/SpeechProvider.container.js",
+      "line_hint": "componentDidMount (lines 43-56)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Only skip `setTtsEngine` when `defaultEngine.name` is known to match `ttsEngine.name`, e.g. `if (ttsEngine && ttsEngine.name && ttsEngine.name !== (defaultEngine && defaultEngine.name))`.",
+      "title": "Saved Android TTS engine is skipped if defaultEngine.name is missing"
+    },
+    {
+      "category": "bug",
+      "explanation": "In `setTtsEngine`, `timeoutId = setTimeout(...)` is scheduled before calling `synth.setEngine(...)`. If `synth.setEngine` throws synchronously (for example if `synth` is undefined or lacks `setEngine`), the Promise rejects immediately without clearing `timeoutId`, leaving a dangling 7-second timer that logs a misleading timeout warning.",
+      "file": "src/providers/SpeechProvider/tts.js",
+      "line_hint": "setTtsEngine",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Wrap the `synth.setEngine(...)` call in a `try/catch` inside the `Promise` executor that sets `callbackExecuted = true`, calls `clearTimeout(timeoutId)`, and calls `reject(err)`.",
+      "title": "Dangling timeout timer if synth.setEngine throws synchronously"
+    },
+    {
+      "category": "nit",
+      "explanation": "`setTtsEngine` adds `console.log('[TTS] Setting engine to:', ...)` and `console.log('[TTS] setEngine callback received, voices:', ...)` debug logs that will print in production builds.",
+      "file": "src/providers/SpeechProvider/tts.js",
+      "line_hint": "setTtsEngine",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Remove the `console.log` statements from `setTtsEngine`.",
+      "title": "Leftover [TTS] debug console.log statements in setTtsEngine"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 6474,
+    "est_output_tokens_flash": 560,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

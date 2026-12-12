@@ -1,0 +1,17 @@
+{
+  "config_id": "cfg11_targeted_callers",
+  "mode": "baseline",
+  "split_nits": false,
+  "posthoc_split_nits": false,
+  "posthoc_verify_triage": true,
+  "seed_from_config": null,
+  "sibling_hunt": false,
+  "use_review_md": true,
+  "review_md_sha256": "20c03b077a345c6d",
+  "include_callers": "targeted",
+  "require_counterexample": false,
+  "model": "flash",
+  "escalate_risk_model": "pro",
+  "anonymize": false,
+  "total_cases": 79
+}

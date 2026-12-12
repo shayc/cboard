@@ -1,0 +1,88 @@
+{
+  "case_id": "INC-40",
+  "pr_number": 1301,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [
+    {
+      "category": "bug",
+      "explanation": "Existing users have saved `navigationSettings` without a `navigationButtonsStyle` key (`undefined`), and no migration was added. In `Board.component.js`, `isNavigationButtonsOnTheSide` evaluates `navigationSettings.navigationButtonsStyle === NAVIGATION_BUTTONS_STYLE_SIDES`, which is `false` when `navigationButtonsStyle` is `undefined`, rendering the old top/bottom buttons. Meanwhile, `Navigation.component.js` falls back to `NAVIGATION_BUTTONS_STYLES[0].value` (`'sides'`) when rendering the `<Select>` value without updating state, so Settings displays \"On the sides\" as selected (even after saving without changing the dropdown) while the board still renders \"On top\".",
+      "file": "src/components/Board/Board.component.js",
+      "line_hint": "L320-L322 (isNavigationButtonsOnTheSide in render)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Treat `undefined` `navigationButtonsStyle` as the default `'sides'` in `Board.component.js` (`(navigationSettings.navigationButtonsStyle || NAVIGATION_BUTTONS_STYLE_SIDES) === NAVIGATION_BUTTONS_STYLE_SIDES`), and ensure `Navigation.component.js` initializes/saves `NAVIGATION_BUTTONS_STYLE_SIDES` when `navigationButtonsStyle` is `undefined` (or add a state migration in `src/reducers.js`).",
+      "title": "Undefined navigationButtonsStyle for existing users renders 'top' layout while Settings shows 'On the sides'"
+    },
+    {
+      "category": "bug",
+      "explanation": "`NAVIGATION_BUTTONS_STYLES` hardcodes English labels `'On the sides'` and `'On top'`, and `Navigation.component.js` renders `{style?.name}` directly inside `<MenuItem>` instead of using `defineMessages` in `Navigation.messages.js`, `<FormattedMessage>`, and `src/translations/src/cboard.json`. As a result, these dropdown options remain untranslated in English across all non-English locales.",
+      "file": "src/components/Settings/Navigation/Navigation.constants.js",
+      "line_hint": "L4-L7 (NAVIGATION_BUTTONS_STYLES) and Navigation.component.js L118-L122",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Define i18n messages for `'On the sides'` and `'On top'` in `Navigation.messages.js` and `src/translations/src/cboard.json`, reference those message descriptors in `NAVIGATION_BUTTONS_STYLES`, and render them with `<FormattedMessage>` inside `<MenuItem>`.",
+      "title": "Navigation buttons style dropdown options are hardcoded in English and not localized"
+    },
+    {
+      "category": "bug",
+      "explanation": "The PR removed `!isSelecting` from the `active` prop of `<ScrollButtons>`. When `bigScrollButtonsActive` is enabled and `isNavigationButtonsOnTheSide` is `false` (i.e., `'top'` mode or existing users with `undefined`), entering edit mode (`isSelecting === true`) on a scrollable fixed board renders `.NavigationButton.bottom` (`bottom: 0; left: 50%; z-index: 1000`) directly on top of `.EditGridButtons.bottom` (`bottom: 6px; left: 50%; z-index: 1000`), causing the two controls to overlap.",
+      "file": "src/components/Board/Board.component.js",
+      "line_hint": "L490-L501 (ScrollButtons active prop)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Gate `ScrollButtons`'s `active` prop with `(!isSelecting || isNavigationButtonsOnTheSide)` so top/bottom scroll buttons remain hidden during edit mode while side scroll buttons can stay visible.",
+      "title": "Removing !isSelecting from ScrollButtons overlaps EditGridButtons at the bottom in 'top' mode"
+    },
+    {
+      "category": "bug",
+      "explanation": "In side-button mode, disabled buttons (`NavigationButtons` when `navHistory.length <= 2` or `<= 1`, and `ScrollButtons` when `!props.isScroll || isScrollTop` or `isScrollDown`) stay in the DOM and are disabled only via `.SideNavigationButton.disable { pointer-events: none; }` on the parent `<div>`. The inner `<button>` elements do not have the `disabled` attribute, so keyboard users (`Tab` + `Enter`/`Space`) and screen reader/switch users can still focus and invoke `toRootBoard`, `previousBoard`, `scrollUp`, or `scrollDown`.",
+      "file": "src/components/NavigationButtons/NavigationButtons.component.js",
+      "line_hint": "L40-L54 (and ScrollButtons.js L97-L110)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Add the `disabled` attribute to the `<button>` elements in both `NavigationButtons.component.js` and `ScrollButtons.js` using the same conditions that apply the `disable` class.",
+      "title": "Disabled side navigation and scroll buttons remain focusable and clickable via keyboard/assistive tech"
+    },
+    {
+      "category": "bug",
+      "explanation": "`.SideNavigationButtonsContainer` specifies `position: fixed; top: 160px; bottom: 0px;` without `left: 0`. In `Board.component.js`, `<NavigationButtons>` is rendered directly inside `.Board` (outside `.Board__tiles`, which sets `direction: ltr`). In RTL languages (`direction: rtl`), a `position: fixed` element with `left: auto; right: auto` resolves its horizontal offset from its RTL static position, placing the back buttons on the right edge (`right: 0`), overlapping `ScrollButtons` while leaving the 5rem `CABackButtonOnTheSides` `margin-left` empty.",
+      "file": "src/components/NavigationButtons/NavigationButtons.css",
+      "line_hint": "L93-L105 (.SideNavigationButtonsContainer)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Add `left: 0;` to `.SideNavigationButtonsContainer` (or add a modifier class like `.SideNavigationButtonsContainer.BackButtons { left: 0; }` matching `.SideNavigationButtonsContainer.ScrollButtons { right: 0; }`).",
+      "title": ".SideNavigationButtonsContainer omits left: 0, placing back buttons on the right in RTL locales"
+    },
+    {
+      "category": "bug",
+      "explanation": "`NavigationButtons` and `ScrollButtons` are deactivated when `isSaving` or `this.props.scannerSettings.active` is true, but `#BoardTilesContainer` still receives `CABackButtonOnTheSides` (`margin-left: 5rem`) and `ScrollButtonsOnTheSides` (`margin-right: 5rem`), leaving empty 5rem margins around the board while the side buttons are not rendered.",
+      "file": "src/components/Board/Board.component.js",
+      "line_hint": "L423-L436 (#BoardTilesContainer className)",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Include `!isSaving && !this.props.scannerSettings.active` in the `CABackButtonOnTheSides` and `ScrollButtonsOnTheSides` conditions on `#BoardTilesContainer`.",
+      "title": "Side button margins remain on #BoardTilesContainer when scanner is active or board is saving"
+    },
+    {
+      "category": "nit",
+      "explanation": "`classPreviousBoardButton` (`SideButtonPreviousBoard`, `navHistory.length > 2`) is assigned to the `toRootBoard` (`FirstPageIcon`) button, while `classToRootBoardButton` (`SideButtonToRootBoard`, `navHistory.length > 1`) is assigned to the `previousBoard` (`ChevronLeftIcon`) button. Additionally, `NavigationButtons.css` includes a commented-out CSS block inside `@media (max-width: 480px)`.",
+      "file": "src/components/NavigationButtons/NavigationButtons.component.js",
+      "line_hint": "L19-L54 (and NavigationButtons.css L134-L139)",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Rename the variables and CSS classes so `ToRootBoard` corresponds to `toRootBoard` and `PreviousBoard` corresponds to `previousBoard`, and remove the commented-out CSS block in `NavigationButtons.css`.",
+      "title": "Swapped PreviousBoard/ToRootBoard class names and leftover commented CSS"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 16884,
+    "est_output_tokens_flash": 1846,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

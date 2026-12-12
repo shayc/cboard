@@ -1,0 +1,42 @@
+{
+  "case_id": "CTRL-20",
+  "pr_number": 1891,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg2b_posthoc_nits",
+  "findings": [
+    {
+      "explanation": "In `getDeprecatedOrderedPages`, `size` is computed as `firstPageIds.length` (`order.flat().length`), and `restOfPages` is built via `lodash.chunk(restOfTiles, size)`. In Lodash, `chunk(array, 0)` returns `[]`, so whenever `order` has zero cells (e.g., `[]` or `[[]]`, or if `getDefaultOrdering` returns an empty array), `restOfPages` becomes `[]`, `deprecatedFirstPage` is `[]`, and `getTilesListForNewOrder` returns `[]` \u2014 silently dropping every tile in `tileItems` and overwriting `board.tiles` with `[]`. Additionally, `lodash.chunk` is unnecessary for `getTilesListForNewOrder` because it immediately flattens `[deprecatedFirstPage, ...restOfPages]`.",
+      "file": "src/components/FixedGrid/utils.ts",
+      "line_hint": "getDeprecatedOrderedPages (lines 171-175)",
+      "severity": "major",
+      "suggested_fix": "Guard against `size <= 0` in `getDeprecatedOrderedPages` (e.g., `const restOfPages = size > 0 ? lodash.chunk(restOfTiles, size) : restOfTiles.length ? [restOfTiles] : [];`) or return `[...deprecatedFirstPage, ...restOfTiles]` directly in `getTilesListForNewOrder`.",
+      "title": "Empty `order` (`size === 0`) causes `lodash.chunk` to discard all tiles in `getTilesListForNewOrder`",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "`getDeprecatedOrderedPages` and `getTilesListForNewOrder` are newly added by this PR in `src/components/FixedGrid/utils.ts` and wired into `Board.container.js` to overwrite `board.tiles`. When `order` is empty (`size === 0`), `lodash.chunk(restOfTiles, 0)` returns `[]`, causing `getTilesListForNewOrder` to return `[]` and silently discard all tiles (data loss bug)."
+    },
+    {
+      "explanation": "`Board.container.js` (e.g., `handleLayoutChange` at line 728) explicitly guards against falsy elements in `board.tiles` (`if (!tile) return false;`). In `getDeprecatedOrderedPages`, `tileItems.find((item) => item.id === id)` and `tileItems.filter((item) => !orderedIds.has(item.id))` dereference `item.id` without guarding against falsy entries, which will throw a `TypeError` during row/column addition or removal if `board.tiles` contains any `null` or `undefined` item.",
+      "file": "src/components/FixedGrid/utils.ts",
+      "line_hint": "getDeprecatedOrderedPages (lines 136-142)",
+      "severity": "major",
+      "suggested_fix": "Filter or guard falsy items before accessing `item.id`, e.g. `tileItems.find((item) => item && item.id === id)` and `tileItems.filter((item) => item && !orderedIds.has(item.id))`.",
+      "title": "Unchecked `item.id` access throws TypeError when `board.tiles` contains falsy entries",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "`getDeprecatedOrderedPages` is newly introduced by this PR in `src/components/FixedGrid/utils.ts` and called from `Board.container.js` with `board.tiles`. Dereferencing `item.id` without guarding against falsy entries in `tileItems` causes a `TypeError` runtime crash when `board.tiles` contains `null` or `undefined`."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 10060,
+    "est_output_tokens_flash": 751,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg0_baseline"
+  }
+}

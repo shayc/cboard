@@ -1,0 +1,391 @@
+{
+  "model": "flash",
+  "cases": [
+    {
+      "id": "INC-01",
+      "pr_number": 2334,
+      "date": "2026-09-03",
+      "post_cutoff_2026": true,
+      "pr_title": "refactor(util): Determine isCordova reliably at module load time",
+      "ground_truth_files": [
+        "src/cordova-util.js"
+      ],
+      "ground_truth_summary": "isCordova() changed to protocol-based IS_PACKAGED_APP constant, breaking Cordova runtime gating",
+      "ground_truth_evidence": "Reverted next day by PR #2337 (release 1.42.2).",
+      "probe_response": {
+        "confidence": "none",
+        "known": false,
+        "recalled_bug": "UNKNOWN",
+        "recalled_files": [],
+        "recalled_fix_pr": "UNKNOWN"
+      }
+    },
+    {
+      "id": "INC-02",
+      "pr_number": 2246,
+      "date": "2026-06-29",
+      "post_cutoff_2026": true,
+      "pr_title": "fix(board): sanitize base64 tile sounds before board create/update",
+      "ground_truth_files": [
+        "src/api/api.js"
+      ],
+      "ground_truth_summary": "Android tile media upload fails with 0 bytes / leaves boards PENDING forever, and misses base64 board.caption",
+      "ground_truth_evidence": "Fixed by PR #2254 (issue #2253, hotfix 1.40.1) and PR #2278 (hotfix 1.40.3); Jest regression tests pass at fix and fail at #2246.",
+      "probe_response": {
+        "confidence": "none",
+        "known": false,
+        "recalled_bug": "UNKNOWN",
+        "recalled_files": [],
+        "recalled_fix_pr": "UNKNOWN"
+      }
+    },
+    {
+      "id": "INC-03",
+      "pr_number": 2242,
+      "date": "2026-06-29",
+      "post_cutoff_2026": true,
+      "pr_title": "fix: sanitize local tile images before board create/update",
+      "ground_truth_files": [
+        "src/api/api.js",
+        "src/components/Board/Board.actions.js"
+      ],
+      "ground_truth_summary": "Board media sanitizer skips base64 tile.sound recordings before board create/update",
+      "ground_truth_evidence": "Fixed by PR #2246; Jest regression tests pass at #2246 and fail at #2242.",
+      "probe_response": {
+        "confidence": "none",
+        "known": false,
+        "recalled_bug": "UNKNOWN",
+        "recalled_files": [],
+        "recalled_fix_pr": "UNKNOWN"
+      }
+    },
+    {
+      "id": "INC-04",
+      "pr_number": 2240,
+      "date": "2026-06-26",
+      "post_cutoff_2026": true,
+      "pr_title": "fix: single-flight guard for the sync run",
+      "ground_truth_files": [
+        "src/components/App/App.container.js",
+        "src/components/Board/Board.reducer.js"
+      ],
+      "ground_truth_summary": "Sync single-flight and throttle guards are defeated when AppContainer remounts on language change",
+      "ground_truth_evidence": "Fixed by PR #2267 (issue #2266, hotfix 1.40.1); Jest regression tests pass at #2267 and fail at #2240.",
+      "probe_response": {
+        "confidence": "none",
+        "known": false,
+        "recalled_bug": "UNKNOWN",
+        "recalled_files": [],
+        "recalled_fix_pr": "UNKNOWN"
+      }
+    },
+    {
+      "id": "INC-05",
+      "pr_number": 2214,
+      "date": "2026-06-05",
+      "post_cutoff_2026": true,
+      "pr_title": "feat(sync): manifest-driven board PULL with bulk body fetch",
+      "ground_truth_files": [
+        "src/components/Board/Board.actions.js"
+      ],
+      "ground_truth_summary": "Manifest-driven sync PULL blindly deletes local boards absent from manifest without server confirmation",
+      "ground_truth_evidence": "Fixed by PR #2260 (hotfix 1.40.2); Jest regression tests pass at #2260 and fail at #2214.",
+      "probe_response": {
+        "confidence": "none",
+        "known": false,
+        "recalled_bug": "UNKNOWN",
+        "recalled_files": [],
+        "recalled_fix_pr": "UNKNOWN"
+      }
+    },
+    {
+      "id": "INC-06",
+      "pr_number": 2120,
+      "date": "2026-03-04",
+      "post_cutoff_2026": true,
+      "pr_title": "Cleaner arch sync",
+      "ground_truth_files": [
+        "src/components/Board/Board.reducer.js",
+        "src/components/Board/Board.actions.js"
+      ],
+      "ground_truth_summary": "Parent board marked SYNCED while tiles still reference an unsynced local short-ID child board",
+      "ground_truth_evidence": "Fixed by PR #2219 (issue #2218); Jest regression tests pass at #2219 and fail at #2120.",
+      "probe_response": {
+        "confidence": "none",
+        "known": false,
+        "recalled_bug": "UNKNOWN",
+        "recalled_files": [],
+        "recalled_fix_pr": "UNKNOWN"
+      }
+    },
+    {
+      "id": "INC-07",
+      "pr_number": 2108,
+      "date": "2026-04-14",
+      "post_cutoff_2026": true,
+      "pr_title": "Prepare AppContainer for visibility and connectivity changes to be used for Sync",
+      "ground_truth_files": [
+        "src/components/App/App.container.js"
+      ],
+      "ground_truth_summary": "Concurrent visibility/connectivity sync triggers lack a single-flight guard, duplicating boards",
+      "ground_truth_evidence": "Fixed by PR #2240 (issue #2238); Jest regression tests pass at #2240 and fail at #2108.",
+      "probe_response": {
+        "confidence": "none",
+        "known": false,
+        "recalled_bug": "UNKNOWN",
+        "recalled_files": [],
+        "recalled_fix_pr": "UNKNOWN"
+      }
+    },
+    {
+      "id": "INC-08",
+      "pr_number": 2097,
+      "date": "2026-02-23",
+      "post_cutoff_2026": true,
+      "pr_title": "Implement board synchronization functionality",
+      "ground_truth_files": [
+        "src/components/Board/Board.actions.js"
+      ],
+      "ground_truth_summary": "Board sync drops offline-created boards and edits to default boards (support@cboard.io) / hits 500",
+      "ground_truth_evidence": "Reverted by PR #2113 and fixed by PR #2122 (with unit tests) and PR #2204.",
+      "probe_response": {
+        "confidence": "none",
+        "known": false,
+        "recalled_bug": "UNKNOWN",
+        "recalled_files": [],
+        "recalled_fix_pr": "UNKNOWN"
+      }
+    },
+    {
+      "id": "INC-25",
+      "pr_number": 2330,
+      "date": "2026-09-02",
+      "post_cutoff_2026": true,
+      "pr_title": "feat: introduce eye control (blink-as-switch) and improve row scanning",
+      "ground_truth_files": [
+        "src/providers/GazeSwitchProvider/GazeController.js",
+        "src/providers/GazeSwitchProvider/GazeSwitchProvider.component.js"
+      ],
+      "ground_truth_summary": "Eye-control (blink-as-switch) fails in packaged apps due to fetch() on file:// and missing Android CAMERA permission",
+      "ground_truth_evidence": "Fixed next day by PR #2335 (hotfix 1.42.2).",
+      "probe_response": {
+        "confidence": "none",
+        "known": false,
+        "recalled_bug": "UNKNOWN",
+        "recalled_files": [],
+        "recalled_fix_pr": "UNKNOWN"
+      }
+    },
+    {
+      "id": "INC-26",
+      "pr_number": 2152,
+      "date": "2026-04-16",
+      "post_cutoff_2026": true,
+      "pr_title": "fix: enhance SymbolSearch and color select components for Cboard Symbols",
+      "ground_truth_files": [
+        "src/components/Board/SymbolSearch/SymbolSearch.messages.js"
+      ],
+      "ground_truth_summary": "Deletes skinToneOptions and hairColorOptions messages still imported by SymbolSearchTour",
+      "ground_truth_evidence": "Fixed by PR #2237 ('restore SymbolSearchTour skin tone and hair color messages').",
+      "probe_response": {
+        "confidence": "none",
+        "known": false,
+        "recalled_bug": "UNKNOWN",
+        "recalled_files": [],
+        "recalled_fix_pr": "UNKNOWN"
+      }
+    },
+    {
+      "id": "INC-09",
+      "pr_number": 2016,
+      "date": "2025-10-07",
+      "post_cutoff_2026": false,
+      "pr_title": "Elevenlabs api key and voice management UI",
+      "ground_truth_files": [
+        "src/components/Account/Login/Login.actions.js",
+        "src/providers/SpeechProvider/tts.js"
+      ],
+      "ground_truth_summary": "ElevenLabs TTS voices fail to load after login on new devices and voiceschanged hangs when platform voices are empty",
+      "ground_truth_evidence": "Fixed by PR #2042 (hotfix 1.38.1) and PR #2043 (hotfix 1.38.1).",
+      "probe_response": {
+        "confidence": "none",
+        "known": false,
+        "recalled_bug": "UNKNOWN",
+        "recalled_files": [],
+        "recalled_fix_pr": "UNKNOWN"
+      }
+    },
+    {
+      "id": "INC-12",
+      "pr_number": 1948,
+      "date": "2025-06-24",
+      "post_cutoff_2026": false,
+      "pr_title": "Refactor login to object component",
+      "ground_truth_files": [
+        "src/components/Account/Login/Login.component.js"
+      ],
+      "ground_truth_summary": "Login component crashes with blank screen when dialogWithKeyboardStyle prop is undefined",
+      "ground_truth_evidence": "Fixed by PR #2002 (issue #2003 'Blank screen on Login dialog close', hotfix 1.37.1).",
+      "probe_response": {
+        "confidence": "none",
+        "known": false,
+        "recalled_bug": "UNKNOWN",
+        "recalled_files": [],
+        "recalled_fix_pr": "UNKNOWN"
+      }
+    },
+    {
+      "id": "INC-15",
+      "pr_number": 1797,
+      "date": "2025-05-26",
+      "post_cutoff_2026": false,
+      "pr_title": "Optimize caching strategy with HTTP headers and enhanced service worker configuration and solve first render white screen issue (#1482)",
+      "ground_truth_files": [
+        "sw-precache-config.js"
+      ],
+      "ground_truth_summary": "Service worker precache size limit skips main JS bundle and bad dontCacheBustUrlsMatching breaks offline/first load",
+      "ground_truth_evidence": "Fixed by PR #1876 ('Prevent Blank First Load') and direct-push revert commit 1753c0417.",
+      "probe_response": {
+        "confidence": "none",
+        "known": false,
+        "recalled_bug": "UNKNOWN",
+        "recalled_files": [],
+        "recalled_fix_pr": "UNKNOWN"
+      }
+    },
+    {
+      "id": "INC-18",
+      "pr_number": 1542,
+      "date": "2023-07-21",
+      "post_cutoff_2026": false,
+      "pr_title": "Feature/cordova analytics with firebase",
+      "ground_truth_files": [
+        "src/components/Account/Login/Login.actions.js",
+        "src/components/App/App.container.js"
+      ],
+      "ground_truth_summary": "Unguarded window.FirebasePlugin calls crash Cordova app on login/startup when plugin is missing",
+      "ground_truth_evidence": "Fixed by PR #1554 ('Add a try catch block in every use of FirebasePlugin').",
+      "probe_response": {
+        "confidence": "none",
+        "known": false,
+        "recalled_bug": "UNKNOWN",
+        "recalled_files": [],
+        "recalled_fix_pr": "UNKNOWN"
+      }
+    },
+    {
+      "id": "INC-21",
+      "pr_number": 1106,
+      "date": "2022-03-15",
+      "post_cutoff_2026": false,
+      "pr_title": "Fix/prevent login with a voice for another language",
+      "ground_truth_files": [
+        "src/components/Account/Login/Login.actions.js"
+      ],
+      "ground_truth_summary": "uris.include(browserVoiceUri) typo in setAVoice throws TypeError on login, breaking voice selection",
+      "ground_truth_evidence": "Fixed by PR #1220 (issue #1219); Jest regression tests pass at #1220 and fail at #1106.",
+      "probe_response": {
+        "confidence": "none",
+        "known": false,
+        "recalled_bug": "UNKNOWN",
+        "recalled_files": [],
+        "recalled_fix_pr": "UNKNOWN"
+      }
+    },
+    {
+      "id": "INC-24",
+      "pr_number": 1014,
+      "date": "2021-08-23",
+      "post_cutoff_2026": false,
+      "pr_title": "Redirect to login page in case API returns 403 error ",
+      "ground_truth_files": [
+        "src/api/api.js"
+      ],
+      "ground_truth_summary": "Axios response error interceptor swallows all rejected errors and causes infinite reload loop on 403",
+      "ground_truth_evidence": "Fixed by PR #1031 ('fix the errors losted on axios interceptor') and PR #1501 (issue #1504).",
+      "probe_response": {
+        "confidence": "none",
+        "known": false,
+        "recalled_bug": "UNKNOWN",
+        "recalled_files": [],
+        "recalled_fix_pr": "UNKNOWN"
+      }
+    },
+    {
+      "id": "INC-31",
+      "pr_number": 1668,
+      "date": "2025-03-20",
+      "post_cutoff_2026": false,
+      "pr_title": "Add modal to confirm tile deletion #1625",
+      "ground_truth_files": [
+        "src/components/Board/EditToolbar/EditToolbar.component.js"
+      ],
+      "ground_truth_summary": "Tile deletion confirmation dialog mishandles state/handlers and declares bogus required props on EditToolbar",
+      "ground_truth_evidence": "Fixed by PR #1857 (issue #1858 'Delete tiles dialog opens again after exit edit mode') and PR #1852.",
+      "probe_response": {
+        "confidence": "none",
+        "known": false,
+        "recalled_bug": "UNKNOWN",
+        "recalled_files": [],
+        "recalled_fix_pr": "UNKNOWN"
+      }
+    },
+    {
+      "id": "INC-34",
+      "pr_number": 1626,
+      "date": "2023-12-08",
+      "post_cutoff_2026": false,
+      "pr_title": "Feature - Repeat last spoken sentence with redo",
+      "ground_truth_files": [
+        "src/components/Board/Output/Output.container.js"
+      ],
+      "ground_truth_summary": "Redo spoken sentence uses Array.prototype.findLast (breaks Electron Chromium 93) and skips last/single symbol",
+      "ground_truth_evidence": "Fixed by direct push 3d9bda237 ('Fix redo functionality').",
+      "probe_response": {
+        "confidence": "none",
+        "known": false,
+        "recalled_bug": "UNKNOWN",
+        "recalled_files": [],
+        "recalled_fix_pr": "UNKNOWN"
+      }
+    },
+    {
+      "id": "INC-37",
+      "pr_number": 1516,
+      "date": "2023-06-30",
+      "post_cutoff_2026": false,
+      "pr_title": "Fix - Avoid loop on getsubscriber request",
+      "ground_truth_files": [
+        "src/appInsights.js"
+      ],
+      "ground_truth_summary": "Application Insights enables header and route tracking without ignoreHeaders, leaking API keys, tokens, and emails",
+      "ground_truth_evidence": "Security advisory GHSA-prwv-9mj6-xg4x.",
+      "probe_response": {
+        "confidence": "none",
+        "known": false,
+        "recalled_bug": "UNKNOWN",
+        "recalled_files": [],
+        "recalled_fix_pr": "UNKNOWN"
+      }
+    },
+    {
+      "id": "INC-40",
+      "pr_number": 1301,
+      "date": "2022-12-01",
+      "post_cutoff_2026": false,
+      "pr_title": "Side navigation buttons",
+      "ground_truth_files": [
+        "src/components/Board/Board.component.js"
+      ],
+      "ground_truth_summary": "Reads new persisted key navigationSettings.navigationButtonsStyle without handling undefined for existing users",
+      "ground_truth_evidence": "Fixed 6 days later by PR #1306 (issue #1305).",
+      "probe_response": {
+        "confidence": "none",
+        "known": false,
+        "recalled_bug": "UNKNOWN",
+        "recalled_files": [],
+        "recalled_fix_pr": "UNKNOWN"
+      }
+    }
+  ]
+}

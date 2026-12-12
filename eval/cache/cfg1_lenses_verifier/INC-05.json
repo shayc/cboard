@@ -1,0 +1,29 @@
+{
+  "case_id": "INC-05",
+  "pr_number": 2214,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "Before this PR, `applyRemoteChangesToState` dispatched `updateBoard(board, true)` for `boardsToUpdate` synchronously before any `await`, so any local edit or deletion performed while network requests were in flight happened afterward and remained `PENDING`. Now `boardsToUpdate` are applied after `await API.getBoardsByIds(idsToFetch)`, and `resolveBody` only skips the overwrite when `!wasPending && isNowPending`. If a board in `boardsToUpdate` already had `SYNC_STATUS.PENDING` before the fetch (for example, an offline edit whose `lastEdited` is older than another device's `lastEdited` on the server) and the user edits or marks that board `isDeleted` locally while `getBoardsByIds` is in flight, `wasPending` is `true`, so `!wasPending && isNowPending` evaluates to `false`. `resolveBody` then returns the server body and `dispatch(updateBoard(body, true))` overwrites the user's in-flight edit or deletion and marks the board `SYNCED`.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "applyRemoteChangesToState (resolveBody)",
+      "severity": "major",
+      "suggested_fix": "Snapshot each candidate board's pre-fetch `lastEdited` (or board reference) alongside `preFetchSyncMeta` before calling `API.getBoardsByIds`, and in `resolveBody` also skip overwriting if `postFetchSyncMeta[boardId]?.isDeleted` is true or if `isNowPending` is true and the local board changed (e.g., `lastEdited` updated) during the fetch.",
+      "title": "Concurrent edit guard in applyRemoteChangesToState misses edits/deletions made during bulk fetch on already-PENDING boards"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 62292,
+    "est_output_tokens_flash": 806,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 1,
+    "post_verifier_count": 1
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "case_id": "CTRL-20",
+  "pr_number": 1891,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg6_triage_scope_fix",
+  "findings": [
+    {
+      "explanation": "In `getDeprecatedOrderedPages`, `tileItems.find((item) => item.id === id)` and `tileItems.filter((item) => !orderedIds.has(item.id))` read `item.id` without checking whether `item` is truthy. In Cboard, `board.tiles` can contain `null` or `undefined` slots (as explicitly guarded in `Board.container.js` line 728 in `handleLayoutChange`, which itself can also insert `undefined` into `board.tiles` when `find` returns `undefined`). Because empty cells in `order` are `null`, `tileItems.find` scans all of `tileItems`, and `tileItems.filter` unconditionally visits every element; any sparse `null`/`undefined` slot in `board.tiles` throws `TypeError: Cannot read properties of null/undefined (reading 'id')` and breaks `handleAddRemoveRow` and `handleAddRemoveColumn`.",
+      "file": "src/components/FixedGrid/utils.ts",
+      "line_hint": "getDeprecatedOrderedPages (lines 136-141)",
+      "severity": "major",
+      "suggested_fix": "Filter out null/undefined tile entries at the start of `getDeprecatedOrderedPages` (e.g., `const validTiles = (tileItems || []).filter((item): item is TileItem => Boolean(item));`) and only search `validTiles` when `id` is non-null (`id ? validTiles.find((item) => item.id === id) || null : null`).",
+      "title": "Null or undefined slots in `board.tiles` crash row/column add/remove with TypeError",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "`getDeprecatedOrderedPages` dereferences `item.id` without guarding for null/undefined entries in `tileItems`, which causes a runtime TypeError crash in `handleAddRemoveRow` and `handleAddRemoveColumn` when `board.tiles` contains null/undefined slots. Both `getDeprecatedOrderedPages` and its callers in `Board.container.js` were newly introduced by this PR."
+    },
+    {
+      "explanation": "`getDeprecatedOrderedPages` computes `const size = firstPageIds.length` (`order.flat().length`) and passes it to `lodash.chunk(restOfTiles, size)`, even though `getTilesListForNewOrder` immediately flattens the returned pages via `newPages.flat()`. If `order` has zero cells (e.g., `[]` or `[[]]`), `size` is `0` and `lodash.chunk(restOfTiles, 0)` returns `[]`, silently discarding all tiles in `restOfTiles` so `getTilesListForNewOrder` returns `[]` and overwrites `board.tiles` with an empty array in `handleAddRemoveRow`/`handleAddRemoveColumn`.",
+      "file": "src/components/FixedGrid/utils.ts",
+      "line_hint": "getDeprecatedOrderedPages / getTilesListForNewOrder (lines 171-188)",
+      "severity": "major",
+      "suggested_fix": "Avoid `lodash.chunk(restOfTiles, size)` when `size <= 0` (or remove the chunking in `getTilesListForNewOrder` and return `[...deprecatedFirstPage, ...restOfTiles]` directly, since `newPages.flat()` immediately un-chunks it).",
+      "title": "Empty `order` causes `lodash.chunk(..., 0)` to drop all remaining tiles",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "When `order` has zero cells, `size` is 0 and `lodash.chunk(restOfTiles, 0)` returns `[]`, silently dropping all tiles and overwriting `board.tiles` with `[]` in `handleAddRemoveRow`/`handleAddRemoveColumn`. Both `getDeprecatedOrderedPages`/`getTilesListForNewOrder` and the `tiles: tilesForNewOrder` update in `Board.container.js` were newly introduced by this PR."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 12397,
+    "est_output_tokens_flash": 824,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg5_review_md"
+  }
+}

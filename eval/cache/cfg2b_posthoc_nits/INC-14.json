@@ -1,0 +1,42 @@
+{
+  "case_id": "INC-14",
+  "pr_number": 1869,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg2b_posthoc_nits",
+  "findings": [
+    {
+      "explanation": "In `src/components/FixedGrid/Grid.js`, `gridState` is destructured out of `props` (`const { ..., gridState, ...other } = props;`), so `other` does not contain `gridState`. When a fixed board has no tiles (`items` is `[]`), `chunks(items, itemsPerPage)` returns `[]` (`pages.length === 0`), and `Grid` renders the fallback `<GridBase {...other} className={gridClassName} page={0} />` without `gridState`. In `src/components/FixedGrid/GridBase.js`, `const { items, order } = gridState;` immediately throws `TypeError: Cannot destructure property 'items' of 'gridState' as it is undefined`, because `GridBase.defaultProps` still defines `{ items: [], order: [] }` rather than `gridState`. Opening an empty fixed board or deleting the last tile on a fixed board crashes the board view.",
+      "file": "src/components/FixedGrid/Grid.js",
+      "line_hint": "Grid.js:237-239 and GridBase.js:29,104-107",
+      "severity": "critical",
+      "suggested_fix": "Pass `gridState={gridState}` to the empty-pages fallback `<GridBase {...other} className={gridClassName} gridState={gridState} page={0} />` in `src/components/FixedGrid/Grid.js`, and update `GridBase.defaultProps` in `src/components/FixedGrid/GridBase.js` to `{ gridState: { items: [], order: [] } }`.",
+      "title": "Empty fixed boards crash with TypeError due to missing gridState prop in GridBase fallback",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR refactors Grid and GridBase to pass `gridState` instead of `items` and `order`, and destructures `const { items, order } = gridState;` in GridBase without updating `GridBase.defaultProps` or passing `gridState` in Grid's empty-pages fallback `<GridBase {...other} className={gridClassName} page={0} />`. This causes an immediate TypeError runtime crash whenever a fixed board has no tiles."
+    },
+    {
+      "explanation": "In `src/components/FixedGrid/Grid.js`, `pages` splits `items` by `itemsPerPage` via `chunks(items, itemsPerPage)`, and `pages.map((pageItems, i) => ...)` previously passed `items={pageItems}` to each `GridBase`. The PR changes this to `gridState={gridState}`, leaving `pageItems` completely unused and passing the entire unchunked `gridState.items` array to every `GridBase`. Because `GridBase` calls `utils.sortGrid({ columns, rows, order, items })` without `page` (`page` is only used to compute `DroppableCell` `id` positions), every page renders the exact same grid from `gridState`, duplicating page 0 across all pages and making tiles on page 2 and beyond unreachable.",
+      "file": "src/components/FixedGrid/Grid.js",
+      "line_hint": "Grid.js:228-236 (pages.map)",
+      "severity": "critical",
+      "suggested_fix": "Pass each page's sliced items to `GridBase` instead of the full `gridState`, e.g., `gridState={{ items: pageItems, order: gridState.order }}`.",
+      "title": "Multi-page fixed boards ignore pageItems and render page 0 tiles on every page",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR changes `<GridBase ... items={pageItems} />` to `<GridBase ... gridState={gridState} />` inside `pages.map((pageItems, i) => ...)`, ignoring the per-page `pageItems` slice and passing all unchunked items to every page's GridBase, breaking multi-page fixed boards by rendering page 0's tiles on every page."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 14037,
+    "est_output_tokens_flash": 831,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg0_baseline"
+  }
+}

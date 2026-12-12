@@ -1,0 +1,42 @@
+{
+  "case_id": "INC-11",
+  "pr_number": 1990,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg0_baseline",
+  "findings": [
+    {
+      "explanation": "Previously, `updateApiBoardSuccess(board)` returned `{ type: UPDATE_API_BOARD_SUCCESS, board }` (matching `createApiBoardSuccess` and `deleteApiBoardSuccess`). In the PR, `updateApiBoardSuccess` dispatches `{ type: UPDATE_API_BOARD_SUCCESS, boardData }`, renaming the payload property from `board` to `boardData` while no consumer of `UPDATE_API_BOARD_SUCCESS` (imported in `src/components/Board/Board.reducer.js` line 28) was updated in this PR. Any reducer, middleware, or listener reading `action.board` on `UPDATE_API_BOARD_SUCCESS` will now receive `undefined`. Additionally, `updateApiBoardSuccess` changed from returning a plain action object to returning a thunk function, so any caller invoking it without `dispatch` or expecting the dispatched return value to be the action object will receive a function/`undefined` instead.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "updateApiBoardSuccess (lines 439-455)",
+      "severity": "major",
+      "suggested_fix": "Preserve the existing `board` property name in the `UPDATE_API_BOARD_SUCCESS` action (`dispatch({ type: UPDATE_API_BOARD_SUCCESS, board: boardData })`), or update all consumers of `UPDATE_API_BOARD_SUCCESS` to read `action.boardData`. Also verify all callers dispatch `updateApiBoardSuccess` through Redux thunk middleware rather than expecting a plain action object.",
+      "title": "UPDATE_API_BOARD_SUCCESS renames payload key from `board` to `boardData` without updating consumers"
+    },
+    {
+      "explanation": "`updateApiBoardSuccess` directly destructures `const { isLocalUpdateNeeded, ...boardData } = board;`. Previously it returned `{ type: UPDATE_API_BOARD_SUCCESS, board }` without accessing properties on `board`. If a caller invokes `updateApiBoardSuccess` with `undefined` or `null`, destructuring will throw a `TypeError` when the thunk executes.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "updateApiBoardSuccess (line 441)",
+      "severity": "minor",
+      "suggested_fix": "Default `board` before destructuring, e.g., `const { isLocalUpdateNeeded, ...boardData } = board || {};`, or guard against falsy `board` values.",
+      "title": "Unguarded destructuring of `board` in `updateApiBoardSuccess` throws on null/undefined"
+    },
+    {
+      "explanation": "`resolveLastEdited` checks truthiness of `moment(newBoard.lastEdited)` without checking `.isValid()`. If `newBoard.lastEdited` is a non-empty invalid date string and `oldBoard.lastEdited` is absent, `newDate` is truthy and `!oldDate` is true, causing `newDate.format()` to return `\"Invalid date\"` and persist a corrupted `lastEdited` value. In addition, calling `newDate.format()` drops sub-second millisecond precision from ISO timestamps returned by the API, which can cause `reconcileBoards` (`moment(localBoard.lastEdited).isBefore(remoteBoard.lastEdited)`) to treat the locally stored board as older than the same remote board on subsequent syncs.",
+      "file": "src/components/Board/Board.reducer.js",
+      "line_hint": "resolveLastEdited (lines 73-81)",
+      "severity": "minor",
+      "suggested_fix": "Validate parsed dates with `.isValid()` (falling back to `null` when invalid) and preserve ISO precision (e.g., `newDate.toISOString()` or `newBoard.lastEdited` when valid) instead of truncating milliseconds with `.format()`.",
+      "title": "`resolveLastEdited` does not validate `moment` instances and truncates millisecond precision"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 4441,
+    "est_output_tokens_flash": 846,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

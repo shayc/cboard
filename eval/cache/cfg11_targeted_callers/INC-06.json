@@ -1,0 +1,44 @@
+{
+  "case_id": "INC-06",
+  "pr_number": 2120,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg11_targeted_callers",
+  "findings": [
+    {
+      "explanation": "`classifyRemoteBoards` in `src/components/Board/Board.utils.js` adds any server-ID board absent from `remoteBoards` with `syncMeta[local.id] != null` and `!syncMeta[local.id]?.isDeleted` to `boardIdsToDelete` \u2014 which includes boards whose status is `SYNC_STATUS.PENDING` (for example, when `remoteBoards` lags or is truncated at `BOARDS_PAGE_LIMIT`). In `applyRemoteChangesToState`, when `API.getBoard(boardId)` returns the server copy `res`, the overwrite guard checks `if (!wasPending && isNowPending) return;`. When the board was already `PENDING` before verification (`wasPending === true`), `!wasPending` is `false`, so the guard fails to skip \u2014 even if the user also edited the board again while the request was in flight. `dispatch(updateBoard(res, true))` then overwrites the board's local contents with the older server payload `res` and resets `syncMeta[boardId].status` to `SYNC_STATUS.SYNCED`, permanently losing the user's unsynced local edits.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "applyRemoteChangesToState (lines 582-600)",
+      "severity": "critical",
+      "suggested_fix": "Skip overwriting whenever the latest `syncMeta` marks the board as `PENDING` (or deleted), regardless of whether it was already `PENDING` before verification:\n\n```js\nif (isNowPending || postFetchMeta[boardId]?.isDeleted) return;\n```\n\n(Optionally also exclude `SYNC_STATUS.PENDING` boards from `boardIdsToDelete` in `classifyRemoteBoards` if manifest absence should not trigger server overwrite/deletion checks on boards with unpushed edits.)",
+      "title": "applyRemoteChangesToState overwrites pre-existing PENDING boards during deletion verification",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "A synced server-ID board (`id.length >= 14`) has local unsynced edits (`syncMeta[id].status === SYNC_STATUS.PENDING`) and is absent from `remoteBoards` (e.g., due to `BOARDS_PAGE_LIMIT = 500` pagination or stale manifest) -> `classifyRemoteBoards` in `src/components/Board/Board.utils.js` adds `local.id` to `boardIdsToDelete` because `syncMeta[local.id] != null && !syncMeta[local.id]?.isDeleted` -> `applyRemoteChangesToState` in `src/components/Board/Board.actions.js` captures `wasPending = true` from `preFetchSyncMeta`, receives `res` from `API.getBoard(boardId)`, and evaluates `if (!wasPending && isNowPending) return;` as `false` -> `dispatch(updateBoard(res, true))` overwrites the local board with `res` and resets `syncMeta[boardId].status` to `SYNC_STATUS.SYNCED`, losing unsynced local edits.",
+      "_triage_reason": "Verified concrete sync data-loss bug. The newly introduced overwrite guard (`if (!wasPending && isNowPending) return;`) in `applyRemoteChangesToState` fails to protect boards that were already `PENDING` before `API.getBoard` ran (and any edits made to them while in flight), while `classifyRemoteBoards` includes `PENDING` boards in `boardIdsToDelete`."
+    },
+    {
+      "explanation": "In the rewritten `CREATE_API_BOARD_SUCCESS` handler in `boardReducer`, Pass 1 and Pass 2 explicitly guard against `null`/`undefined` entries in `board.tiles` (`tile != null` / `t != null`), and Pass 3 guards `board.tiles` with optional chaining, but Pass 3 still reads `t.id` without guarding `t`: `const boardTileIds = board.tiles?.map(t => t.id) ?? [];`. If a local parent board (`isLocalBoard(board)`) referencing the newly created child board contains any `null` or `undefined` slot in `board.tiles`, `t.id` throws a `TypeError` inside the reducer, breaking `CREATE_API_BOARD_SUCCESS` and board sync.",
+      "file": "src/components/Board/Board.reducer.js",
+      "line_hint": "boardReducer, case CREATE_API_BOARD_SUCCESS (Pass 3)",
+      "severity": "major",
+      "suggested_fix": "Filter out null/undefined tile slots before reading `.id`:\n\n```js\nconst boardTileIds =\n  board.tiles?.filter(t => t != null).map(t => t.id) ?? [];\n```",
+      "title": "CREATE_API_BOARD_SUCCESS crashes on null/undefined tile slots in Pass 3",
+      "category": "bug",
+      "scope": "pre_existing",
+      "failure_trace": "A local parent board (`isLocalBoard(board)`) in `state.board.boards` has both a tile with `tile.loadBoard === action.boardId` and at least one `null`/`undefined` slot in `board.tiles` -> when `CREATE_API_BOARD_SUCCESS` runs in `src/components/Board/Board.reducer.js`, Pass 1 guards `tile != null` and adds `board.id` to `boardsToMarkForCreation`, Pass 2 preserves the `null`/`undefined` slot in `board.tiles`, and Pass 3 executes `const boardTileIds = board.tiles?.map(t => t.id) ?? [];` -> reading `t.id` on `null`/`undefined` throws a `TypeError` inside the reducer.",
+      "_triage_reason": "Verified concrete reducer crash on null/undefined tile slots in `CREATE_API_BOARD_SUCCESS` Pass 3. Marked `pre_existing` because the base-commit `CREATE_API_BOARD_SUCCESS` already ran `board.tiles.map(tile => tile.id)` without guarding `tile != null` on `boardsToMarkForCreation`."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 25625,
+    "est_output_tokens_flash": 563,
+    "est_input_tokens_pro": 24584,
+    "est_output_tokens_pro": 682,
+    "high_risk_escalated": true
+  },
+  "trace": {
+    "posthoc_dropped_fps": 0
+  }
+}

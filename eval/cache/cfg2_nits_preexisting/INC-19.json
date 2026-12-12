@@ -1,0 +1,28 @@
+{
+  "case_id": "INC-19",
+  "pr_number": 1431,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [
+    {
+      "category": "bug",
+      "explanation": "`src/history.js` calls `isCordova()` at module load time to choose between `createHashHistory()` and `createBrowserHistory()`. In Cordova/packaged apps, `window.cordova` may not be set yet when ES modules are first evaluated (and packaged non-Cordova targets such as Electron/Windows may not match `isCordova()` at module load). When `isCordova()` returns `false` at module load, `history` is initialized with `createBrowserHistory()` instead of `createHashHistory()`. Combined with the change in `src/components/Board/Board.actions.js` that removes the `index.html#` prefix and passes `/board/${homeBoardId}` directly to `history.replace(goTo)`, calling `history.replace('/board/...')` with browser history on a `file://` or `app://localhost` packaged app rewrites the document pathname away from `index.html`, breaking routing, relative asset resolution, and board loading. Per `AGENTS.md`, `isPackagedApp()` must be used instead of `isCordova()` at module load.",
+      "file": "src/history.js",
+      "line_hint": "L2-L4 (module initialization of `history`)",
+      "scope": "introduced_by_pr",
+      "severity": "critical",
+      "suggested_fix": "Import and call `isPackagedApp` instead of `isCordova` when initializing `history` at module load:\n```js\nimport { createBrowserHistory, createHashHistory } from 'history';\nimport { isPackagedApp } from './cordova-util';\n\nconst history = isPackagedApp() ? createHashHistory() : createBrowserHistory();\nexport default history;\n```",
+      "title": "Calling `isCordova()` at module load can initialize browser history instead of hash history in packaged apps"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 2411,
+    "est_output_tokens_flash": 408,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

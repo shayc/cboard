@@ -1,0 +1,26 @@
+{
+  "case_id": "INC-51",
+  "pr_number": 1672,
+  "kind": "incident",
+  "severity": "minor",
+  "config_id": "cfg0_baseline",
+  "findings": [
+    {
+      "explanation": "In `Navigation`, state is initialized from `props.navigationSettings` (which uses the key `quietBuilderMode`), and `toggleQuietBuilderMode` toggles `this.state.quietBuilderMode`. However, the `<Switch>` renders with `checked={this.state.enableQuietBuilderMode}`, which is always `undefined`. As a result, the Switch renders as uncontrolled and always starts unchecked even when `quietBuilderMode` is `true` in saved settings, causing its visual state to be inverted or out of sync with the actual `quietBuilderMode` value saved on submit. In addition, for existing users whose persisted `navigationSettings` does not yet contain `quietBuilderMode`, `this.state.quietBuilderMode` will also be `undefined` until toggled, so a `|| false` fallback (matching `liveMode` and `improvePhraseActive`) is needed to keep the Switch controlled.",
+      "file": "src/components/Settings/Navigation/Navigation.component.js",
+      "line_hint": "L285-L300 (render, Switch checked prop)",
+      "severity": "major",
+      "suggested_fix": "Bind the Switch's `checked` prop to `this.state.quietBuilderMode || false`:\n\n```jsx\n<Switch\n  checked={this.state.quietBuilderMode || false}\n  onChange={this.toggleQuietBuilderMode}\n  value=\"active\"\n  color=\"secondary\"\n/>\n```",
+      "title": "Quiet Builder mode Switch reads wrong state key (`enableQuietBuilderMode` instead of `quietBuilderMode`)"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 8569,
+    "est_output_tokens_flash": 347,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

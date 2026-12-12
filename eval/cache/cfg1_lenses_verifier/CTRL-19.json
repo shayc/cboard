@@ -1,0 +1,37 @@
+{
+  "case_id": "CTRL-19",
+  "pr_number": 1914,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "`requestFullscreen` checks `element.webkitRequestFullScreen` (capital `S`) on line 29, but invokes `element.webkitRequestFullscreen(...)` (lowercase `s`) on line 30. On WebKit browsers where only `webkitRequestFullScreen` is defined, clicking the button throws an uncaught `TypeError: element.webkitRequestFullscreen is not a function`.",
+      "file": "src/components/UI/FullScreenButton/FullScreenButton.js",
+      "line_hint": "requestFullscreen (lines 29-31)",
+      "severity": "major",
+      "suggested_fix": "Call the same method name that was checked (`element.webkitRequestFullScreen(Element.ALLOW_KEYBOARD_INPUT)`), or check for `element.webkitRequestFullscreen` before calling it.",
+      "title": "Mismatched casing in webkitRequestFullScreen check and call causes TypeError"
+    },
+    {
+      "explanation": "`element.requestFullscreen()` and `document.exitFullscreen()` return Promises that reject when fullscreen is disallowed or when `exitFullscreen()` is called while not in fullscreen. Neither call awaits or attaches a `.catch()` handler, and `setIsFullScreen(true)` is called synchronously even if `requestFullscreen()` rejects or no fullscreen method exists on `element`. Because no `fullscreenchange` event fires on rejection or when unsupported, `handleFullScreenChange` never resets `isFullScreen`, leaving it stuck at `true` while not fullscreen and causing the next click to call `document.exitFullscreen()` when inactive, triggering an unhandled Promise rejection.",
+      "file": "src/components/UI/FullScreenButton/FullScreenButton.js",
+      "line_hint": "requestFullscreen / exitFullscreen (lines 24-44)",
+      "severity": "major",
+      "suggested_fix": "Handle the returned Promises from `requestFullscreen` and `exitFullscreen` (e.g. check for a returned Promise and attach `.catch(...)` or use `async/await` with `try/catch`), avoid calling `setIsFullScreen(true)` unconditionally when `requestFullscreen` is unsupported or rejects (relying on `fullscreenchange` or only updating state on resolution), and guard `exitFullscreen` against calling `document.exitFullscreen()` when no fullscreen element is active.",
+      "title": "Unhandled Promise rejections and state desync in requestFullscreen and exitFullscreen"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 11007,
+    "est_output_tokens_flash": 1084,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 2,
+    "post_verifier_count": 2
+  }
+}

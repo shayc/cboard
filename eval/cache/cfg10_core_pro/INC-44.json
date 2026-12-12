@@ -1,0 +1,93 @@
+{
+  "case_id": "INC-44",
+  "pr_number": 977,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg10_core_pro",
+  "findings": [
+    {
+      "explanation": "Several Joyride steps target buttons using hardcoded English `aria-label` attribute selectors: `'button:enabled[aria-label=\"Set as Root Board\"]'`, `'[aria-label=\"Board Information\"]'`, `'button:enabled[aria-label=\"Edit board name and description\"]'`, and `'button:enabled[aria-label=\"Publish Board\"],button:enabled[aria-label=\"Unpublish Board\"]'`. In `CommunicatorDialogBoardItem`, those `aria-label` attributes are localized via `intl.formatMessage(...)`, so in any non-English locale the selectors will not match any DOM elements and the corresponding tour steps will fail/skip.",
+      "file": "src/components/Communicator/CommunicatorDialog/CommunicatorDialogTour.component.js",
+      "line_hint": "commBoardsHelpSteps, publicBoardsHelpSteps, and allMyBoardsHelpSteps target selectors",
+      "severity": "major",
+      "suggested_fix": "Add stable, locale-independent CSS classes or `data-*` attributes to those buttons in `CommunicatorDialogBoardItem.component.js` and target those selectors in `CommunicatorDialogTour.component.js` instead of translated `aria-label` values.",
+      "title": "Joyride step selectors match hardcoded English aria-label strings and break in non-English locales",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "Non-English locale -> CommunicatorDialogBoardItem renders localized aria-label via intl.formatMessage(...) -> CommunicatorDialogTour.component.js lines 154, 218, 258, 267 query hardcoded English selectors ('button:enabled[aria-label=\"Set as Root Board\"]', '[aria-label=\"Board Information\"]', 'button:enabled[aria-label=\"Edit board name and description\"]', 'button:enabled[aria-label=\"Publish Board\"],button:enabled[aria-label=\"Unpublish Board\"]') -> Joyride fails to find target elements and skips/breaks those tour steps.",
+      "_triage_reason": "Confirmed in CommunicatorDialogTour.component.js diff: four Joyride step targets match hardcoded English aria-label strings that are localized via CommunicatorDialog.messages.js in CommunicatorDialogBoardItem, breaking the tour in non-English locales."
+    },
+    {
+      "explanation": "`joyrideStyles` hardcodes light-theme colors (`arrowColor: '#eee'`, `backgroundColor: '#eee'`, `textColor: '#333'`), and `CommunicatorDialogTour` does not receive or check the `dark` prop from `CommunicatorDialog`. When Cboard's dark theme is active, the tour tooltip retains a `#eee` background while nested Material-UI `<Typography>` and `<ListItemText>` elements inherit light theme text colors, causing poor contrast and violating dark-mode support for guided tours.",
+      "file": "src/components/Communicator/CommunicatorDialog/CommunicatorDialogTour.component.js",
+      "line_hint": "joyrideStyles (lines 33-42) and CommunicatorDialogTour props",
+      "severity": "major",
+      "suggested_fix": "Pass the `dark` prop from `CommunicatorDialog.component.js` into `CommunicatorDialogTour`, and compute `joyrideStyles` based on `dark` (using dark background/arrow and light text colors in dark mode) so both the tooltip container and MUI child typography have proper contrast.",
+      "title": "Joyride tour hardcodes light-only colors and ignores dark mode",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "Dark theme enabled (displaySettings.darkThemeActive = true) -> CommunicatorDialog.component.js renders <CommunicatorDialogTour> without passing the `dark` prop -> CommunicatorDialogTour.component.js lines 33-42 apply hardcoded light joyrideStyles (arrowColor: '#eee', backgroundColor: '#eee', textColor: '#333') while MUI <Typography>/<ListItemText> children inherit dark-theme light text colors -> poor contrast and dark mode ignored in the tour tooltip.",
+      "_triage_reason": "Confirmed in CommunicatorDialog.component.js and CommunicatorDialogTour.component.js: `dark` is not passed to CommunicatorDialogTour, and joyrideStyles hardcodes light colors (#eee / #333), violating Cboard dark-mode requirements for guided tours."
+    },
+    {
+      "explanation": "The PR replaced `liveHelp.isCommunicatorTourEnabled` in `App.reducer.js` with the nested `liveHelp.communicatorTour` object (`isCommBoardsEnabled`, `isPublicBoardsEnabled`, `isAllMyBoardsEnabled`) and removed `isCommunicatorTourEnabled: false` from `disableTour(...)` in `login()`, without disabling `communicatorTour`. As a result, local login no longer disables the communicator builder tours like it does for all other tours.",
+      "file": "src/components/Account/Login/Login.actions.js",
+      "line_hint": "login() disableTour dispatch (lines 65-73)",
+      "severity": "minor",
+      "suggested_fix": "Include `communicatorTour: { isCommBoardsEnabled: false, isPublicBoardsEnabled: false, isAllMyBoardsEnabled: false }` in the `disableTour(...)` payload inside `login()`.",
+      "title": "Local login no longer disables communicator builder tours",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "Local user login via login({ email, password }, 'local') in Login.actions.js -> dispatches disableTour({ isRootBoardTourEnabled: false, isUnlockedTourEnabled: false, isSettingsTourEnabled: false, isAnalyticsTourEnabled: false }) without communicatorTour -> App.reducer.js liveHelp.communicatorTour remains { isCommBoardsEnabled: true, isPublicBoardsEnabled: true, isAllMyBoardsEnabled: true } -> communicator builder tours remain enabled after local login.",
+      "_triage_reason": "Confirmed in App.reducer.js and Login.actions.js diffs: isCommunicatorTourEnabled was replaced with nested liveHelp.communicatorTour, and Login.actions.js removed isCommunicatorTourEnabled: false without disabling communicatorTour."
+    },
+    {
+      "explanation": "`CommunicatorDialogBoardItem` is rendered once per board in a `.map(...)` loop in `CommunicatorDialog`, and each editable board image button is given the same static `id=\"CommunicatorDialog__boards__item__image__Btn\"`. Duplicate `id` attributes produce invalid HTML and can interfere with accessibility tools.",
+      "file": "src/components/Communicator/CommunicatorDialog/CommunicatorDialogBoardItem.component.js",
+      "line_hint": "line 303 (id=\"CommunicatorDialog__boards__item__image__Btn\")",
+      "severity": "minor",
+      "suggested_fix": "Use a CSS class (e.g., `className` with `CommunicatorDialog__boards__item__image__Btn`) or a `data-*` attribute instead of a static `id`, and update the corresponding Joyride step target in `CommunicatorDialogTour.component.js`.",
+      "title": "Duplicate id attribute rendered across board items",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "Multiple editable boards rendered in CommunicatorDialog.component.js via boards.slice(0, limit).map(...) -> each CommunicatorDialogBoardItem.component.js line 303 renders <Button id=\"CommunicatorDialog__boards__item__image__Btn\"> -> duplicate id attributes in the DOM, causing invalid HTML and accessibility issues.",
+      "_triage_reason": "Confirmed in CommunicatorDialog.component.js and CommunicatorDialogBoardItem.component.js: a static id=\"CommunicatorDialog__boards__item__image__Btn\" is added to a button rendered inside a .map() loop across all editable board items."
+    },
+    {
+      "explanation": "In `allMyBoardsHelpSteps`, the list item explaining `walkthroughAllMyBoardsPublishBoard` (\"Publish board: Make your board public...\") renders `<HomeIcon />` (which represents Root Board) instead of `<PublicIcon />`.",
+      "file": "src/components/Communicator/CommunicatorDialog/CommunicatorDialogTour.component.js",
+      "line_hint": "allMyBoardsHelpSteps (walkthroughAllMyBoardsPublishBoard ListItemIcon)",
+      "severity": "minor",
+      "suggested_fix": "Replace `<HomeIcon />` with `<PublicIcon />` in the `walkthroughAllMyBoardsPublishBoard` `ListItemIcon`.",
+      "title": "Wrong icon (HomeIcon) displayed for Publish board in tour legend",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "User opens All My Boards tab tour -> allMyBoardsHelpSteps renders the ListItem for messages.walkthroughAllMyBoardsPublishBoard -> CommunicatorDialogTour.component.js lines 325-327 render <HomeIcon /> instead of <PublicIcon /> -> tour legend displays the Root Board icon for the Publish Board action.",
+      "_triage_reason": "Confirmed in CommunicatorDialogTour.component.js: the ListItemIcon for walkthroughAllMyBoardsPublishBoard renders <HomeIcon /> (which represents Root Board elsewhere in the tour and board items) instead of <PublicIcon />."
+    },
+    {
+      "explanation": "`walkthroughSearch` (\"...using this buttton.\") and `walkthroughPublicBoardsDetail` (\"This buttton will display...\") both misspell \"button\" as \"buttton\".",
+      "file": "src/components/Communicator/CommunicatorDialog/CommunicatorDialog.messages.js",
+      "line_hint": "walkthroughSearch and walkthroughPublicBoardsDetail",
+      "severity": "minor",
+      "suggested_fix": "Fix `\"buttton\"` to `\"button\"` in both message definitions in `CommunicatorDialog.messages.js` and `src/translations/src/cboard.json`.",
+      "title": "Typo \"buttton\" in walkthrough message strings",
+      "category": "nit",
+      "scope": "introduced_by_pr",
+      "failure_trace": "User views walkthroughSearch or walkthroughPublicBoardsDetail step in CommunicatorDialogTour -> CommunicatorDialog.messages.js (and src/translations/src/cboard.json) renders \"buttton\" with three t's.",
+      "_triage_reason": "Confirmed in CommunicatorDialog.messages.js and src/translations/src/cboard.json diffs: both walkthroughSearch and walkthroughPublicBoardsDetail contain the typo \"buttton\"."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 45658,
+    "est_output_tokens_flash": 2381,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg5_review_md",
+    "posthoc_dropped_fps": 0
+  }
+}

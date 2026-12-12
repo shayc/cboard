@@ -1,0 +1,42 @@
+{
+  "case_id": "CTRL-24",
+  "pr_number": 1544,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg2b_posthoc_nits",
+  "findings": [
+    {
+      "explanation": "In `fetchGlobalsymbolsSuggestions`, `fixEspecialCharacters` replaces `/\u00c3/g` with `'\\u00ED'` (`\u00ed`) as the third step in the `.replace(...)` chain (instead of `/\u00c3\\u00AD/g`, since UTF-8 `\u00ed` is `0xC3 0xAD` where `0xAD` is a soft hyphen). Because this runs before the remaining 19 replacements (`\u00c3\u00b3`, `\u00c3\u00ba`, `\u00c3\u00b1`, `\u00c3\u2018`, `\u00c3\u20ac`, `\u00c3\u02c6`, `\u00c3\u0152`, `\u00c3\u2019`, `\u00c3\u2122`, `\u00c3\u00a4`, `\u00c3\u00ab`, `\u00c3\u00af`, `\u00c3\u00b6`, `\u00c3\u00bc`, `\u00c3\u201e`, `\u00c3\u2039`, `\u00c3`, `\u00c3\u2013`, `\u00c3\u0153`), every remaining `\u00c3` is converted to `\u00ed` first, so none of those 19 replacements can ever match. For example, `\u00c3\u00b3` (`\u00f3`) becomes `\u00ed\u00b3` and `\u00c3\u00b1` (`\u00f1`) becomes `\u00ed\u00b1`, which are then stored as the suggestion's `id` and `translatedId` (and used as the tile label and TTS speech text). In addition, matching bare `\u00c3` corrupts valid UTF-8 uppercase `\u00c3` (e.g., Portuguese words such as `N\u00c3O` or `MA\u00c7\u00c3` become `N\u00cdO` or `MA\u00c7\u00cd`) as well as any unmapped `\u00c3`-prefixed mojibake sequences (such as `\u00c3\u00a7` for `\u00e7` or `\u00c3\u00a3` for `\u00e3`).",
+      "file": "src/components/Board/SymbolSearch/SymbolSearch.component.js",
+      "line_hint": "fetchGlobalsymbolsSuggestions / fixEspecialCharacters (around line 227)",
+      "severity": "major",
+      "suggested_fix": "Replace the manual `.replace` chain with a proper UTF-8-from-Windows-1252/Latin-1 decoder (or at minimum match `/\u00c3\\u00AD/g` for `\u00ed` instead of bare `/\u00c3/g`). For example, map each character in `text` back to its single-byte value (handling Windows-1252 `0x80`\u2013`0x9F` characters like `\u20ac` -> `0x80`, `\u201e` -> `0x84`, etc.) and decode with `new TextDecoder('utf-8', { fatal: true }).decode(bytes)`, falling back to the original `text` if any code point > 255 or if UTF-8 decoding throws (so valid UTF-8 strings containing `\u00c3` are left untouched).",
+      "title": "Bare `/\u00c3/g` regex breaks 19 subsequent mojibake replacements and corrupts valid `\u00c3` characters",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The newly added `fixEspecialCharacters` function uses bare `/\u00c3/g` before 19 other `/\u00c3.../g` replacements, preventing those 19 replacements from matching and corrupting valid uppercase `\u00c3` characters in symbol labels and TTS text. This function was added in the PR diff."
+    },
+    {
+      "explanation": "In `fixEspecialCharacters`:\n1. `.replace(/\u00c3\u0153/g, '\\u00DC')` uses uppercase `\u0152` (`\\u0152`, Windows-1252 `0x8C`, which already corresponds to `\u00cc` in the earlier `.replace(/\u00c3\u0152/g, '\\u00CC')`) instead of lowercase `\u0153` (`\\u0153`, Windows-1252 `0x9C`), so mojibake for `\u00dc` (`0xC3 0x9C` -> `\u00c3\u0153`) will not match.\n2. `.replace(/\u00c3/g, '\\u00CF')` embeds the Unicode replacement character `U+FFFD` (``) rather than `\\u008F`, and the hardcoded list also omits other common mojibake sequences (e.g., `\u00c3\u00a3` for `\u00e3`, `\u00c3\u00b5` for `\u00f5`, `\u00c3\u00a7` for `\u00e7`, `\u00c3\u00aa` for `\u00ea`, `\u00c3\u00a2` for `\u00e2`, `\u00c3\u00b4` for `\u00f4`, `\u00c3\u00a8` for `\u00e8`, `\u00c3\\u00A0` for `\u00e0`).",
+      "file": "src/components/Board/SymbolSearch/SymbolSearch.component.js",
+      "line_hint": "fetchGlobalsymbolsSuggestions / fixEspecialCharacters (around lines 244-246)",
+      "severity": "minor",
+      "suggested_fix": "Use `TextDecoder('utf-8', { fatal: true })` over byte values mapped from Latin-1 / Windows-1252 (hoisted outside `data.forEach`) so all UTF-8 characters\u2014including `\u00dc` (`\\u00C3\\u0153`), `\u00cf` (`\\u00C3\\u008F`), `\u00e3`, `\u00e7`, `\u00ea`, etc.\u2014are decoded consistently without maintaining a brittle per-character regex table.",
+      "title": "Incorrect mojibake patterns for `\u00dc` and `\u00cf` and incomplete character coverage in `fixEspecialCharacters`",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "In the PR's newly added `fixEspecialCharacters` function, the mojibake regexes for `\u00dc` and `\u00cf` use incorrect characters (preventing those characters from being decoded properly) and omit other common sequences, causing behavioral defects in decoded symbol text. All of `fixEspecialCharacters` was introduced by this PR."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 6395,
+    "est_output_tokens_flash": 1116,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg0_baseline"
+  }
+}

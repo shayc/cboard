@@ -1,0 +1,40 @@
+{
+  "case_id": "CTRL-22",
+  "pr_number": 1705,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg7_base_callers",
+  "findings": [
+    {
+      "explanation": "In `DeleteConfirmationDialog`, `confirmationText` state lives outside `<Dialog>`, which stays mounted when closed, and `<Dialog>` passes `onClose={handleClose}` instead of `onClose={handleDialogClose}`. When a user types `'delete-account'` and closes the dialog via backdrop click or Escape, `confirmationText` is never reset to `''`. Additionally, `<TextField>` is uncontrolled (missing `value={confirmationText}`), so when the dialog is reopened, the input renders empty while `confirmationText` is still `'delete-account'`, leaving the delete button immediately enabled and bypassing the confirmation guard.",
+      "file": "src/components/Settings/People/DeleteConfirmationDialog.js",
+      "line_hint": "lines 42-77 (Dialog onClose and TextField)",
+      "severity": "major",
+      "suggested_fix": "Pass `onClose={handleDialogClose}` to `<Dialog>` so backdrop clicks and Escape also reset `confirmationText`, and pass `value={confirmationText}` to `<TextField>` so the input stays controlled and synchronized with state.",
+      "title": "Confirmation state not reset on backdrop/Escape close and TextField is uncontrolled",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR introduces `confirmationText` state, `handleDialogClose`, and an uncontrolled `<TextField>` while leaving `<Dialog onClose={handleClose}>` unchanged, which leaves stale `'delete-account'` state when closed via backdrop click or Escape and enables the delete button on reopen even though the input is empty, bypassing the confirmation guard."
+    },
+    {
+      "explanation": "`autoFocus={true}` was added to `<TextField>`, while `autoFocus` remains on the Cancel `<Button>` rendered later in `<DialogActions>`. Having `autoFocus` on both elements causes the Cancel button to steal initial focus away from the confirmation `<TextField>` when the dialog opens.",
+      "file": "src/components/Settings/People/DeleteConfirmationDialog.js",
+      "line_hint": "lines 65-89 (TextField and Cancel Button autoFocus)",
+      "severity": "minor",
+      "suggested_fix": "Remove `autoFocus` from the Cancel `<Button>` (or decide on a single initial focus target) so `<TextField>` retains initial focus when the dialog opens.",
+      "title": "Duplicate autoFocus steals initial focus from confirmation TextField",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR adds `autoFocus={true}` to the new `<TextField>` while leaving `autoFocus` on the later Cancel `<Button>`, creating duplicate `autoFocus` elements and causing the Cancel button to steal initial focus away from the confirmation input (a behavioral/accessibility focus defect introduced by this PR)."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 8234,
+    "est_output_tokens_flash": 672,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

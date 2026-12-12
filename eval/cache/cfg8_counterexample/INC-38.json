@@ -1,0 +1,78 @@
+{
+  "case_id": "INC-38",
+  "pr_number": 1513,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg8_counterexample",
+  "findings": [
+    {
+      "explanation": "`SymbolOutput.js` evaluates `improvedPhrase.length > 0` without checking that `improvedPhrase` is defined. `improvedPhrase` is a newly added key in `Board.reducer.js` (`initialState`), with no migration in `src/reducers.js` and no default prop in `SymbolOutput.js` or fallback in `Output.container.js`'s `mapStateToProps`. Any upgrading user has persisted `board` state in storage without `improvedPhrase`, so `board.improvedPhrase` is `undefined`. Similarly, if `API.improvePhrase` resolves with an object missing `.phrase`, `CHANGE_IMPROVED_PHRASE` stores `undefined` in `board.improvedPhrase`.",
+      "failure_trace": "1. An existing user upgrades with persisted Redux `board` state (so `state.board.improvedPhrase` is `undefined`).\n2. The user enables `improvePhraseActive` in Navigation Settings and returns to the board with 0 or 1 tiles in `output` (so `CHANGE_IMPROVED_PHRASE` has not been dispatched yet).\n3. `OutputContainer` passes `improvedPhrase={undefined}` to `SymbolOutput`, which executes `improvePhraseActive && improvedPhrase.length > 0` at `SymbolOutput.js` lines 166 and 179.\n4. `undefined.length` throws `TypeError: Cannot read properties of undefined (reading 'length')`, crashing the board UI to a blank screen and preventing the user from communicating.",
+      "file": "src/components/Board/Output/SymbolOutput/SymbolOutput.js",
+      "line_hint": "render() lines 166 and 179 (improvePhraseActive && improvedPhrase.length > 0)",
+      "severity": "critical",
+      "suggested_fix": "Guard against `undefined`/`null` in `SymbolOutput.js` (e.g., `improvePhraseActive && Boolean(improvedPhrase)` or `(improvedPhrase || '').length > 0`), default `improvedPhrase: board.improvedPhrase || ''` in `Output.container.js`'s `mapStateToProps`, and normalize `improvedPhrase: action.improvedPhrase || ''` in `Board.reducer.js`.",
+      "title": "Crash to blank screen when board.improvedPhrase is undefined for upgrading users or malformed API responses",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Evaluating improvedPhrase.length when board.improvedPhrase is undefined (for existing users with persisted Redux state or malformed API responses) throws a TypeError and crashes the UI. All involved code (Board.reducer.js initialState/action, Output.container.js mapStateToProps, and SymbolOutput.js render checks) was added in this PR."
+    },
+    {
+      "explanation": "`API.improvePhrase` in `src/api/api.js` catches HTTP/network errors and returns `undefined` instead of rethrowing, causing `improvedPhrase.phrase` in `Board.actions.js` to throw a `TypeError` which `improvePhrase` catches and logs without dispatching `CHANGE_IMPROVED_PHRASE`. As a result, when offline or on any API error, `board.improvedPhrase` stays stuck on the previous phrase instead of clearing. Additionally, `improvePhrase` has no staleness or sequence check: an older in-flight `API.improvePhrase` request can resolve after the user clears the output bar (which synchronously/immediately resolves `''`) or adds more tiles, overwriting `board.improvedPhrase` with a stale phrase.",
+      "failure_trace": "1. User enables `improvePhraseActive` and taps two tiles (\"I\", \"want\"); `API.improvePhrase` succeeds and sets `board.improvedPhrase = \"I want.\"`.\n2. User either goes offline and taps a third tile (\"water\"), OR taps \"Clear\" (`output = []`, which immediately resolves `''` and clears `improvedPhrase`) while a slow `/gpt/edit` request for `\"I want\"` is still in flight.\n3. Offline case: `src/api/api.js` `catch (error)` returns `undefined`, `Board.actions.js` throws at `improvedPhrase.phrase`, and `catch (err)` swallows it without dispatching `CHANGE_IMPROVED_PHRASE`, leaving `\"I want.\"` displayed and spoken when clicking Play even though `output` is `\"I want water\"`.\n4. Race case: the in-flight request for `\"I want\"` resolves after Clear and dispatches `CHANGE_IMPROVED_PHRASE` with `\"I want.\"`, causing the empty output bar to display and speak `\"I want.\"`.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "improvePhrase() lines 341-364 and src/api/api.js improvePhrase() lines 629-651",
+      "severity": "major",
+      "suggested_fix": "Re-throw errors in `API.improvePhrase` (or handle missing responses cleanly), dispatch `CHANGE_IMPROVED_PHRASE` with `''` on failure in `Board.actions.js`, and track a monotonic request ID (or compare the current `getState().board.output` phrase against the request's phrase) before dispatching `CHANGE_IMPROVED_PHRASE` so stale responses are discarded.",
+      "title": "Stale improvedPhrase persists on API/offline failures and out-of-order async responses overwrite newer output",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Swallowing API/network errors without clearing improvedPhrase and lacking an async staleness check causes stale or wrong phrases to persist and be spoken offline or across out-of-order responses. Both API.improvePhrase and the improvePhrase/changeOutput thunk logic were introduced in this PR."
+    },
+    {
+      "explanation": "`updateIsOnTrialPeriod()` determines `isOnTrialPeriod` solely from `userData.createdAt` and, whenever `!isOnTrialPeriod`, unconditionally calls `disablePremiumFeaturesOnTrialPeriodEnded()` to dispatch `updateNavigationSettings({ improvePhraseActive: false })`. It does not check whether the user has an active paid subscription (`isSubscribed`) or is in a free country (`isInFreeCountry`).",
+      "failure_trace": "1. A paid subscriber (or user in a free country) whose initial trial period has ended enables \"Use Improve Phrase\" (`improvePhraseActive: true`) in Navigation Settings.\n2. When `updateIsOnTrialPeriod()` runs (e.g., during app startup or subscription refresh), `isUserOnTrialPeriod(createdAt)` returns `false`.\n3. Line 47 executes `if (!isOnTrialPeriod) disablePremiumFeaturesOnTrialPeriodEnded()`, dispatching `updateNavigationSettings({ improvePhraseActive: false })` and silently disabling the feature for a paying subscriber.",
+      "file": "src/providers/SubscriptionProvider/SubscriptionProvider.actions.js",
+      "line_hint": "updateIsOnTrialPeriod() lines 43-64",
+      "severity": "major",
+      "suggested_fix": "Check `const { isSubscribed, isInFreeCountry } = getState().subscription;` (and only disable `improvePhraseActive` when `!isOnTrialPeriod && !isSubscribed && !isInFreeCountry`).",
+      "title": "updateIsOnTrialPeriod disables improvePhraseActive for paid subscribers and free-country users after trial ends",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Unconditionally disabling improvePhraseActive when !isOnTrialPeriod breaks the feature for paid subscribers and free-country users. This check and disablePremiumFeaturesOnTrialPeriodEnded() were added in this PR in SubscriptionProvider.actions.js."
+    },
+    {
+      "explanation": "The Play `IconButton` in `ImprovePhraseControls.js` renders only `<PlayArrowIcon />` without an `aria-label` or visible text, leaving assistive technology users without an accessible label describing the button's action.",
+      "failure_trace": "1. User has `improvePhraseActive` enabled and at least 2 tiles with a returned `improvedPhrase`, rendering `ImprovePhraseControls`.\n2. A screen-reader user navigates to the `IconButton` in `ImprovePhraseControls.js` (lines 25-39).\n3. Because `IconButton` has no `aria-label` prop, the control is announced only as an unlabeled button.",
+      "file": "src/components/Board/Output/SymbolOutput/ImprovePhraseControls.js",
+      "line_hint": "ImprovePhraseControls() lines 25-39 (<IconButton>)",
+      "severity": "major",
+      "suggested_fix": "Pass `intl` (or an `ariaLabel` prop) to `ImprovePhraseControls` and set a localized `aria-label` on `<IconButton>` using `Board.messages.js` and `src/translations/src/cboard.json`.",
+      "title": "ImprovePhraseControls Play IconButton lacks a localized aria-label for accessibility",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Missing accessible label (aria-label) on the icon-only Play IconButton is an accessibility defect, and ImprovePhraseControls.js is a new file introduced by this PR."
+    },
+    {
+      "explanation": "`improvePhrase` in `Board.actions.js` contains a leftover `console.log('improvedPhrase', improvedPhrase);` debug statement in production code.",
+      "failure_trace": "1. User has `improvePhraseActive: true` and selects 2+ tiles.\n2. `improvePhrase` resolves in `Board.actions.js` line 354 and logs the user's improved phrase to the browser/device console via `console.log('improvedPhrase', improvedPhrase)`.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "improvePhrase() line 354",
+      "severity": "minor",
+      "suggested_fix": "Remove the debug `console.log('improvedPhrase', improvedPhrase);` statement (and the extra `console.log(dispatchedActions);` in `Board.actions.test.js`).",
+      "title": "Leftover debug console.log in improvePhrase action",
+      "category": "nit",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "A leftover debug console.log statement is non-functional/cosmetic cleanup, and it was added in this PR in Board.actions.js."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 39133,
+    "est_output_tokens_flash": 2280,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

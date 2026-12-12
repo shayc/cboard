@@ -1,0 +1,75 @@
+{
+  "case_id": "INC-26",
+  "pr_number": 2152,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg2b_posthoc_nits",
+  "findings": [
+    {
+      "explanation": "Wrapping `<IconButton>` in a `<span>` so Material-UI's `<Tooltip>` works when `disabled` is true causes `<Tooltip aria-label={...}>` to attach its `aria-label` to the `<span>` instead of `<IconButton>`. `<IconButton>` itself only has `label={...}` (not `aria-label`), so the underlying `<button>` element loses its accessible name for screen readers.",
+      "file": "src/components/UI/ColorSelect/HairColorSelect.js",
+      "line_hint": "render() around <Tooltip> / <IconButton> (lines 125-146)",
+      "severity": "major",
+      "suggested_fix": "Pass `aria-label={hairColorLabel}` directly to `<IconButton>` (and also in `src/components/UI/ColorSelect/SkinToneSelect.js` with `aria-label={skinToneLabel}`) so the button retains an accessible name when wrapped in `<span>`.",
+      "title": "IconButton loses aria-label when wrapped in span inside Tooltip",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Wrapping <IconButton> in a <span> inside <Tooltip aria-label={...}> causes Material-UI's Tooltip to attach aria-label to the <span> instead of <IconButton>, removing the button's accessible name (an accessibility regression). This wrapper was added in the PR diff."
+    },
+    {
+      "explanation": "In `SkinToneSelect.js`, wrapping `<IconButton>` in a `<span>` inside `<Tooltip aria-label={...}>` moves the tooltip-cloned `aria-label` from `<IconButton>` to the `<span>`. Since `<IconButton>` only specifies `label={skinToneLabel}` and not `aria-label`, the `<button>` no longer has an accessible name.",
+      "file": "src/components/UI/ColorSelect/SkinToneSelect.js",
+      "line_hint": "render() around <Tooltip> / <IconButton> (lines 112-133)",
+      "severity": "major",
+      "suggested_fix": "Add `aria-label={skinToneLabel}` directly to `<IconButton>`.",
+      "title": "SkinToneSelect IconButton loses aria-label when wrapped in span inside Tooltip",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Wrapping <IconButton> in a <span> inside <Tooltip aria-label={...}> moves aria-label from <IconButton> to the <span>, leaving the button without an accessible name (an accessibility regression). This wrapper was added in the PR diff."
+    },
+    {
+      "explanation": "`SymbolSearch.messages.js` (and `src/translations/src/cboard.json`) removes `skinToneOptionsTitle`, `skinToneOptionsDesc`, `hairColorOptionsTitle`, and `hairColorOptionsDesc`. None of the `walkthrough*` or `*OptionsTitle`/`*OptionsDesc` keys in `SymbolSearch.messages.js` are referenced in `SymbolSearch.component.js`; `SymbolSearch.component.js` renders `<SymbolSearchTour>` from `./SymbolSearchTour.component` when `isSymbolSearchTourEnabled` is true, and `SymbolSearchTour.component.js` was not modified in this PR. Based on the grouping of those keys with the walkthrough messages, `SymbolSearchTour.component.js` likely references them via `intl.formatMessage(...)` (inferred, as `SymbolSearchTour.component.js` is not in the diff); if it still does, removing these keys will cause `intl.formatMessage(undefined)` to throw at runtime when the tour is active.",
+      "file": "src/components/Board/SymbolSearch/SymbolSearch.messages.js",
+      "line_hint": "removed keys skinToneOptionsTitle, skinToneOptionsDesc, hairColorOptionsTitle, hairColorOptionsDesc (lines 41-58 in base)",
+      "severity": "major",
+      "suggested_fix": "Verify `SymbolSearchTour.component.js`: either update it to remove/replace references to those four message keys, or keep them in `SymbolSearch.messages.js` and `src/translations/src/cboard.json` (updating `skinToneOptionsDesc` to mention Cboard Symbols).",
+      "title": "Tour message keys deleted without updating SymbolSearchTour.component.js",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Deleting skinToneOptionsTitle, skinToneOptionsDesc, hairColorOptionsTitle, and hairColorOptionsDesc from SymbolSearch.messages.js (and cboard.json) without updating SymbolSearchTour.component.js can break intl.formatMessage calls and throw at runtime when the tour is enabled. The key deletions were made in this PR."
+    },
+    {
+      "explanation": "`toggleOpen()` blocks opening when `this.props.disabled` is true, and `handleClickOutside` only listens for `mousedown`. If the dropdown is already open (`this.state.open === true`) and `disabled` changes to `true` without an outside `mousedown` (for example, toggling a FilterBar checkbox via keyboard Space/Enter), `render()` still applies `className={this.state.open ? 'opened' : 'closed'}` and leaves the radio menu open and interactive. The same pattern exists in `SkinToneSelect.js`.",
+      "file": "src/components/UI/ColorSelect/HairColorSelect.js",
+      "line_hint": "toggleOpen() and render() (lines 104-155)",
+      "severity": "minor",
+      "suggested_fix": "Close the menu in `componentDidUpdate` (or `getDerivedStateFromProps`) when `disabled` becomes `true`, and guard the card class in `render()` with `!disabled && this.state.open ? 'opened' : 'closed'`. Apply the same fix to `SkinToneSelect.js`.",
+      "title": "Color select dropdown can remain open when disabled changes to true",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "When disabled becomes true while the color select dropdown is already open (e.g., via keyboard toggling of FilterBar without an outside mousedown), the menu remains open and interactive because open state is not cleared or guarded on disabled. The disabled prop and state behavior were introduced by this PR."
+    },
+    {
+      "explanation": "Both `HairColorSelect.js` and `SkinToneSelect.js` stopped destructuring and applying `this.props.iconColor` in `render()`, unconditionally using `'inherit'` when enabled instead of `iconColor ? iconColor : 'inherit'`. Additionally, `HairColorSelect.defaultProps` omits `disabled: false` (unlike `SkinToneSelect.defaultProps`).",
+      "file": "src/components/UI/ColorSelect/HairColorSelect.js",
+      "line_hint": "defaultProps (lines 58-60) and render() (lines 112, 141)",
+      "severity": "minor",
+      "suggested_fix": "Restore `iconColor ? iconColor : 'inherit'` when not disabled in both `HairColorSelect.js` and `SkinToneSelect.js` (if `iconColor` is still part of the component API), and add `disabled: false` to `HairColorSelect.defaultProps` for consistency with `SkinToneSelect.js`.",
+      "title": "Dropped iconColor prop support and missing disabled defaultProp in HairColorSelect",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR removed iconColor prop destructuring and styling from both HairColorSelect.js and SkinToneSelect.js (breaking the component prop contract for callers) and omitted disabled: false from HairColorSelect.defaultProps. Both changes were made in the PR diff."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 23541,
+    "est_output_tokens_flash": 1671,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg0_baseline"
+  }
+}

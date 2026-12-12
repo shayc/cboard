@@ -1,0 +1,31 @@
+{
+  "case_id": "INC-49",
+  "pr_number": 1872,
+  "kind": "incident",
+  "severity": "minor",
+  "config_id": "cfg2b_posthoc_nits",
+  "findings": [
+    {
+      "explanation": "In React, `key` is a reserved special attribute handled during element creation and reconciliation, and React strips it from `props` before rendering `Tile`. Because `props.key` is always `undefined` inside `Tile`, `PropTypes.string` never validates the `key` passed by callers (for example, passing a non-string `key` would not trigger a PropTypes warning), and declaring `key` in `propTypes` inaccurately documents it as a component prop.",
+      "file": "src/components/Board/Tile/Tile.component.js",
+      "line_hint": "propTypes (around lines 28-33)",
+      "severity": "minor",
+      "suggested_fix": "Remove `key: PropTypes.string` and its JSDoc comment from `propTypes` in `src/components/Board/Tile/Tile.component.js`.",
+      "title": "Reserved React `key` attribute declared in `Tile` `propTypes`",
+      "category": "nit",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Declaring optional `key: PropTypes.string` in `Tile.component.js` does not cause any functional or runtime defect (it is only a misleading/no-op PropTypes declaration and documentation issue), so it is a `nit`. The `key` propType entry was added directly in this PR's diff to `src/components/Board/Tile/Tile.component.js`, so its scope is `introduced_by_pr`."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 6004,
+    "est_output_tokens_flash": 318,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg0_baseline"
+  }
+}

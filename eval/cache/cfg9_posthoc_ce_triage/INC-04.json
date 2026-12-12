@@ -1,0 +1,33 @@
+{
+  "case_id": "INC-04",
+  "pr_number": 2240,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg9_posthoc_ce_triage",
+  "findings": [
+    {
+      "explanation": "`AppContainer.componentDidMount()` unconditionally calls `this.props.clearSync()`, which dispatches `CLEAR_SYNC` and resets `state.board.isSyncing` to `false`, and then immediately calls `this.handleDataRefresh('App started')`. Because `LanguageProvider` can remount `AppContainer` (for example, when locale/language changes), if a remount occurs while a `getApiObjects()` sync run is already in flight, `clearSync()` clears the active single-flight lock mid-flight. Combined with `this.lastSyncTime` being stored as a component instance property (reset to `null` on remount), `handleDataRefresh('App started')` immediately bypasses both the throttle and the `getState().board.isSyncing` guard and starts a second concurrent `getApiObjects()` run, re-enabling the duplicate board creation / concurrent sync race this PR is meant to prevent.",
+      "file": "src/components/App/App.container.js",
+      "line_hint": "AppContainer.componentDidMount (around lines 141-146) and lastSyncTime (around line 65)",
+      "severity": "critical",
+      "suggested_fix": "Do not call `clearSync()` unconditionally in `AppContainer.componentDidMount()`. Instead, clear any stale persisted `isSyncing` flag once at store rehydration/app initialization (e.g., handling `persist/REHYDRATE` in `Board.reducer.js` or excluding `isSyncing` from `redux-persist` persistence), or guard `clearSync()` with a module-level one-time startup flag so remounting `AppContainer` never resets an active sync lock. Also consider moving `lastSyncTime` to module scope (or Redux state) so remounts preserve the sync throttle.",
+      "title": "Unconditional clearSync() in AppContainer.componentDidMount resets active sync lock on remount",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "1) Sync starts (e.g., SyncButton or AppContainer.handleDataRefresh) -> getApiObjects() dispatches SYNC_STARTED, setting state.board.isSyncing = true while async getApiMyBoards()/syncBoards() is in flight. 2) LanguageProvider remounts AppContainer (e.g., on locale/language update), creating a new AppContainer instance with lastSyncTime = null (src/components/App/App.container.js:65). 3) AppContainer.componentDidMount() unconditionally calls this.props.clearSync() (src/components/App/App.container.js:144), dispatching CLEAR_SYNC which sets state.board.isSyncing = false (src/components/Board/Board.reducer.js:618-622). 4) componentDidMount() immediately calls this.handleDataRefresh('App started') (src/components/App/App.container.js:145); since lastSyncTime is null, isSyncRecentlyExecuted() is falsy and getApiObjects('App started') is dispatched, bypassing the `if (getState().board.isSyncing)` guard in src/components/Board/Board.actions.js:1024 and starting a concurrent sync run.",
+      "_triage_reason": "Verified directly against the diff and REVIEW.md. The PR introduces CLEAR_SYNC and calls this.props.clearSync() unconditionally inside AppContainer.componentDidMount(), which clears the global single-flight lock (state.board.isSyncing) whenever AppContainer remounts (such as on LanguageProvider locale changes), and immediately invokes handleDataRefresh('App started') on a fresh instance with lastSyncTime = null."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 35797,
+    "est_output_tokens_flash": 811,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg5_review_md",
+    "posthoc_dropped_fps": 0
+  }
+}

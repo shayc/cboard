@@ -1,0 +1,31 @@
+{
+  "case_id": "INC-19",
+  "pr_number": 1431,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg2b_posthoc_nits",
+  "findings": [
+    {
+      "explanation": "In `src/history.js`, `isCordova()` is invoked at module load time to choose between `createHashHistory()` and `createBrowserHistory()`. On Cordova/packaged native apps, `window.cordova` may not be initialized yet when modules are evaluated, causing `isCordova()` to return `false` and `history` to be permanently created with `createBrowserHistory()`. Because `src/components/Board/Board.actions.js` simultaneously removes the `isCordova() ? \\`index.html#/board/${homeBoardId}\\` : \\`/board/${homeBoardId}\\`` workaround and always passes `/board/${homeBoardId}` to `history.replace(goTo)`, falling back to `createBrowserHistory()` rewrites the URL path away from `index.html` (e.g., to `/board/${homeBoardId}` on `file://`), breaking Cordova board routing/navigation when switching default boards.",
+      "file": "src/history.js",
+      "line_hint": "L2-L4 (module-level history initialization)",
+      "severity": "major",
+      "suggested_fix": "Use `isPackagedApp()` from `./cordova-util` instead of `isCordova()` at module load time:\n\n```js\nimport { createBrowserHistory, createHashHistory } from 'history';\nimport { isPackagedApp } from './cordova-util';\n\nconst history = isPackagedApp() ? createHashHistory() : createBrowserHistory();\nexport default history;\n```",
+      "title": "`isCordova()` called at module load time in `src/history.js` can fall back to `createBrowserHistory()` on Cordova",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Calling `isCordova()` at module evaluation time in `src/history.js` is a packaged-app/platform behavioral defect (since `window.cordova` may not yet be set at module load, causing `createBrowserHistory()` to be used permanently instead of `createHashHistory()`), and this check was directly added in the PR diff alongside removing the `isCordova()` URL prefix in `src/components/Board/Board.actions.js`."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 5009,
+    "est_output_tokens_flash": 481,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg0_baseline"
+  }
+}

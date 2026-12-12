@@ -1,0 +1,45 @@
+{
+  "case_id": "INC-11",
+  "pr_number": 1990,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "`updateApiBoardSuccess` directly destructures `const { isLocalUpdateNeeded, ...boardData } = board;` without checking if `board` is defined. Previously, `updateApiBoardSuccess(board)` returned `{ type: UPDATE_API_BOARD_SUCCESS, board }` without dereferencing `board`. If `board` is `null` or `undefined` when the thunk executes, destructuring throws an uncaught `TypeError` (`Cannot destructure property 'isLocalUpdateNeeded' of 'board'`).",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "updateApiBoardSuccess (lines 439-454)",
+      "severity": "minor",
+      "suggested_fix": "Default `board` before destructuring: `const { isLocalUpdateNeeded, ...boardData } = board || {};` (or return early if `!board`).",
+      "title": "Unsafe destructuring of `board` in `updateApiBoardSuccess` can throw TypeError"
+    },
+    {
+      "explanation": "`resolveLastEdited` checks only whether `newDate` is truthy (`if (newDate && (!oldDate || oldDate.isBefore(newDate)))`), not `newDate.isValid()` / `oldDate.isValid()`. Because `moment(invalidString)` returns a truthy Moment instance with `isValid() === false`, if `newBoard.lastEdited` is a non-empty unparseable string and `oldBoard.lastEdited` is missing, `newDate.format()` returns `\"Invalid date\"` and persists it as `lastEdited` on the board. Subsequent `moment(...).isSameOrAfter` / `isBefore` comparisons in `reconcileBoards` will then always evaluate to `false`, causing `reconcileBoards` to always fall through and return `localBoard`.",
+      "file": "src/components/Board/Board.reducer.js",
+      "line_hint": "resolveLastEdited (lines 73-81)",
+      "severity": "minor",
+      "suggested_fix": "Validate parsed Moment instances before comparing or formatting, e.g. only assign `oldDate`/`newDate` when `parsed.isValid()` is `true`, otherwise treat as `null` so it falls back to `moment().format()`.",
+      "title": "`resolveLastEdited` does not check `moment(...).isValid()` and can persist `\"Invalid date\"`"
+    },
+    {
+      "explanation": "`resolveLastEdited(oldBoard, newBoard)` infers whether an `UPDATE_BOARD` action is a remote sync update or a local edit solely by checking `if (newDate && (!oldDate || oldDate.isBefore(newDate)))`. This causes two sync integrity bugs with `reconcileBoards`:\n1. When `updateApiBoardSuccess` dispatches `UPDATE_BOARD` (`isLocalUpdateNeeded: true`) with an API board whose `lastEdited` is equal to or earlier than `oldBoard.lastEdited` (for example, the server modified/normalized fields without bumping `lastEdited`, or client clock skew put `oldBoard.lastEdited` ahead), `oldDate.isBefore(newDate)` is `false` and `resolveLastEdited` falls back to `moment().format()`. This stamps the synced board with the current local time, making `reconcileBoards` (`isSameOrAfter`) treat it as having newer local edits and overwrite newer remote changes on subsequent syncs.\n2. When `oldBoard` lacks `lastEdited` (`oldDate` is `null`, e.g., legacy or default boards) and a local `UPDATE_BOARD` carries a stale `lastEdited` on `action.boardData`, `!oldDate` is `true`, so `resolveLastEdited` preserves the stale timestamp instead of setting `moment().format()`, causing the local edit to lose to `remoteBoard` in `reconcileBoards` on the next sync.",
+      "file": "src/components/Board/Board.reducer.js",
+      "line_hint": "resolveLastEdited (lines 73-81) and case UPDATE_BOARD (lines 158-168)",
+      "severity": "major",
+      "suggested_fix": "Pass an explicit flag (e.g., `preserveLastEdited: true`) from `updateApiBoardSuccess` when dispatching `UPDATE_BOARD`, or handle local sync updates in a separate reducer path, instead of inferring update origin from timestamps. When preserving a remote timestamp, check `newDate && newDate.isValid()` and use `newDate.format()` directly; for local edits, always use `moment().format()`.",
+      "title": "`resolveLastEdited` misclassifies equal/older remote timestamps and missing `oldBoard` timestamps, corrupting sync ordering"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 19530,
+    "est_output_tokens_flash": 1943,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 3,
+    "post_verifier_count": 3
+  }
+}

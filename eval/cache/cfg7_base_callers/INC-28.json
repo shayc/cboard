@@ -1,0 +1,29 @@
+{
+  "case_id": "INC-28",
+  "pr_number": 2086,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg7_base_callers",
+  "findings": [
+    {
+      "explanation": "In `src/components/PremiumFeature/PremiumRequiredModal.js`, `dialogText.title` was changed to reference `messages.tryPeriodFinishTitle` and `messages.featureBlockedTitle`, but in `src/components/PremiumFeature/PremiumFeature.messages.js` those keys are still spelled `tryPeriodFinishTittle` and `featureBlockedTittle`. As a result, both `messages.tryPeriodFinishTitle` and `messages.featureBlockedTitle` evaluate to `undefined`. When `PremiumRequiredModal` opens (such as when unlocking a board via `BoardContainer.handleLockClick` or clicking a `PremiumFeature`-gated control), `<FormattedMessage {...undefined} />` renders without an `id` prop, causing `react-intl` to throw an uncaught error (`An id must be provided to format a message`) and crash the app to a blank screen.",
+      "file": "src/components/PremiumFeature/PremiumRequiredModal.js",
+      "line_hint": "L24-L31 (dialogText)",
+      "severity": "critical",
+      "suggested_fix": "Reference the existing message keys `messages.tryPeriodFinishTittle` and `messages.featureBlockedTittle` in `src/components/PremiumFeature/PremiumRequiredModal.js` so that valid `id` and `defaultMessage` props are passed to `<FormattedMessage>` without breaking existing translation keys.",
+      "title": "Undefined message keys in PremiumRequiredModal crash the app when the modal opens",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR modified PremiumRequiredModal.js to reference `messages.tryPeriodFinishTitle` and `messages.featureBlockedTitle`, while PremiumFeature.messages.js still defines `tryPeriodFinishTittle` and `featureBlockedTittle`. This causes `<FormattedMessage {...undefined} />` to render without an `id` prop and throw a runtime error in `react-intl` when the modal opens, which is a real functional/crash bug directly introduced by this PR's diff."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 28903,
+    "est_output_tokens_flash": 471,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

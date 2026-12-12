@@ -1,0 +1,29 @@
+{
+  "case_id": "CTRL-17",
+  "pr_number": 1955,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "The base component exported both the unwrapped `SignUp` class (`export class SignUp`) and the `injectIntl`-wrapped default export (`export default injectIntl(SignUp)`). In the refactor to a functional component, the `export` keyword was dropped from `function SignUp(props)`, removing the named `SignUp` export from the module. Any consumer or unit test importing `{ SignUp } from './SignUp.component'` will receive `undefined` and fail.",
+      "file": "src/components/Account/SignUp/SignUp.component.js",
+      "line_hint": "function SignUp(props) (line 22)",
+      "severity": "major",
+      "suggested_fix": "Restore the named export on the functional component declaration: `export function SignUp(props) { ... }`.",
+      "title": "Named export `SignUp` was removed during refactor"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 22835,
+    "est_output_tokens_flash": 426,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 1,
+    "post_verifier_count": 1
+  }
+}

@@ -1,0 +1,78 @@
+{
+  "case_id": "INC-44",
+  "pr_number": 977,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg8_counterexample",
+  "findings": [
+    {
+      "explanation": "CommunicatorDialogTour targets several UI buttons using hardcoded English `aria-label` CSS attribute selectors (`\"Set as Root Board\"`, `\"Board Information\"`, `\"Edit board name and description\"`, `\"Publish Board\"`, `\"Unpublish Board\"`). In Cboard, these `aria-label` values are localized via `intl.formatMessage(...)` from `CommunicatorDialog.messages.js`. In any non-English locale, the rendered DOM elements have translated `aria-label` strings, so Joyride's `document.querySelector(target)` returns `null` and skips those tour steps.",
+      "failure_trace": "1. User sets the app language to any non-English locale (e.g., Spanish) and opens the Communicator Dialog with `communicatorTour` enabled.\n2. `CommunicatorDialogBoardItem` renders the action buttons with translated `aria-label` attributes, while `CommunicatorDialogTour.component.js` passes hardcoded English selectors (`button:enabled[aria-label=\"Set as Root Board\"]`, `[aria-label=\"Board Information\"]`, `button:enabled[aria-label=\"Edit board name and description\"]`, `button:enabled[aria-label=\"Publish Board\"],button:enabled[aria-label=\"Unpublish Board\"]`) to `Joyride`.\n3. `react-joyride` cannot locate the target elements in the DOM and fails to display those tour steps for all non-English users.",
+      "file": "src/components/Communicator/CommunicatorDialog/CommunicatorDialogTour.component.js",
+      "line_hint": "lines 154, 217, 256, 263-264 (commBoardsHelpSteps, publicBoardsHelpSteps, allMyBoardsHelpSteps)",
+      "severity": "major",
+      "suggested_fix": "Target stable non-localized `className` or `data-*` attributes on the buttons instead of `aria-label` text, or construct the `aria-label` selectors dynamically using `intl.formatMessage(...)` (note `intl` is already passed as a prop).",
+      "title": "Hardcoded English aria-label selectors break the communicator tour in non-English languages",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "CommunicatorDialogTour.component.js is newly introduced in this PR and uses hardcoded English aria-label CSS selectors, causing Joyride to fail to find target buttons and skip tour steps in all non-English locales (i18n/functional defect)."
+    },
+    {
+      "explanation": "`CommunicatorDialogTour` hardcodes light-only Joyride tooltip colors (`arrowColor: '#eee'`, `backgroundColor: '#eee'`, `textColor: '#333'`) in `joyrideStyles` and does not accept or use the `dark` theme prop from `CommunicatorDialog`. This violates Cboard's dark-mode guideline for overlays/tours and leaves the tour rendering bright `#eee` popups over the dark-themed dialog.",
+      "failure_trace": "1. User enables Dark Theme (`displaySettings.darkThemeActive = true`) and opens the Communicator Dialog (`dark={true}`).\n2. `CommunicatorDialog.component.js` renders `<CommunicatorDialogTour ... />` without passing `dark`, and `CommunicatorDialogTour.component.js` passes the static `joyrideStyles` (`arrowColor: '#eee'`, `backgroundColor: '#eee'`, `textColor: '#333'`) to `Joyride`.\n3. The Joyride tour tooltip ignores Cboard's dark theme and renders with hardcoded light `#eee` background colors.",
+      "file": "src/components/Communicator/CommunicatorDialog/CommunicatorDialogTour.component.js",
+      "line_hint": "lines 33-42 (joyrideStyles) and CommunicatorDialog.component.js lines 150-155",
+      "severity": "minor",
+      "suggested_fix": "Pass `dark` from `CommunicatorDialog` to `CommunicatorDialogTour` and compute `joyrideStyles` dynamically using dark-mode-appropriate `backgroundColor`, `arrowColor`, and `textColor` when `dark` is `true`.",
+      "title": "CommunicatorDialogTour hardcodes light-only Joyride colors and ignores dark theme",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "CommunicatorDialogTour.component.js is newly added in this PR and hardcodes light-only Joyride colors without accepting or applying the dark prop from CommunicatorDialog, breaking dark-theme support for the tour overlay."
+    },
+    {
+      "explanation": "`CommunicatorDialogBoardItem` assigns the static `id=\"CommunicatorDialog__boards__item__image__Btn\"` to the edit-image `<Button>` inside every board item rendered in the list, producing duplicate `id` attributes in the DOM whenever multiple boards are displayed.",
+      "failure_trace": "1. Logged-in user opens the \"All My Boards\" tab (`TAB_INDEXES.MY_BOARDS`) containing two or more user-owned boards.\n2. `CommunicatorDialog` maps over `boards.slice(0, limit)` rendering multiple `CommunicatorDialogBoardItem` instances, each executing `id=\"CommunicatorDialog__boards__item__image__Btn\"` on its `<Button>`.\n3. Multiple elements share the same `id` in the DOM, violating HTML uniqueness and potentially breaking assistive technology ID references.",
+      "file": "src/components/Communicator/CommunicatorDialog/CommunicatorDialogBoardItem.component.js",
+      "line_hint": "line 303",
+      "severity": "minor",
+      "suggested_fix": "Use a `className` (e.g., `CommunicatorDialog__boards__item__image__Btn`) or a `data-*` attribute instead of a duplicate `id`, and update the corresponding Joyride step target in `CommunicatorDialogTour.component.js` to match `.CommunicatorDialog__boards__item__image__Btn`.",
+      "title": "Duplicate DOM id on edit-board-image button across board items",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR adds id=\"CommunicatorDialog__boards__item__image__Btn\" inside CommunicatorDialogBoardItem, which is rendered per board in a list, producing duplicate DOM IDs and causing HTML/accessibility defects."
+    },
+    {
+      "explanation": "In `allMyBoardsHelpSteps`, the list item explaining `walkthroughAllMyBoardsPublishBoard` renders `<HomeIcon />` instead of `<PublicIcon />`, even though `<HomeIcon />` denotes the Root Board elsewhere in the dialog and tour.",
+      "failure_trace": "1. User opens the \"All My Boards\" tab (`TAB_INDEXES.MY_BOARDS`) with `isAllMyBoardsEnabled` true and advances to the Action Buttons step.\n2. `CommunicatorDialogTour.component.js` renders `<HomeIcon />` next to `messages.walkthroughAllMyBoardsPublishBoard`.\n3. The tour shows the Root Board home icon instead of the Public Board globe icon (`<PublicIcon />`) for publishing a board.",
+      "file": "src/components/Communicator/CommunicatorDialog/CommunicatorDialogTour.component.js",
+      "line_hint": "lines 312-321 (allMyBoardsHelpSteps)",
+      "severity": "minor",
+      "suggested_fix": "Replace `<HomeIcon />` with `<PublicIcon />` for the `walkthroughAllMyBoardsPublishBoard` legend item.",
+      "title": "Wrong icon (HomeIcon) displayed for Publish Board in tour legend",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "CommunicatorDialogTour.component.js is newly added in this PR and renders HomeIcon (used for Root Board) instead of PublicIcon for the Publish Board legend item, misrepresenting the UI action icon to users."
+    },
+    {
+      "explanation": "Two tour message strings contain the typo `\"buttton\"` (three `t`s) in `CommunicatorDialog.messages.js` and `src/translations/src/cboard.json`.",
+      "failure_trace": "1. User views step 5 of the Communicator Boards tour (`walkthroughSearch`) or the Board Information step of the Public Boards tour (`walkthroughPublicBoardsDetail`) in English.\n2. `CommunicatorDialogTour` renders `messages.walkthroughSearch` / `messages.walkthroughPublicBoardsDetail`.\n3. The UI displays `\"using this buttton.\"` and `\"This buttton will display...\"`.",
+      "file": "src/components/Communicator/CommunicatorDialog/CommunicatorDialog.messages.js",
+      "line_hint": "lines 218-222 (walkthroughSearch), 268-271 (walkthroughPublicBoardsDetail)",
+      "severity": "minor",
+      "suggested_fix": "Fix `\"buttton\"` to `\"button\"` in `walkthroughSearch` and `walkthroughPublicBoardsDetail` in both `CommunicatorDialog.messages.js` and `src/translations/src/cboard.json`.",
+      "title": "Spelling typo (\"buttton\") in tour message strings",
+      "category": "nit",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR introduces a spelling typo (\"buttton\") in newly added message strings in CommunicatorDialog.messages.js and src/translations/src/cboard.json, which is a typo/copy polish issue."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 43855,
+    "est_output_tokens_flash": 2041,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

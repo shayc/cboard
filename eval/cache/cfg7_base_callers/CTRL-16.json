@@ -1,0 +1,62 @@
+{
+  "case_id": "CTRL-16",
+  "pr_number": 2017,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg7_base_callers",
+  "findings": [
+    {
+      "explanation": "In `tts.js`, `isRetryableError` reads `error.message.toLowerCase()` unconditionally inside the `catch (err)` block of `speak()`. Because there is no outer `try/catch` around the retry loop, if `elevenLabsSynthesizer.synthesizeSpeechElevenLabs` rejects with a non-Error value (such as a string, `null`, `undefined`, or an object without a `.message` property), `error.message.toLowerCase()` throws an uncaught `TypeError`. That unhandled rejection aborts `speak()` before `clearTimeout(speakAlertTimeoutId)`, before the `platformVoices` fallback runs, and before `onend({ error: true })` is called \u2014 leaving Redux `speech.isSpeaking` stuck `true` and triggering the 5s `cloudSpeakError` timeout.",
+      "file": "src/providers/SpeechProvider/tts.js",
+      "line_hint": "speak() -> isRetryableError (lines 290-335)",
+      "severity": "major",
+      "suggested_fix": "Guard `error` and `error.message` safely, e.g.:\n`const message = String(error?.message ?? error ?? '').toLowerCase();`\nand wrap the retry loop / fallback error path so `onend({ error: true })` and `clearTimeout(speakAlertTimeoutId)` are guaranteed to run on unexpected errors.",
+      "title": "Uncaught TypeError in `isRetryableError` when rejected error has no `.message`",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "isRetryableError unconditionally dereferences error.message.toLowerCase() inside the newly added retry loop catch block without an outer try/catch, causing an uncaught TypeError on non-Error rejections that skips clearTimeout, fallback, and onend({ error: true })."
+    },
+    {
+      "explanation": "In the ElevenLabs failure fallback branch of `speak()`, `new SpeechSynthesisUtterance(text)`, `synth.cancel()`, and `synth.speak(msg)` are called without verifying that `synth` (captured at module evaluation via `let synth = window.speechSynthesis;`) or `SpeechSynthesisUtterance` is defined, and without a `try/catch`. As `tts.js` line 255 already notes (`if (synth === undefined) { synth = window.speechSynthesis; }`), `synth` can be `undefined` at module load (e.g., on Cordova before `deviceready` or in environments without Web Speech API). If `synth` is still `undefined` or `synth.speak(msg)` throws, an uncaught error escapes `speak()` instead of calling `onend({ error: true })`, leaving `speech.isSpeaking` stuck `true`.",
+      "file": "src/providers/SpeechProvider/tts.js",
+      "line_hint": "speak() fallback branch (lines 352-373)",
+      "severity": "major",
+      "suggested_fix": "Refresh and guard `synth` and `SpeechSynthesisUtterance` (e.g. `synth = synth || window.speechSynthesis; if (synth && typeof SpeechSynthesisUtterance !== 'undefined') { ... }`) and wrap the fallback `synth.speak(msg)` call in a `try/catch` so failures fall through to `onend({ error: true })`.",
+      "title": "Unguarded `synth` and `SpeechSynthesisUtterance` in ElevenLabs fallback path",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR introduces a new fallback branch in the ElevenLabs path that calls new SpeechSynthesisUtterance(text), synth.cancel(), and synth.speak(msg) without checking if synth or SpeechSynthesisUtterance exist or wrapping in try/catch, which can throw and skip onend({ error: true })."
+    },
+    {
+      "explanation": "`tts.cancel()` only pauses `audioElement`, clears `speakQueue`, and calls `synth.cancel()`, without cancelling an in-progress `speak()` call. With the new `MAX_RETRIES = 2` loop and `600ms`/`1200ms` backoff delays, if `cancelSpeech()` is invoked while `speak()` is awaiting `delay(backoffMs)` or an in-flight retry, `speak()` continues after the delay resolves, triggers additional ElevenLabs requests, and either queues the cancelled audio or speaks it through the local `synth.speak(msg)` fallback.",
+      "file": "src/providers/SpeechProvider/tts.js",
+      "line_hint": "speak() retry loop and cancel() (lines 272-276, 309-373)",
+      "severity": "minor",
+      "suggested_fix": "Track a module-level speech generation/cancellation counter incremented in `cancel()` (and at the start of `speak()` if appropriate), and abort the retry loop and fallback playback if the counter changed while awaiting `delay()` or `synthesizeSpeechElevenLabs()`.",
+      "title": "`tts.cancel()` does not abort pending ElevenLabs retry delays or fallback speech",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR introduces a retry loop with async backoff delays and local fallback playback in speak(), but tts.cancel() has no mechanism to abort pending delays, subsequent retry requests, or fallback speech, causing an async cancellation race."
+    },
+    {
+      "explanation": "`setCloudSpeakAlertTimeout()` starts a 5000ms timer (`REASONABLE_TIME_TO_AWAIT = 5000` in `SpeechProvider.actions.js`) before the ElevenLabs retry loop begins, and `clearTimeout(speakAlertTimeoutId)` is only called after a retry succeeds or all retries fail. Because up to 3 attempts plus `1800ms` of backoff (`600ms + 1200ms`) can easily exceed 5000ms, the timeout can fire and show a `cloudSpeakError` notification even when a retry or the local TTS fallback subsequently succeeds.",
+      "file": "src/providers/SpeechProvider/tts.js",
+      "line_hint": "speak() -> speakAlertTimeoutId (lines 287, 309-341)",
+      "severity": "minor",
+      "suggested_fix": "Either reset/extend the alert timeout across retries or clear `speakAlertTimeoutId` once fallback playback starts (or suppress the timeout alert while retries are actively progressing).",
+      "title": "5s cloud-speak error timeout can fire prematurely during ElevenLabs retry backoffs",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR adds up to 3 ElevenLabs synthesis attempts plus 1800ms of backoff delays while keeping the single 5000ms speakAlertTimeoutId started before the retry loop, allowing the cloudSpeakError notification to fire prematurely even when a retry or fallback succeeds."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 14216,
+    "est_output_tokens_flash": 1478,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

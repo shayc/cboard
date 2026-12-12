@@ -1,0 +1,51 @@
+{
+  "case_id": "INC-17",
+  "pr_number": 1591,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg7_base_callers",
+  "findings": [
+    {
+      "explanation": "In `getTtsEngines()`, reassigning `synth = window.speechSynthesis` when `synth === undefined` does not protect against `window.speechSynthesis` still being `undefined`/`null` (or lacking `getEngines`), so `synth.getEngines() || {}` still throws a `TypeError` when `synth` remains `undefined`. Furthermore, `getTtsDefaultEngine()` neither attempts `synth = window.speechSynthesis` nor guards `synth` before calling `synth.getDefaultEngine() || {}`, so it will throw a `TypeError` if `tts.js` was evaluated before Cordova's `deviceready` initialized `window.speechSynthesis` or if `window.speechSynthesis` is unavailable.",
+      "file": "src/providers/SpeechProvider/tts.js",
+      "line_hint": "getTtsEngines / getTtsDefaultEngine (lines 170-190)",
+      "severity": "major",
+      "suggested_fix": "In both `getTtsEngines()` and `getTtsDefaultEngine()`, initialize `if (!synth) { synth = window.speechSynthesis; }` and return early with `[]` / `{}` if `!synth` or the required method (`getEngines` / `getDefaultEngine`) is not a function on `synth`.",
+      "title": "Unguarded `synth` in `getTtsEngines` and `getTtsDefaultEngine` still throws when `window.speechSynthesis` is undefined",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Calling `.getEngines()` or `.getDefaultEngine()` on an `undefined` `synth` throws a `TypeError` crash at runtime. The PR introduces an incomplete guard mechanism in `tts.js` (checking `synth === undefined` only in `getTtsEngines`, not checking whether `window.speechSynthesis` is still undefined/lacks `.getEngines()`, and omitting any `synth` check or reassignment in the sibling `getTtsDefaultEngine()`)."
+    },
+    {
+      "explanation": "`onDialogAcepted` invokes `if (continueOnline) this.handleSubmit(lang);` without `await` and then immediately calls `navigator.app.exitApp()`. Because `handleSubmit` performs async work (`this.initArasaacDB(selectedLang)` and `await API.updateSettings({ language: { lang: selectedLang } })`), terminating the Cordova app synchronously aborts the settings API update and IndexedDB initialization before they complete.",
+      "file": "src/components/Settings/Language/Language.container.js",
+      "line_hint": "onDialogAcepted (lines 196-212)",
+      "severity": "major",
+      "suggested_fix": "Make `onDialogAcepted` `async` and `await this.handleSubmit(lang)` when `continueOnline` is true before opening the market and exiting the app (and guard `navigator.app?.exitApp?.()`).",
+      "title": "`navigator.app.exitApp()` runs before unawaited `handleSubmit` async operations complete",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Synchronously calling `navigator.app.exitApp()` right after an unawaited `this.handleSubmit(lang)` causes the Cordova app to terminate before async `API.updateSettings` and `initArasaacDB` finish, causing lost settings updates. The `navigator.app.exitApp()` call was directly added by this PR."
+    },
+    {
+      "explanation": "In `case CHANGE_LANG`, `action.isNewVoiceAvailable` is only checked in the `else` branch's `voiceURI` calculation. First, the `sr-SP` / `sr-RS` branch omits `|| action.isNewVoiceAvailable` when computing `voiceURI`, so downloading a new local Serbian voice while `state.options.lang` is already `'sr-RS'` leaves `voiceURI` unchanged. Second, the `else` branch updates `voiceURI` when `action.isNewVoiceAvailable` is true, but does not update `options.lang` if the first two characters match (e.g. downloading `'en-GB'` while `state.options.lang` is `'en-US'`), leaving `options.lang` out of sync with the newly selected `voiceURI`.",
+      "file": "src/providers/SpeechProvider/SpeechProvider.reducer.js",
+      "line_hint": "speechProviderReducer, case CHANGE_LANG (lines 104-136)",
+      "severity": "minor",
+      "suggested_fix": "Add `|| action.isNewVoiceAvailable` to the `voiceURI` condition in the `sr-SP`/`sr-RS` branch and to the `lang` condition in the `else` branch so both `voiceURI` and `lang` update when a new voice is downloaded.",
+      "title": "`CHANGE_LANG` ignores `isNewVoiceAvailable` in Serbian branch and leaves `options.lang` stale for same-prefix variants",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Failing to update `voiceURI` for Serbian (`sr-SP`/`sr-RS`) or leaving `options.lang` out of sync with the newly selected `voiceURI` when `isNewVoiceAvailable` is true causes incorrect TTS voice/language behavior. The `isNewVoiceAvailable` mechanism was introduced by this PR and its integration in `CHANGE_LANG` omits both the Serbian branch and the `options.lang` field in the `else` branch."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 23214,
+    "est_output_tokens_flash": 1152,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

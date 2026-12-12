@@ -1,0 +1,32 @@
+{
+  "case_id": "INC-26",
+  "pr_number": 2152,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg11_targeted_callers",
+  "findings": [
+    {
+      "explanation": "The PR removes `skinToneOptionsTitle`, `skinToneOptionsDesc`, `hairColorOptionsTitle`, and `hairColorOptionsDesc` from `SymbolSearch.messages.js` (and their entries from `src/translations/src/cboard.json`), but `src/components/Board/SymbolSearch/SymbolSearchTour.component.js` still imports `messages` from `./SymbolSearch.messages` and spreads those four properties into `<FormattedMessage>`:\n\n- Line 58: `<FormattedMessage {...messages.skinToneOptionsTitle} />`\n- Line 61: `<FormattedMessage {...messages.skinToneOptionsDesc} />`\n- Line 72: `<FormattedMessage {...messages.hairColorOptionsTitle} />`\n- Line 75: `<FormattedMessage {...messages.hairColorOptionsDesc} />`\n\nBecause these keys are now `undefined` on `messages`, `<FormattedMessage {...undefined} />` receives no `id` or `defaultMessage`, causing `react-intl` to throw a runtime error (`[React Intl] An id must be provided to format a message`) whenever `SymbolSearchTour` renders (`isSymbolSearchTourEnabled` is true), crashing `SymbolSearch` and tile editing.",
+      "file": "src/components/Board/SymbolSearch/SymbolSearch.messages.js",
+      "line_hint": "lines 41-58 (removed keys still referenced in SymbolSearchTour.component.js lines 58, 61, 72, 75)",
+      "severity": "critical",
+      "suggested_fix": "Restore `skinToneOptionsTitle`, `skinToneOptionsDesc`, `hairColorOptionsTitle`, and `hairColorOptionsDesc` in `src/components/Board/SymbolSearch/SymbolSearch.messages.js` and `src/translations/src/cboard.json` (updating `skinToneOptionsDesc` to mention Cboard Symbols if intended, as noted in the PR summary), or update `src/components/Board/SymbolSearch/SymbolSearchTour.component.js` to remove or replace those `<FormattedMessage>` usages.",
+      "title": "Removed message keys crash SymbolSearchTour via undefined FormattedMessage props",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "SymbolSearch rendered with isSymbolSearchTourEnabled=true -> SymbolSearch.component.js line 603 renders <SymbolSearchTour /> -> SymbolSearchTour.component.js lines 58, 61, 72, 75 spread messages.skinToneOptionsTitle, messages.skinToneOptionsDesc, messages.hairColorOptionsTitle, and messages.hairColorOptionsDesc (all removed in SymbolSearch.messages.js diff lines 41-58) as undefined into <FormattedMessage /> -> react-intl throws '[React Intl] An id must be provided to format a message' at runtime.",
+      "_triage_reason": "Verified directly in the diff and cross-file references: SymbolSearch.messages.js removes skinToneOptionsTitle, skinToneOptionsDesc, hairColorOptionsTitle, and hairColorOptionsDesc (and their entries in src/translations/src/cboard.json), while SymbolSearchTour.component.js is untouched and still passes those four keys to <FormattedMessage>."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 29799,
+    "est_output_tokens_flash": 701,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "posthoc_dropped_fps": 0
+  }
+}

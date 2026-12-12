@@ -1,0 +1,51 @@
+{
+  "case_id": "INC-37",
+  "pr_number": 1516,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg7_base_callers",
+  "findings": [
+    {
+      "explanation": "In `src/api/api.js`, `getSubscriber` has the signature `async getSubscriber(userId = getUserData().id, requestOrigin = 'unknown')`. In `handlePaypalApprove`, the PR updates `API.getSubscriber()` to `API.getSubscriber(false, requestOrigin)`. Because JavaScript default parameter values are only used when the argument is `undefined`, passing `false` sets `userId` to `false` instead of `getUserData().id`, causing `this.axiosInstance.get('/subscriber/false', ...)` to be called. That request fails and jumps into the `catch` block, calling `this.handleError(err)` and resetting subscription state to `NOT_SUBSCRIBED` right after `API.postTransaction` succeeds.",
+      "file": "src/components/Settings/Subscribe/Subscribe.container.js",
+      "line_hint": "handlePaypalApprove (L135-L141)",
+      "severity": "major",
+      "suggested_fix": "Pass `undefined` (or `this.props.user.id`) as the first argument so the default `getUserData().id` is used: `const subscriber = await API.getSubscriber(undefined, requestOrigin);`.",
+      "title": "API.getSubscriber(false, requestOrigin) passes false as userId, breaking PayPal approval",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Passing `false` instead of `undefined` as the first argument to `API.getSubscriber` overrides the default `userId = getUserData().id` parameter and breaks PayPal approval by querying `/subscriber/false`. This call was changed directly in the PR diff from `API.getSubscriber()` to `API.getSubscriber(false, requestOrigin)`."
+    },
+    {
+      "explanation": "Previously, `src/index.js` wrapped `new ApplicationInsights(...)`, `appInsights.loadAppInsights()`, and `appInsights.trackPageView()` inside `if (AZURE_INST_KEY)`. This PR extracts Application Insights setup to `src/appInsights.js` without the `if (AZURE_INST_KEY)` check and calls `initializeAppInsights()` unconditionally at the top level of `src/index.js` before `renderApp()` is invoked. In environments or builds where `AZURE_INST_KEY` is undefined or empty, `loadAppInsights()` fails/throws due to the missing instrumentation key/connection string, aborting `src/index.js` before `ReactDOM.render` runs and leaving the app on a blank screen.",
+      "file": "src/appInsights.js",
+      "line_hint": "appInsights / initializeAppInsights (L4-L30)",
+      "severity": "critical",
+      "suggested_fix": "Restore the `if (AZURE_INST_KEY)` guard around instantiating/loading Application Insights and calling `trackPageView()` (and wrap initialization in a `try/catch` so telemetry errors can never block app mounting).",
+      "title": "Removed AZURE_INST_KEY guard causes unconditional Application Insights initialization at startup",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Removing the `if (AZURE_INST_KEY)` guard and calling `initializeAppInsights()` unconditionally in `src/index.js` can throw during `loadAppInsights()` when `AZURE_INST_KEY` is unset, crashing app startup before `ReactDOM.render`. The guard was present in the base `src/index.js` and removed by this PR."
+    },
+    {
+      "explanation": "`src/appInsights.js` sets `enableRequestHeaderTracking: true`, `enableResponseHeaderTracking: true`, and `enableAutoRouteTracking: true` without any telemetry or dependency initializer to strip or redact sensitive headers (`Authorization`, `xi-api-key`, `Ocp-Apim-Subscription-Key`, `cookie`/`set-cookie`) or sensitive route/query parameters (auth tokens, access codes, user emails). `addDependencyInitializer` reads `dependencyTelemetry?.item?.properties?.requestHeaders?.requestOrigin`, confirming that `requestHeaders`\u2014including the `Authorization: Bearer ${authToken}` header sent by `src/api/api.js`\u2014are recorded on dependency telemetry items and sent to Application Insights.",
+      "file": "src/appInsights.js",
+      "line_hint": "appInsights config & addDependencyInitializer (L4-L38)",
+      "severity": "major",
+      "suggested_fix": "Either disable `enableRequestHeaderTracking` / `enableResponseHeaderTracking` (and pass `requestOrigin` without tracking all headers) or add telemetry/dependency initializers that redact sensitive headers (`Authorization`, `xi-api-key`, `Ocp-Apim-Subscription-Key`, cookies) and scrub sensitive query/route parameters before telemetry is sent.",
+      "title": "Header and auto-route tracking enabled without redacting sensitive headers or URL parameters",
+      "category": "bug",
+      "scope": "pre_existing",
+      "_triage_reason": "Recording request/response headers (including `Authorization`) and auto-tracked routes to Application Insights without redacting sensitive headers or URL parameters is a security/privacy bug. However, `enableAutoRouteTracking: true`, `enableRequestHeaderTracking: true`, and `enableResponseHeaderTracking: true` with no telemetry redaction initializer were already present in the base `src/index.js` whenever `AZURE_INST_KEY` was configured, and this PR merely moved that configuration to `src/appInsights.js`."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 31849,
+    "est_output_tokens_flash": 1240,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

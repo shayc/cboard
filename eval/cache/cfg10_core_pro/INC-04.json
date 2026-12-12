@@ -1,0 +1,44 @@
+{
+  "case_id": "INC-04",
+  "pr_number": 2240,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg10_core_pro",
+  "findings": [
+    {
+      "explanation": "`AppContainer.componentDidMount()` unconditionally dispatches `this.props.clearSync()` immediately before calling `this.handleDataRefresh('App started')`, and `lastSyncTime` is stored as a component instance field (`lastSyncTime = null`). When `AppContainer` remounts during an active sync \u2014 for example, when `LanguageProvider` remounts `AppContainer` on a locale/language update, or when `updateUserDataFromAPI()` started in `componentDidMount()` updates the user's language while the initial `'App started'` sync is still in flight \u2014 the new mount resets `state.board.isSyncing` back to `false` via `CLEAR_SYNC`, loses `lastSyncTime` (bypassing `isSyncRecentlyExecuted()`), and immediately dispatches a second concurrent `getApiObjects('App started')`. Two concurrent `getApiObjects()` runs defeat the single-flight guard: both can read the same pre-PUSH `PENDING`/`needsCreate` boards and `POST` duplicate boards to the server, and whichever finishes first dispatches `SYNC_FINISHED` (`isSyncing: false`) while the other is still running.",
+      "file": "src/components/App/App.container.js",
+      "line_hint": "AppContainer.componentDidMount (clearSync / lastSyncTime)",
+      "severity": "major",
+      "suggested_fix": "Remove `this.props.clearSync()` from `AppContainer.componentDidMount()` and move `lastSyncTime` out of the component instance (e.g., to module scope or Redux state) so component remounts cannot reset the single-flight lock or throttle cooldown. Clear stale persisted `isSyncing` once during store rehydration (e.g., in `boardReducer` on `persist/REHYDRATE`, or exclude `isSyncing` from persistence) instead of on every `AppContainer` mount.",
+      "title": "Unconditional clearSync() in AppContainer.componentDidMount breaks single-flight guard on remount",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "Initial sync starts via handleDataRefresh('App started') -> getApiObjects() dispatches SYNC_STARTED (isSyncing: true) and awaits network -> LanguageProvider remounts AppContainer (e.g., when updateUserDataFromAPI() initiated at App.container.js:120 updates user language) -> new AppContainer instance has lastSyncTime = null (App.container.js:62/65) and its componentDidMount() unconditionally calls this.props.clearSync() (App.container.js:144, dispatching CLEAR_SYNC -> isSyncing: false in Board.reducer.js:618-622) -> immediately calls this.handleDataRefresh('App started') (App.container.js:145), bypassing both isSyncRecentlyExecuted() and the getState().board.isSyncing guard (Board.actions.js:1024) -> second concurrent getApiObjects() runs and can POST duplicate PENDING/needsCreate boards.",
+      "_triage_reason": "Confirmed: the PR adds this.props.clearSync() unconditionally inside AppContainer.componentDidMount() while keeping lastSyncTime as a component instance field. Per REVIEW.md \u00a71, LanguageProvider can remount AppContainer on locale updates, which resets global state.board.isSyncing to false and loses lastSyncTime mid-flight, defeating the single-flight guard introduced in this PR."
+    },
+    {
+      "explanation": "In `getApiObjects()`, `boardsOk` is set to `true` whenever `await dispatch(getApiMyBoards())` resolves without throwing. However, `getApiMyBoards()` catches and logs any exception from `await dispatch(syncBoards(res.data))` at lines 555\u2013559 and returns `res` normally (and `syncBoards()` itself catches failures via `SYNC_BOARDS_FAILURE`). As a result, when `API.getBoardsSync()` succeeds but `syncBoards()` fails during PULL/PUSH, `getApiMyBoards()` still resolves and `Sync_FullRun` emits `boardsOk: \"true\"` and `outcome: \"success\"` (when `getApiMyCommunicators()` succeeds), inaccurately reporting a failed board-sync phase in telemetry.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "getApiObjects (boardsOk / Sync_FullRun)",
+      "severity": "minor",
+      "suggested_fix": "Have `getApiMyBoards()` surface `syncBoards()` failures (or reset `syncError` on `SYNC_STARTED` and check `getState().board.syncError` after `getApiMyBoards()` resolves) so `boardsOk` and `Sync_FullRun`'s `outcome` reflect failures inside `syncBoards()`, not only failures in `API.getBoardsSync()`.",
+      "title": "Sync_FullRun reports boardsOk: \"true\" and outcome: \"success\" even when syncBoards() fails",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "getApiObjects() calls await dispatch(getApiMyBoards()) (Board.actions.js:1039) -> API.getBoardsSync() succeeds and returns { data: [...] } (Board.actions.js:552) -> dispatch(syncBoards(res.data)) fails during PULL/PUSH (either caught internally via SYNC_BOARDS_FAILURE or caught and logged at Board.actions.js:555-559) -> getApiMyBoards() resolves normally with res (Board.actions.js:561) -> getApiObjects() sets boardsOk = true (Board.actions.js:1040) -> Sync_FullRun emits boardsOk: \"true\" and outcome: \"success\" (if getApiMyCommunicators() succeeds) despite board sync failing (Board.actions.js:1053-1060).",
+      "_triage_reason": "Confirmed: the PR introduces Sync_FullRun telemetry in getApiObjects() using boardsOk = true after await dispatch(getApiMyBoards()), but getApiMyBoards() catches and swallows errors from syncBoards() at lines 555-559 (and syncBoards() catches its own errors into syncError), causing Sync_FullRun to misreport failed board syncs as boardsOk: \"true\" and outcome: \"success\"."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 18626,
+    "est_output_tokens_flash": 606,
+    "est_input_tokens_pro": 17512,
+    "est_output_tokens_pro": 755,
+    "high_risk_escalated": true
+  },
+  "trace": {
+    "posthoc_dropped_fps": 0
+  }
+}

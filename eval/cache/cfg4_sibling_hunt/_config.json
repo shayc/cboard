@@ -1,0 +1,16 @@
+{
+  "config_id": "cfg4_sibling_hunt",
+  "mode": "baseline",
+  "split_nits": false,
+  "posthoc_split_nits": true,
+  "seed_from_config": "cfg2b_posthoc_nits",
+  "sibling_hunt": true,
+  "use_review_md": false,
+  "review_md_sha256": null,
+  "include_callers": false,
+  "require_counterexample": false,
+  "model": "flash",
+  "escalate_risk_model": null,
+  "anonymize": false,
+  "total_cases": 79
+}

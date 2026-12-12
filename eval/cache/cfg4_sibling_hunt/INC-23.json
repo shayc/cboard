@@ -1,0 +1,89 @@
+{
+  "case_id": "INC-23",
+  "pr_number": 1042,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg4_sibling_hunt",
+  "findings": [
+    {
+      "explanation": "In `handlePasteTiles`, `createTile(newTile, board.id)` is dispatched synchronously and `await this.pasteBoardsRecursively(newTile, board.id)` is called immediately in the same event handler. `pasteBoardsRecursively` destructures `boards` from `this.props` at the start of the function before React/Redux flushes the `createTile` update (and before `await createApiBoard`), so `parentBoard = boards.find(b => b.id === parentBoardId)` does not yet contain `newTile`. Calling `updateBoard(boardData)` with `parentBoard.tiles` therefore overwrites `parentBoard` and drops the newly pasted folder tile.\n\nAdditionally, recursive copying uses `newBoard.tiles.forEach(async tile => ...)` without awaiting `this.pasteBoardsRecursively(tile, newBoard.id)`:\n1. When not logged in (no `await` before `forEach`), `this.props.boards` in the recursive call does not contain `newBoard` yet, so `boards.find(b => b.id === parentBoardId)` returns `undefined` and `parentBoard.tiles.map(...)` throws an unhandled `TypeError`.\n2. When a folder has multiple nested folder tiles, concurrent unawaited recursive calls read the same stale `boards` and overwrite each other's `updateBoard` / `handleApiUpdates` calls, losing `loadBoard` updates for sibling folders.\n3. `handlePasteTiles` clears `isSaving` and shows the success notification before nested boards finish pasting.",
+      "file": "src/components/Board/Board.container.js",
+      "line_hint": "handlePasteTiles / pasteBoardsRecursively (lines 1362-1469)",
+      "severity": "major",
+      "suggested_fix": "Generate and create `newBoard` first to obtain its final ID before adding `newTile` (with `loadBoard: newBoard.id`) to `parentBoard`, or pass/read the up-to-date parent board tiles rather than destructuring stale `this.props.boards`. Replace `newBoard.tiles.forEach(async tile => ...)` with a sequential `for (const tile of newBoard.tiles)` loop that `await`s each recursive `pasteBoardsRecursively` call and returns the updated board/ID cleanly.",
+      "title": "Stale `this.props.boards` and unawaited async `forEach` break folder tile pasting and nested recursion",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Both `handlePasteTiles` and `pasteBoardsRecursively` were added in this PR. Reading stale `this.props.boards` after `createTile` and using an unawaited `forEach(async ...)` causes dropped folder tiles, unhandled `TypeError` on `undefined` `parentBoard`, concurrent overwrite races, and premature notification/isSaving updates."
+    },
+    {
+      "explanation": "In `pasteBoardsRecursively`, `boards.find(b => b.id === folderTile.loadBoard)` is spread directly into `newBoard` without checking if the target board exists. If a copied folder tile references a missing board, `newBoard.tiles` is `undefined` and `newBoard.tiles.forEach(...)` throws `TypeError: Cannot read property 'forEach' of undefined`. Furthermore, there is no visited-board check during recursion; if a folder hierarchy contains a cycle (e.g., a linked board referencing an ancestor board), `pasteBoardsRecursively` will recurse infinitely and continuously create boards locally and via `createApiBoard`.",
+      "file": "src/components/Board/Board.container.js",
+      "line_hint": "pasteBoardsRecursively (lines 1399-1467)",
+      "severity": "major",
+      "suggested_fix": "Look up `const sourceBoard = boards.find(b => b.id === folderTile.loadBoard)` first and return early (or skip) if `!sourceBoard` or `!Array.isArray(sourceBoard.tiles)`. Track visited source board IDs (or `(sourceBoardId -> newBoardId)` map) across the recursive traversal to prevent infinite recursion on cyclic board links.",
+      "title": "Missing board check and cycle guard in `pasteBoardsRecursively` cause crash or infinite recursion",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "`pasteBoardsRecursively` was introduced in this PR. Spreading `boards.find(...)` without checking for a missing board causes `newBoard.tiles.forEach` to throw a `TypeError`, and lacking a visited-board guard causes infinite recursion and repeated board creation on cyclic folder links."
+    },
+    {
+      "explanation": "In `CREATE_API_BOARD_SUCCESS`, `creadBoards[i].tiles[j].loadBoard = action.board.id;` was moved inside `if (creadBoards[i].id.length > 14 && creadBoards[i].hasOwnProperty('email'))`. When a logged-in user creates a child board from a default or local board (whose `id.length <= 14`, such as `'root'` or a `shortid`, or which lacks an `email` property), the parent tile's `loadBoard` is no longer updated from the temporary `action.boardId` to the server-assigned `action.board.id`, leaving a broken folder link. Additionally, removing `!creadBoards[i].isPublic` from that condition allows `CREATE_API_BOARD_SUCCESS` to mutate and set `markToUpdate = true` on public boards.",
+      "file": "src/components/Board/Board.reducer.js",
+      "line_hint": "boardReducer case CREATE_API_BOARD_SUCCESS (lines 296-314)",
+      "severity": "major",
+      "suggested_fix": "Always update `tiles[j].loadBoard = action.board.id` when `tiles[j] != null && tiles[j].loadBoard === action.boardId` (guarded by `if (tiles)`), and restore `!creadBoards[i].isPublic` in the condition that sets `markToUpdate = true`.",
+      "title": "`CREATE_API_BOARD_SUCCESS` fails to update `loadBoard` on local/default parent boards and marks public boards for update",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR modified `CREATE_API_BOARD_SUCCESS` in `Board.reducer.js` by moving `loadBoard = action.board.id` inside the `id.length > 14 && hasOwnProperty('email')` guard (leaving local/default parent boards with broken folder links) and removing `!creadBoards[i].isPublic` (allowing public boards to be marked for update)."
+    },
+    {
+      "explanation": "In `selectedTiles`, `this.props.board.tiles.filter(tile => { return tile.id === selectedTileId; })[0]` accesses `tile.id` without guarding against `null` or `undefined` entries in `board.tiles` (unlike `handleLayoutChange` in the same PR, which added `if (!tile) return false;`, and `Board.reducer.js`, which checks `tiles[j] != null`). On boards containing empty/null tile slots (such as fixed boards), clicking Copy will throw `TypeError: Cannot read property 'id' of null`. Also, if any `selectedTileId` is missing from `board.tiles`, `selectedTiles()` returns `undefined` entries that will later throw in `handlePasteTiles` when reading `tile.loadBoard`.",
+      "file": "src/components/Board/Board.container.js",
+      "line_hint": "selectedTiles (lines 1471-1481)",
+      "severity": "major",
+      "suggested_fix": "Use `find(tile => tile && tile.id === selectedTileId)` and filter out falsy entries (`.filter(Boolean)`) in `selectedTiles()`.",
+      "title": "`selectedTiles` crashes on `null` tile slots in `board.tiles`",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "`selectedTiles` was newly added in this PR and accesses `tile.id` without guarding against `null`/`undefined` slots in `board.tiles`, causing a runtime `TypeError` when copying on boards with empty/null tile slots (such as fixed boards)."
+    },
+    {
+      "explanation": "`EditToolbar` evaluates `disabled={!copiedTiles.length}`, while neither `EditToolbar` nor `Board.defaultProps` provides a default value of `[]` for `copiedTiles`. Rendering `EditToolbar` or `Board` without explicitly passing `copiedTiles` will throw `TypeError: Cannot read property 'length' of undefined`.",
+      "file": "src/components/Board/EditToolbar/EditToolbar.component.js",
+      "line_hint": "EditToolbar (line 189) and Board.component.js defaultProps (lines 99-111)",
+      "severity": "minor",
+      "suggested_fix": "Default `copiedTiles = []` in `EditToolbar` (and `copiedTiles: []` in `Board.defaultProps`), or guard with `disabled={!copiedTiles || !copiedTiles.length}`.",
+      "title": "Missing default value for `copiedTiles` in `EditToolbar` and `Board`",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR added the `copiedTiles` prop to `Board` and `EditToolbar` and evaluates `disabled={!copiedTiles.length}` without providing a default value (`[]`) in `EditToolbar` or `Board.defaultProps`, causing a runtime `TypeError` whenever either component is rendered without passing `copiedTiles`."
+    },
+    {
+      "explanation": "In `handleApiUpdates`, the PR replaced `uTiles = [...board.tiles, tile]` with `board.tiles.find(t => t.id === tile.id) ? [...board.tiles] : [...board.tiles, tile]`. Unlike `handleLayoutChange` in the same PR (which added `if (!tile) { return false; }`), `pasteBoardsRecursively` (which checks `tile && tile.id`), and `Board.reducer.js` (which checks `tiles[j] != null`), this `.find(...)` callback dereferences `t.id` without guarding against `null` or `undefined` entries in `board.tiles`. On boards with empty/null tile slots (such as fixed boards), adding a tile via `TileEditor` (`handleAddTileEditorSubmit`) or pasting a non-folder tile via `handlePasteTiles` when logged in will throw a `TypeError` inside `handleApiUpdates` when encountering a `null` slot.",
+      "file": "src/components/Board/Board.container.js",
+      "line_hint": "handleApiUpdates (lines 1024-1028)",
+      "severity": "major",
+      "suggested_fix": "Guard against falsy tile slots in the `.find` predicate: `board.tiles.find(t => t && t.id === tile.id)`.",
+      "title": "`handleApiUpdates` crashes on `null` tile slots in `board.tiles`",
+      "_source": "sibling_hunt",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "In `src/components/Board/Board.container.js` inside `handleApiUpdates`, this PR replaced `uTiles = [...board.tiles, tile]` with `board.tiles.find(t => t.id === tile.id) ? [...board.tiles] : [...board.tiles, tile]`. Because `board.tiles` can contain `null`/`undefined` entries (e.g., empty slots in fixed boards, as guarded against elsewhere in the same PR in `handleLayoutChange` and `pasteBoardsRecursively`), accessing `t.id` without a null check causes a runtime `TypeError` crash when adding or pasting a non-folder tile while logged in. This is a real functional/runtime bug directly introduced by the PR's diff."
+    }
+  ],
+  "usage": {
+    "llm_calls": 5,
+    "est_input_tokens_flash": 75905,
+    "est_output_tokens_flash": 2780,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg2b_posthoc_nits",
+    "sibling_candidate_count": 1,
+    "sibling_verified_count": 1
+  }
+}

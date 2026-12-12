@@ -1,0 +1,45 @@
+{
+  "case_id": "INC-44",
+  "pr_number": 977,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "When `isCommunicatorTourEnabled` was replaced with `communicatorTour` in `src/components/App/App.reducer.js`, `Login.actions.js` removed `isCommunicatorTourEnabled: false` from the `disableTour(...)` payload without adding `communicatorTour` with its three tab flags set to `false`. As a result, when a user logs in with `type === 'local'`, `app.liveHelp` is updated to disable all other onboarding tours (`isRootBoardTourEnabled`, `isUnlockedTourEnabled`, `isSettingsTourEnabled`, `isAnalyticsTourEnabled`), while `communicatorTour` remains enabled (all `true` in `initialState`, or `undefined` in legacy persisted state which falls back to all `true` in `CommunicatorDialog.container.js`).",
+      "file": "src/components/Account/Login/Login.actions.js",
+      "line_hint": "L65-L73 (login)",
+      "severity": "minor",
+      "suggested_fix": "Include the `communicatorTour` object with all tab tour flags set to `false` in the `disableTour` call during local login:\n\n```js\ndispatch(\n  disableTour({\n    isRootBoardTourEnabled: false,\n    isUnlockedTourEnabled: false,\n    isSettingsTourEnabled: false,\n    communicatorTour: {\n      isCommBoardsEnabled: false,\n      isPublicBoardsEnabled: false,\n      isAllMyBoardsEnabled: false\n    },\n    isAnalyticsTourEnabled: false\n  })\n);\n```",
+      "title": "Local login no longer disables communicator builder tours in liveHelp state"
+    },
+    {
+      "explanation": "In `CommunicatorDialogTour.component.js`, multiple Joyride step targets match buttons using hardcoded English `aria-label` strings (`button:enabled[aria-label=\"Set as Root Board\"]`, `[aria-label=\"Board Information\"]`, `button:enabled[aria-label=\"Edit board name and description\"]`, and `button:enabled[aria-label=\"Publish Board\"],button:enabled[aria-label=\"Unpublish Board\"]`). Because these labels correspond to localized `CommunicatorDialog.messages.js` entries (`menuRootBoardOption`, `boardInfo`, `editBoardTitle`, `menuPublishOption`, `menuUnpublishOption`) formatted via `intl.formatMessage(...)` in `CommunicatorDialogBoardItem`, these selectors will fail to match DOM elements in non-English locales, breaking the communicator builder tour for non-English users.",
+      "file": "src/components/Communicator/CommunicatorDialog/CommunicatorDialogTour.component.js",
+      "line_hint": "commBoardsHelpSteps, publicBoardsHelpSteps, and allMyBoardsHelpSteps target selectors",
+      "severity": "major",
+      "suggested_fix": "Add locale-independent `className` or `data-*` attributes to the corresponding buttons in `CommunicatorDialogBoardItem.component.js` and target those selectors in `CommunicatorDialogTour.component.js` instead of hardcoded English `aria-label` strings.",
+      "title": "Hardcoded English aria-label selectors break Joyride tour in non-English locales"
+    },
+    {
+      "explanation": "The edit board image `<Button>` in `CommunicatorDialogBoardItem.component.js` is given a static `id=\"CommunicatorDialog__boards__item__image__Btn\"`. Because `CommunicatorDialog.component.js` renders a `CommunicatorDialogBoardItem` for every board in `boards.slice(0, limit)`, whenever multiple boards are rendered, duplicate `id` attributes are emitted into the DOM, violating HTML uniqueness and accessibility invariants.",
+      "file": "src/components/Communicator/CommunicatorDialog/CommunicatorDialogBoardItem.component.js",
+      "line_hint": "L303 (Edit image Button)",
+      "severity": "minor",
+      "suggested_fix": "Replace `id=\"CommunicatorDialog__boards__item__image__Btn\"` with a `className` or `data-*` attribute on the button and update the corresponding `target` in `CommunicatorDialogTour.component.js` to match it.",
+      "title": "Duplicate id attribute on edit-image button inside repeated board list items"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 81094,
+    "est_output_tokens_flash": 2080,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 4,
+    "post_verifier_count": 3
+  }
+}

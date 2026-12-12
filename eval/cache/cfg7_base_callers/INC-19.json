@@ -1,0 +1,29 @@
+{
+  "case_id": "INC-19",
+  "pr_number": 1431,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg7_base_callers",
+  "findings": [
+    {
+      "explanation": "`src/history.js` calls `isCordova()` during top-level module evaluation to decide between `createHashHistory()` and `createBrowserHistory()`. Per Cboard's startup and packaged-app invariants, `window.cordova` may not be initialized yet when ES modules are first evaluated, and packaged apps (Cordova Android/iOS and Electron) run from `file://` or `app://localhost` origins. If `isCordova()` returns `false` at module load, `history` is permanently created with `createBrowserHistory()` instead of `createHashHistory()`. Because `Board.actions.js` also removes the `index.html#` prefix in `switchActiveBoard`, calling `history.replace('/board/${homeBoardId}')` with browser history on a `file://` origin rewrites the path instead of the hash, breaking route matching and preventing boards from loading.",
+      "file": "src/history.js",
+      "line_hint": "L1-L5",
+      "severity": "critical",
+      "suggested_fix": "Use `isPackagedApp()` (which checks the origin at module load time rather than relying on `window.cordova`) instead of `isCordova()`:\n\n```js\nimport { createBrowserHistory, createHashHistory } from 'history';\nimport { isPackagedApp } from './cordova-util';\n\nconst history = isPackagedApp() ? createHashHistory() : createBrowserHistory();\nexport default history;\n```",
+      "title": "Top-level `isCordova()` call at module load can select `createBrowserHistory()` on packaged/Cordova apps",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Calling `isCordova()` at module evaluation time in `src/history.js` can fail to detect Cordova/packaged environments before `window.cordova` is initialized and omit Electron/packaged origins, causing `createBrowserHistory()` to be used instead of `createHashHistory()` and breaking routing (especially with the `index.html#` prefix removed in `Board.actions.js`). Both the `isCordova()` check in `src/history.js` and the prefix removal in `Board.actions.js` were directly introduced in this PR's diff."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 8205,
+    "est_output_tokens_flash": 505,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

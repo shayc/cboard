@@ -1,0 +1,65 @@
+{
+  "case_id": "INC-03",
+  "pr_number": 2242,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg4_sibling_hunt",
+  "findings": [
+    {
+      "explanation": "In `syncBoardsWithAPI`, `API.uploadBoardLocalImages(boardToCreate)` returns `{ board: sanitized, hadFailure }` without throwing when tile image uploads fail. `Import.container.js` ignores `hadFailure` and proceeds to call `API.createBoard(sanitized)` anyway:\n1. If an Android `file://` image failed to upload, `POST /board` can succeed and persist a broken device-local `file://` path on the server.\n2. If a `data:` URL failed to upload, `POST /board` fails with 409 and enters the `catch (err)` block, which calls `this.prepareLocalBoard(boardToCreate)` with the pre-sanitization `boardToCreate`\u2014discarding any tile images that had already succeeded in `sanitized`.",
+      "file": "src/components/Settings/Import/Import.container.js",
+      "line_hint": "syncBoardsWithAPI (lines 94-108)",
+      "severity": "major",
+      "suggested_fix": "Destructure `hadFailure` alongside `board: sanitized`, and preserve `sanitized` across the fallback path:\n```js\nlet boardToFallback = boardToCreate;\ntry {\n  const { board: sanitized, hadFailure } = await API.uploadBoardLocalImages(\n    boardToCreate\n  );\n  boardToFallback = sanitized;\n  if (hadFailure) {\n    throw new Error('image upload failed');\n  }\n  const response = await API.createBoard(sanitized);\n  if (board.id) {\n    response.prevId = board.id;\n  }\n  return response;\n} catch (err) {\n  console.error(err.message);\n  const localBoard = this.prepareLocalBoard(boardToFallback);\n  if (board.id) {\n    localBoard.prevId = board.id;\n  }\n  return localBoard;\n}\n```",
+      "title": "Import syncBoardsWithAPI ignores hadFailure and discards partial upload successes",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Ignoring `hadFailure` from the newly added `API.uploadBoardLocalImages` call in `syncBoardsWithAPI` allows failed `file://` uploads to reach `API.createBoard` and discards any partial upload successes in `sanitized` when the `catch` block falls back to `this.prepareLocalBoard(boardToCreate)`. This is a sync/data-loss behavioral defect introduced by the PR's changes in `Import.container.js`."
+    },
+    {
+      "explanation": "In `publishBoard`, `API.uploadBoardLocalImages(boardData)` is called before `API.updateBoard(sanitized)`, but `hadFailure` is ignored. When one or more local image uploads fail, `publishBoard` still calls `API.updateBoard(sanitized)` (with `isPublic` toggled), which can persist broken device-local `file://` paths or raw base64 `data:` URLs to a published board on the server while silently swallowing errors in `catch (err) {}`. Additionally, `replaceBoard(boardData, sanitized)` is dispatched unconditionally even when no local images were modified (`sanitized === boardData`).",
+      "file": "src/components/Communicator/CommunicatorDialog/CommunicatorDialog.container.js",
+      "line_hint": "publishBoard (lines 443-452)",
+      "severity": "major",
+      "suggested_fix": "Check `sanitized !== boardData` before calling `replaceBoard`, and abort `API.updateBoard` when `hadFailure` is true:\n```js\nconst { board: sanitized, hadFailure } = await API.uploadBoardLocalImages(\n  boardData\n);\nif (sanitized !== boardData) {\n  replaceBoard(boardData, sanitized);\n}\nif (hadFailure) {\n  return;\n}\nconst boardResponse = await API.updateBoard(sanitized);\nreplaceBoard(sanitized, boardResponse);\n```",
+      "title": "publishBoard ignores hadFailure and sends unsanitized images to API.updateBoard",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR added `API.uploadBoardLocalImages(boardData)` in `publishBoard` without checking `hadFailure`, allowing unsanitized `file://` or `data:` URLs to be sent to `API.updateBoard(sanitized)` when uploads fail, and unconditionally dispatches `replaceBoard(boardData, sanitized)` even when `sanitized === boardData`. This is a functional/sync defect introduced by the PR's diff in `CommunicatorDialog.container.js`."
+    },
+    {
+      "explanation": "When `targets.length > 0` but no uploads succeed\u2014either because all `/media` uploads failed or because the board contains `file://` tile images on a non-Android platform (`else { return; }`)\u2014`urlByTileId` remains empty, yet `uploadBoardLocalImages` still constructs and returns a new `sanitizedBoard` object (`{ ...board, tiles: tiles.map(...) }`). Because `sanitized !== board`, `sanitizeBoardImages` in `src/components/Board/Board.actions.js` dispatches `updateBoard(sanitized)` (`UPDATE_BOARD` with `fromRemote: false`) even though zero tiles changed, causing redundant local state writes on every sync push.",
+      "file": "src/api/api.js",
+      "line_hint": "uploadBoardLocalImages (lines 515-525)",
+      "severity": "minor",
+      "suggested_fix": "Return the original `board` reference if no tiles were updated:\n```js\nif (Object.keys(urlByTileId).length === 0) {\n  return { board, hadFailure };\n}\n```",
+      "title": "uploadBoardLocalImages returns a new board object when zero tiles were updated",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR's new `uploadBoardLocalImages` function constructs and returns a new `sanitizedBoard` object even when `urlByTileId` is empty (e.g., all uploads failed or `file://` tiles on non-Android), breaking the reference-equality contract used by `sanitizeBoardImages` (`sanitized !== board`) and causing spurious `UPDATE_BOARD` (`fromRemote: false`) dispatches on every sync push."
+    },
+    {
+      "explanation": "`uploadBoardLocalImages` maps uploaded URLs by `tile.id` (`urlByTileId[tile.id] = url`). If a board contains tiles with missing/undefined `id` or duplicate `tile.id` values with different images, later uploads overwrite earlier entries in `urlByTileId` and replace multiple tiles with the wrong image URL.",
+      "file": "src/api/api.js",
+      "line_hint": "uploadBoardLocalImages (lines 473-523)",
+      "severity": "minor",
+      "suggested_fix": "Track targets and uploaded URLs by tile array index instead of `tile.id` (e.g., collect `{ tile, index }` pairs from `tiles`, store `urlByIndex[index] = url`, and map `tiles.map((tile, index) => urlByIndex[index] ? { ...tile, image: urlByIndex[index] } : tile)`), using `tile.id || String(index)` as a fallback filename when `tile.id` is absent.",
+      "title": "uploadBoardLocalImages keys uploaded URLs by tile.id instead of tile index",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR's new `uploadBoardLocalImages` function keys uploaded image URLs by `tile.id` (`urlByTileId[tile.id]`), which causes tiles with missing/`undefined` or duplicate `tile.id` values to overwrite each other and receive the wrong image URL. This is a data-corruption bug introduced in `src/api/api.js`."
+    }
+  ],
+  "usage": {
+    "llm_calls": 3,
+    "est_input_tokens_flash": 45765,
+    "est_output_tokens_flash": 1675,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg2b_posthoc_nits",
+    "sibling_candidate_count": 0
+  }
+}

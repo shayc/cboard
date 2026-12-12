@@ -1,0 +1,78 @@
+{
+  "case_id": "INC-40",
+  "pr_number": 1301,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg8_counterexample",
+  "findings": [
+    {
+      "explanation": "`initialState.navigationSettings` in `App.reducer.js` adds `navigationButtonsStyle: NAVIGATION_BUTTONS_STYLE_SIDES`, but upgrading users have persisted Redux state where `navigationSettings.navigationButtonsStyle` is `undefined` (and no migration was added in `src/reducers.js`). In `Board.component.js`, `navigationSettings.navigationButtonsStyle === NAVIGATION_BUTTONS_STYLE_SIDES` evaluates to `false` when `undefined`, rendering the `'top'` layout. Conversely, `Navigation.component.js` falls back to `NAVIGATION_BUTTONS_STYLES[0].value` (`'sides'`) when `this.state.navigationButtonsStyle` is `undefined`, so the UI shows \"On the sides\" selected even while `'top'` is active and while `\"On the sides\"` cannot trigger `onChange` when clicked in Material-UI `<Select>`.",
+      "failure_trace": "1. An existing user upgrades Cboard with persisted `app.navigationSettings` lacking `navigationButtonsStyle` (`undefined`). 2. In `Board.component.js`, `const isNavigationButtonsOnTheSide = navigationSettings.navigationButtonsStyle === NAVIGATION_BUTTONS_STYLE_SIDES` evaluates `undefined === 'sides'` as `false`, rendering buttons on top. 3. The user opens Settings -> Navigation & Buttons (`Navigation.component.js`), where `renderNavigationButtonsLocationSelect()` renders `<Select value={actualButtonsStyle?.value || NAVIGATION_BUTTONS_STYLES[0].value}>` (`'sides'`). 4. Saving settings without changing the dropdown persists `navigationButtonsStyle: undefined`, leaving buttons on top; even clicking \"On the sides\" in the MUI `<Select>` does not fire `onChange` because `value` is already `'sides'`.",
+      "file": "src/components/Board/Board.component.js",
+      "line_hint": "render() (lines 320-322) and src/components/Settings/Navigation/Navigation.component.js renderNavigationButtonsLocationSelect()",
+      "severity": "major",
+      "suggested_fix": "Handle `undefined` consistently as the default `'sides'` style in `Board.component.js` (e.g., `(navigationSettings.navigationButtonsStyle || NAVIGATION_BUTTONS_STYLE_SIDES) === NAVIGATION_BUTTONS_STYLE_SIDES`) and initialize `navigationButtonsStyle` to `NAVIGATION_BUTTONS_STYLE_SIDES` when missing in `Navigation.component.js` state (or add a migration in `src/reducers.js`).",
+      "title": "Upgrading users with undefined navigationButtonsStyle get 'top' layout while Settings shows 'On the sides' selected",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Existing users without `navigationButtonsStyle` in persisted Redux state have `undefined`, causing `Board.component.js` to evaluate `isNavigationButtonsOnTheSide` as `false` (rendering `'top'`) while `Navigation.component.js` displays `'sides'` as selected and prevents selecting it via `onChange`. Both the new setting and the inconsistent fallback were introduced by this PR."
+    },
+    {
+      "explanation": "Removing `!isSelecting` unconditionally from the `active` prop of `<ScrollButtons>` in `Board.component.js` causes the top and bottom scroll buttons to remain rendered during board edit mode (`isSelecting === true`) even when `navigationButtonsStyle` is `'top'`. On a scrollable fixed board, `NavigationButton.bottom` (`bottom: 0; left: 50%`) renders directly on top of `EditGridButtons.bottom` (`bottom: 6px; left: 50%`) at the same `z-index: 1000`, blocking the row add/remove buttons.",
+      "failure_trace": "1. User enables `bigScrollButtonsActive`, sets `navigationButtonsStyle` to `'top'` (`isNavigationButtonsOnTheSide === false`), opens a fixed board with multiple pages (`isFixedBoard === true`, `isScroll === true`), and enters edit mode (`isSelecting === true`). 2. In `Board.component.js`, `<ScrollButtons active={navigationSettings.bigScrollButtonsActive && !isSaving && !this.props.scannerSettings.active && (isScroll || isNavigationButtonsOnTheSide)} ... />` evaluates `active` to `true`. 3. `ScrollButtons` renders `<div className=\"NavigationButton bottom\">` at `bottom: 0; left: 50%; z-index: 1000` after `EditGridButtons` in DOM order, overlapping and obscuring `<div className=\"EditGridButtons bottom\">` (`bottom: 6px; left: 50%; z-index: 1000`).",
+      "file": "src/components/Board/Board.component.js",
+      "line_hint": "render() ScrollButtons active prop (lines 491-497)",
+      "severity": "major",
+      "suggested_fix": "Keep `ScrollButtons` hidden during edit mode when using the `'top'` style: `active={navigationSettings.bigScrollButtonsActive && !isSaving && !this.props.scannerSettings.active && (isNavigationButtonsOnTheSide || (!isSelecting && isScroll))}`.",
+      "title": "Bottom scroll button overlaps EditGridButtons during edit mode when using 'top' style",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "During edit mode (`isSelecting === true`) with `'top'` style on a scrollable fixed board, `ScrollButtons` stays active and overlaps `EditGridButtons.bottom`, blocking row add/remove controls. This was caused by this PR removing `!isSelecting` from `<ScrollButtons active={...} />` in `Board.component.js`."
+    },
+    {
+      "explanation": "`.SideNavigationButtonsContainer` sets `position: fixed` without `left: 0` (only `.SideNavigationButtonsContainer.ScrollButtons` sets `right: 0`). Because `<NavigationButtons>` is rendered as a child of `.Board` (`display: flex; flex-direction: column`), in RTL locales `.Board` has `direction: rtl`, so a `position: fixed` element with `left: auto; right: auto` uses its RTL static position and aligns to the right edge (`right: 0`), overlapping `.SideNavigationButtonsContainer.ScrollButtons` and the right side of the board while `.CABackButtonOnTheSides` still applies `margin-left: 5rem`.",
+      "failure_trace": "1. User selects an RTL language (e.g., Arabic or Hebrew) with `caBackButtonActive` enabled and `navigationButtonsStyle === 'sides'`. 2. `Board` renders `.Board__tiles.CABackButtonOnTheSides` (`direction: ltr; margin-left: 5rem`) and `<NavigationButtons>` outside it inside `.Board` (`direction: rtl`). 3. `.SideNavigationButtonsContainer` in `NavigationButtons.css` has `position: fixed; top: 160px; bottom: 0px; width: 5rem` with no `left: 0`, so in RTL it aligns to `right: 0`, overlapping the right-side `ScrollButtons` (or the rightmost board tiles) while leaving a 5rem gap on the left.",
+      "file": "src/components/NavigationButtons/NavigationButtons.css",
+      "line_hint": ".SideNavigationButtonsContainer (lines 94-106)",
+      "severity": "major",
+      "suggested_fix": "Explicitly set `left: 0;` on `.SideNavigationButtonsContainer`, and override `left: auto; right: 0;` on `.SideNavigationButtonsContainer.ScrollButtons`.",
+      "title": "Side NavigationButtons lack left: 0 and overlap right side / ScrollButtons in RTL languages",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "In RTL locales, `.SideNavigationButtonsContainer` lacks `left: 0`, causing it to align to the right edge and overlap `.SideNavigationButtonsContainer.ScrollButtons` and board tiles while leaving a left margin. `.SideNavigationButtonsContainer` was newly added in `NavigationButtons.css` by this PR."
+    },
+    {
+      "explanation": "When `isNavigationButtonsOnTheSide` is `true`, inactive back/scroll buttons remain mounted and are styled with the `.disable` CSS class on their wrapper `<div>` (`pointer-events: none`), but the inner `<button>` elements do not receive the HTML `disabled` attribute. Keyboard, switch-access, and screen-reader users can still tab to, hear as active, and trigger `onClick` on these buttons.",
+      "failure_trace": "1. User enables `isNavigationButtonsOnTheSide` and is on the root board (`navHistory.length === 1`) or at the top/non-scrollable state of a board (`!isScroll || isScrollTop`). 2. `NavigationButtons.component.js` renders `<div className=\"SideNavigationButton SideButtonPreviousBoard disable\"><button onClick={toRootBoard}>` and `ScrollButtons.js` renders `<div className=\"SideNavigationButton SideButtonScrollUp disable\"><button onClick={scrollUp}>` without a `disabled` prop on `<button>`. 3. A keyboard or screen-reader user tabs onto the grayed-out `<button>` and presses Enter/Space; `pointer-events: none` does not block keyboard activation, so `onClick` still fires and assistive tech announces the button as enabled.",
+      "file": "src/components/NavigationButtons/NavigationButtons.component.js",
+      "line_hint": "NavigationButtons (lines 42-55) and src/components/ScrollButtons/ScrollButtons.js (lines 95-110)",
+      "severity": "major",
+      "suggested_fix": "Add the `disabled` attribute to each `<button>` (`disabled={isNavigationButtonsOnTheSide && navHistory.length <= 2}` for `toRootBoard`, `disabled={isNavigationButtonsOnTheSide && navHistory.length <= 1}` for `previousBoard`, and `disabled={props.isNavigationButtonsOnTheSide && (!props.isScroll || isScrollTop)}` / `isScrollDown` in `ScrollButtons.js`).",
+      "title": "Disabled side navigation and scroll buttons remain keyboard-focusable and activatable",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Inactive side navigation and scroll `<button>` elements remain mounted with only `pointer-events: none` via CSS `.disable` and no `disabled` attribute, allowing keyboard and screen-reader users to focus and activate them. This was introduced by this PR's new side-button rendering paths in `NavigationButtons.component.js` and `ScrollButtons.js`."
+    },
+    {
+      "explanation": "`NAVIGATION_BUTTONS_STYLES` hardcodes English option labels `'On the sides'` and `'On top'` in `Navigation.constants.js` and renders them directly in `Navigation.component.js` without `react-intl` message definitions in `Navigation.messages.js` and `src/translations/src/cboard.json`. Non-English users will see untranslated English labels in the Navigation buttons style dropdown.",
+      "failure_trace": "1. User sets the app language to any non-English locale and opens Settings -> Navigation & Buttons. 2. `Navigation.component.js` maps `NAVIGATION_BUTTONS_STYLES` and renders `<MenuItem key={style?.value} value={style?.value}>{style?.name}</MenuItem>` with the literal strings `'On the sides'` and `'On top'` from `Navigation.constants.js`. 3. The dropdown options render in English instead of the user's selected language.",
+      "file": "src/components/Settings/Navigation/Navigation.constants.js",
+      "line_hint": "NAVIGATION_BUTTONS_STYLES (lines 4-7) and src/components/Settings/Navigation/Navigation.component.js (lines 118-123)",
+      "severity": "minor",
+      "suggested_fix": "Add `react-intl` message entries for `'On the sides'` and `'On top'` in `Navigation.messages.js` and `src/translations/src/cboard.json`, and render them with `<FormattedMessage>` in `Navigation.component.js`.",
+      "title": "Hardcoded English strings 'On the sides' and 'On top' in navigation style selector",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Hardcoding `'On the sides'` and `'On top'` without `react-intl` messages breaks i18n localization so non-English users see untranslated English strings in Settings. These hardcoded strings and the dropdown were added in this PR."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 38342,
+    "est_output_tokens_flash": 2760,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

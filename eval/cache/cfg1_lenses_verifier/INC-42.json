@@ -1,0 +1,93 @@
+{
+  "case_id": "INC-42",
+  "pr_number": 952,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "In `Speech.container.js`, `voice` is computed with `voices.find(v => voiceURI === v.voiceURI)`, which evaluates to `undefined` whenever `voices` is empty, `voiceURI` is `EMPTY_VOICES`, or a previously saved `voiceURI` is missing from the current engine's voices. While `getVoiceLabel(voice)` in `Speech.component.js` explicitly handles `if (!voice) { return undefined; }`, the four newly added `disabled={voice.voiceSource === 'cloud' ? true : false}` expressions (on the pitch and rate `ListItem` and `Slider` components) dereference `voice.voiceSource` unconditionally, throwing `TypeError: Cannot read property 'voiceSource' of undefined` and crashing the Speech settings screen. `propTypes` also declares `voice: PropTypes.object.isRequired`.",
+      "file": "src/components/Settings/Speech/Speech.component.js",
+      "line_hint": "Speech (pitch and rate ListItem/Slider disabled props, and propTypes.voice)",
+      "severity": "major",
+      "suggested_fix": "Change `propTypes.voice` to `PropTypes.object` (optional) and guard all `voice.voiceSource` checks with `Boolean(voice && voice.voiceSource === 'cloud')`.",
+      "title": "TypeError crash in Speech settings when active voice is undefined"
+    },
+    {
+      "explanation": "`updateLangSpeechStatus` initializes `let voiceURI = '';` and checks `if (uris.includes(voiceURI))` before reading `getState().speech.options.voiceURI`. Because `uris.includes('')` is false whenever voices have non-empty `voiceURI`s, execution always takes the `else` branch (`voiceURI = getVoiceURI(lang, voices)`), overwriting the user's persisted `speech.options.voiceURI` with the first matching voice for `lang` on every app mount (`SpeechProvider.componentDidMount`) and TTS engine change (`LanguageContainer.handleSetTtsEngine`).",
+      "file": "src/providers/SpeechProvider/SpeechProvider.actions.js",
+      "line_hint": "updateLangSpeechStatus",
+      "severity": "major",
+      "suggested_fix": "Read `const currentVoiceURI = getState().speech.options.voiceURI;` first, and set `const voiceURI = uris.includes(currentVoiceURI) ? currentVoiceURI : getVoiceURI(lang, voices);`.",
+      "title": "Persisted voiceURI is overwritten on every mount/engine change due to checking uris.includes('')"
+    },
+    {
+      "explanation": "In `Language.component.js`, `handleTtsEngineChange` previously awaited `setTtsEngine(event.target.value)` inside `try { ... } catch (err) { ... }`, and `handleTtsErrorDialogClose` awaited `setTtsEngine(...)`. The PR replaced those calls with `onSetTtsEngine(...)` without `await`. Because `onSetTtsEngine` (`LanguageContainer.handleSetTtsEngine`) is `async`, the `try/catch` in `handleTtsEngineChange` completes before the promise settles and never catches rejections. Furthermore, `LanguageContainer.handleSetTtsEngine` catches any rejection from `setTtsEngine` / `getVoices` / `updateLangSpeechStatus` and only logs `console.error(err.message)` without rethrowing. As a result, a TTS engine switch failure never triggers `Language.component.js`'s `catch` block to revert `ttsEngine`, clear `loading: false`, or open the error dialog, leaving the UI stuck loading.",
+      "file": "src/components/Settings/Language/Language.component.js",
+      "line_hint": "handleTtsEngineChange, handleTtsErrorDialogClose (and LanguageContainer.handleSetTtsEngine in Language.container.js)",
+      "severity": "major",
+      "suggested_fix": "Restore `await onSetTtsEngine(...)` in both `handleTtsEngineChange` and `handleTtsErrorDialogClose` in `Language.component.js`, and rethrow the caught error in `LanguageContainer.handleSetTtsEngine` in `src/components/Settings/Language/Language.container.js` so `Language.component.js` can handle failures and reset `loading`.",
+      "title": "Missing await and swallowed error in TTS engine switching leave Language settings stuck loading on failure"
+    },
+    {
+      "explanation": "`AZURE_SPEECH_SUBSCR_KEY` has a hardcoded Azure Cognitive Services Speech API key fallback (`'[REDACTED_AZURE_SPEECH_KEY]'`) in client-side code, and `API.getAzureVoices()` sends it directly from the client in the `Ocp-Apim-Subscription-Key` header. Anyone inspecting the shipped web/PWA/Cordova/Electron bundle or browser network requests can extract and abuse the subscription key.",
+      "file": "src/constants.js",
+      "line_hint": "AZURE_SPEECH_SUBSCR_KEY (and getAzureVoices in src/api/api.js)",
+      "severity": "major",
+      "suggested_fix": "Remove the hardcoded subscription key fallback from `src/constants.js` and proxy Azure Speech voice listing and token issuance through the backend API so the subscription key remains server-side.",
+      "title": "Hardcoded Azure Speech API subscription key exposed in client bundle"
+    },
+    {
+      "explanation": "In `getVoices`, `const regex = new RegExp('^[a-zA-Z]{2,}-$', 'g');` is tested repeatedly inside `pvoices.filter(voice => !regex.test(voice.lang))`. Because the regex has the `'g'` (global) flag, whenever `regex.test(voice.lang)` matches an invalid voice (e.g. `'en-'`), `regex.lastIndex` advances past index `0`. On the immediately following element in `pvoices`, `regex.test()` starts at that non-zero `lastIndex`, fails to match `^`, and returns `false` (resetting `lastIndex` to `0`), allowing every second consecutive invalid voice to bypass the filter.",
+      "file": "src/providers/SpeechProvider/SpeechProvider.actions.js",
+      "line_hint": "getVoices",
+      "severity": "minor",
+      "suggested_fix": "Remove the `'g'` flag from the regular expression: `const regex = /^[a-zA-Z]{2,}-$/;`.",
+      "title": "Stateful global regex in getVoices().filter() skips consecutive invalid voices"
+    },
+    {
+      "explanation": "In `Board.container.js` (`mapStateToProps`), `offlineVoiceAlert` is computed as `!isConnected && speech.voices.length && currentVoice && currentVoice.voiceSource === 'cloud'`. When `!isConnected` is `true` and `speech.voices.length` is `0`, `offlineVoiceAlert` evaluates to the number `0` (and `undefined` if `currentVoice` is missing) rather than a boolean, violating `Board.propTypes.offlineVoiceAlert` (`PropTypes.bool`) and causing `{offlineVoiceAlert && (<Alert ... />)}` in `Board.component.js` to render a literal `\"0\"` text node. Similarly, in `Speech.component.js`, `{langVoices.length && (<Menu ... />)}` renders `\"0\"` in the DOM when `langVoices` is empty.",
+      "file": "src/components/Board/Board.container.js",
+      "line_hint": "mapStateToProps (offlineVoiceAlert) and Speech.component.js langVoices.length && Menu",
+      "severity": "minor",
+      "suggested_fix": "Coerce `offlineVoiceAlert` to a boolean using `Boolean(!isConnected && speech.voices.length && currentVoice && currentVoice.voiceSource === 'cloud')`, and in `Speech.component.js` use `langVoices.length > 0 && (<Menu ... />)`.",
+      "title": "Numeric truthiness in && expressions causes stray '0' rendering and PropTypes mismatch"
+    },
+    {
+      "explanation": "`<Chip label=\"online\" size=\"small\" color=\"secondary\" />` hardcodes an untranslated English string instead of using `react-intl` (`FormattedMessage` / `intl.formatMessage`) and `Speech.messages.js` + `src/translations/src/cboard.json`.",
+      "file": "src/components/Settings/Speech/Speech.component.js",
+      "line_hint": "Chip label=\"online\"",
+      "severity": "minor",
+      "suggested_fix": "Add the `'online'` label to `Speech.messages.js` and `src/translations/src/cboard.json` and pass `intl.formatMessage(messages.online)` (or equivalent message key) to `<Chip label={...} />`.",
+      "title": "Untranslated hardcoded \"online\" Chip label in Speech settings"
+    },
+    {
+      "explanation": "Every `<ListItem>` rendered inside `langs.map(...)` is assigned the static `id=\"language-list-item\"`, producing duplicate DOM `id` attributes across the language list, which violates HTML uniqueness rules and can interfere with assistive technologies or DOM queries.",
+      "file": "src/components/Settings/Language/Language.component.js",
+      "line_hint": "render() langs.map ListItem id=\"language-list-item\"",
+      "severity": "minor",
+      "suggested_fix": "Use a unique per-item identifier (e.g. ``id={`language-list-item-${lang}`}``) or use a `className` instead of a static `id`.",
+      "title": "Duplicate static id=\"language-list-item\" rendered in language list"
+    },
+    {
+      "explanation": "`SpeechContainer.handleClickListItem` stores `event.currentTarget` (a DOM `Element`) in `state.anchorEl` and passes it to `Speech`, whose `propTypes` declares `anchorEl: PropTypes.node`. React `PropTypes.node` does not accept DOM `Element` instances, triggering PropTypes console warnings in development when the voice menu is opened.",
+      "file": "src/components/Settings/Speech/Speech.component.js",
+      "line_hint": "propTypes.anchorEl",
+      "severity": "minor",
+      "suggested_fix": "Change `anchorEl` in `propTypes` to `PropTypes.object` or `PropTypes.instanceOf(Element)`.",
+      "title": "PropTypes.node mismatch for DOM element anchorEl in Speech component"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 84774,
+    "est_output_tokens_flash": 6897,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 18,
+    "post_verifier_count": 9
+  }
+}

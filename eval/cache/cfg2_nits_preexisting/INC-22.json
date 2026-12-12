@@ -1,0 +1,38 @@
+{
+  "case_id": "INC-22",
+  "pr_number": 1097,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [
+    {
+      "category": "bug",
+      "explanation": "`this.setState({ voicesRecived: true })` is placed inside the `if (tts.isSupported())` block in `componentDidMount()`. When `tts.isSupported()` returns `false`, `setState` is never called, so `this.state.voicesRecived` remains `false` indefinitely and `render()` continues returning `null`. Because `SpeechProvider` wraps the application children, this prevents the app from ever mounting and leaves the user on a blank screen on devices/browsers without TTS support.",
+      "file": "src/providers/SpeechProvider/SpeechProvider.container.js",
+      "line_hint": "componentDidMount (lines 32-54 in head) / render (lines 56-62)",
+      "scope": "introduced_by_pr",
+      "severity": "critical",
+      "suggested_fix": "Move `this.setState({ voicesReceived: true })` outside and after the `if (tts.isSupported()) { ... }` block (or initialize state with `!tts.isSupported()`) so children still mount when TTS is not supported.",
+      "title": "App renders a blank screen permanently when tts.isSupported() is false"
+    },
+    {
+      "category": "nit",
+      "explanation": "The new state key `voicesRecived` is misspelled (missing the `e` in `Received`) in `state`, `componentDidMount`, and `render`.",
+      "file": "src/providers/SpeechProvider/SpeechProvider.container.js",
+      "line_hint": "lines 23, 52, 57 (head)",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Rename `voicesRecived` to `voicesReceived` across `state`, `setState`, and `render`.",
+      "title": "Typo in state key name `voicesRecived`"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 1285,
+    "est_output_tokens_flash": 377,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

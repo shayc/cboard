@@ -1,0 +1,30 @@
+{
+  "case_id": "INC-05",
+  "pr_number": 2214,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg8_counterexample",
+  "findings": [
+    {
+      "explanation": "In `applyRemoteChangesToState`, the PR removes the per-ID `API.getBoard(boardId)` 404 verification loop and instead trusts the `getBoardsSync()` manifest as authoritative for board existence, immediately dispatching `deleteApiBoardSuccess({ id: boardId })` for every board in `boardIdsToDelete`. However, a remote sync manifest can be stale or partial (due to read-replica lag, concurrent device updates, or a partial/empty server response on `GET /board/sync/:email`). Deleting synced local boards based solely on absence from the manifest\u2014without per-ID server confirmation (e.g., an explicit `404` from `API.getBoard(boardId)`) or an explicit local delete flag\u2014risks silently and permanently wiping a user's communication boards.",
+      "failure_trace": "1. Reachable state: A logged-in user has synced server boards (`id.length >= 14`, tracked in `state.board.syncMeta` with `isDeleted` unset). During sync (`getApiMyBoards` -> `syncBoards`), `API.getBoardsSync()` returns a stale or partial manifest omitting one or more of those existing board IDs, so `classifyRemoteBoards` puts those IDs into `boardIdsToDelete`. 2. Buggy line in diff (`src/components/Board/Board.actions.js`, `applyRemoteChangesToState`): `boardIdsToDelete.forEach(boardId => { dispatch(deleteApiBoardSuccess({ id: boardId })); });` runs immediately without verifying deletion with `API.getBoard(boardId)`. 3. Observable failure: `deleteApiBoardSuccess` immediately removes the user's boards from Redux/persisted local storage even though the boards still exist on the server, causing silent loss of user communication boards.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "applyRemoteChangesToState (lines 597-599)",
+      "severity": "critical",
+      "suggested_fix": "Restore per-ID deletion confirmation via `API.getBoard(boardId)` before dispatching `deleteApiBoardSuccess({ id: boardId })`: only dispatch `deleteApiBoardSuccess` when the server explicitly responds with HTTP `404`, re-apply `updateBoard(res, true)` if the board is returned (skipping overwrite if `syncMeta[boardId]` transitioned to `SYNC_STATUS.PENDING` while verifying), and log without deleting on network or 5xx errors.",
+      "title": "Synced local boards are deleted on manifest absence alone without per-ID server confirmation",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Deleting synced local boards purely on absence from the manifest is a potential data-loss/sync bug (a partial, empty, or stale manifest would wipe existing user boards without 404 confirmation), and it was directly introduced by this PR removing the per-ID API.getBoard(boardId) 404 verification in applyRemoteChangesToState."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 33710,
+    "est_output_tokens_flash": 688,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

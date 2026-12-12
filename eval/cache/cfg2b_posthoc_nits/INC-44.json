@@ -1,0 +1,75 @@
+{
+  "case_id": "INC-44",
+  "pr_number": 977,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg2b_posthoc_nits",
+  "findings": [
+    {
+      "explanation": "In `CommunicatorDialogTour`, four Joyride step `target` selectors match action buttons using hardcoded English `aria-label` strings (`button:enabled[aria-label=\"Set as Root Board\"]`, `[aria-label=\"Board Information\"]`, `button:enabled[aria-label=\"Edit board name and description\"]`, and `button:enabled[aria-label=\"Publish Board\"],button:enabled[aria-label=\"Unpublish Board\"]`). In `CommunicatorDialogBoardItem`, those `aria-label` attributes are populated via `intl.formatMessage(...)`, so in any non-English locale the CSS selectors will not match any DOM element and `react-joyride` will fail to display those tour steps.",
+      "file": "src/components/Communicator/CommunicatorDialog/CommunicatorDialogTour.component.js",
+      "line_hint": "CommunicatorDialogTour (commBoardsHelpSteps, publicBoardsHelpSteps, allMyBoardsHelpSteps)",
+      "severity": "major",
+      "suggested_fix": "Target those buttons using non-localized attributes (such as `className` or `data-*` attributes) instead of translated `aria-label` strings, or construct the `aria-label` selectors dynamically with `intl.formatMessage(...)`.",
+      "title": "Hardcoded English aria-label selectors break Joyride tour in non-English languages",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Hardcoding English aria-label selectors in the new CommunicatorDialogTour causes Joyride to fail to locate target buttons and display tour steps in all non-English locales (functional and i18n defect). Introduced in the newly added CommunicatorDialogTour.component.js."
+    },
+    {
+      "explanation": "In `allMyBoardsHelpSteps`, the legend item explaining `messages.walkthroughAllMyBoardsPublishBoard` renders `<HomeIcon />` (the Root Board icon) instead of `<PublicIcon />` (the Public Board icon).",
+      "file": "src/components/Communicator/CommunicatorDialog/CommunicatorDialogTour.component.js",
+      "line_hint": "CommunicatorDialogTour (allMyBoardsHelpSteps, Publish board ListItemIcon)",
+      "severity": "minor",
+      "suggested_fix": "Replace `<HomeIcon />` with `<PublicIcon />` in the `ListItemIcon` for `walkthroughAllMyBoardsPublishBoard`.",
+      "title": "Incorrect icon used for Publish board in All My Boards tour legend",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Rendering <HomeIcon /> instead of <PublicIcon /> for the Publish Board legend item in allMyBoardsHelpSteps displays the wrong icon to users in the UI. Introduced in the newly added CommunicatorDialogTour.component.js."
+    },
+    {
+      "explanation": "When `isCommunicatorTourEnabled` was replaced by the nested `communicatorTour` object in `App.reducer.js`, `isCommunicatorTourEnabled: false` was removed from the `disableTour(...)` call in `login` (`type === 'local'`) without adding `communicatorTour` with its flags set to `false`. As a result, local login disables all other tours while leaving all three communicator builder tours enabled.",
+      "file": "src/components/Account/Login/Login.actions.js",
+      "line_hint": "login (if (type === 'local') dispatch(disableTour(...)))",
+      "severity": "minor",
+      "suggested_fix": "Include `communicatorTour: { isCommBoardsEnabled: false, isPublicBoardsEnabled: false, isAllMyBoardsEnabled: false }` in the `disableTour(...)` payload in `login`.",
+      "title": "Local login no longer disables the communicator builder tours",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Removing isCommunicatorTourEnabled: false from disableTour(...) in Login.actions.js without setting communicatorTour flags to false breaks local login's behavior of disabling communicator tours. Introduced directly by the PR's changes in Login.actions.js and App.reducer.js."
+    },
+    {
+      "explanation": "The edit-image `<Button>` inside `CommunicatorDialogBoardItem` is given a static `id=\"CommunicatorDialog__boards__item__image__Btn\"`. Since `CommunicatorDialogBoardItem` is rendered for each board in the list, multiple boards produce duplicate `id` attributes in the DOM.",
+      "file": "src/components/Communicator/CommunicatorDialog/CommunicatorDialogBoardItem.component.js",
+      "line_hint": "CommunicatorDialogBoardItem.render (id=\"CommunicatorDialog__boards__item__image__Btn\")",
+      "severity": "minor",
+      "suggested_fix": "Use a `className` (or `data-*` attribute) on the edit-image button instead of a static `id`, and update the target selector in `CommunicatorDialogTour.component.js` accordingly.",
+      "title": "Duplicate DOM id on edit-image button across board list items",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Adding a static id=\"CommunicatorDialog__boards__item__image__Btn\" inside CommunicatorDialogBoardItem creates duplicate DOM IDs when multiple boards are rendered, causing an HTML/accessibility defect and ambiguous selector targeting. Introduced by the PR's addition of the id attribute in CommunicatorDialogBoardItem.component.js."
+    },
+    {
+      "explanation": "Both `walkthroughSearch` and `walkthroughPublicBoardsDetail` contain the misspelling `\"buttton\"` in their `defaultMessage` strings (and in `src/translations/src/cboard.json`).",
+      "file": "src/components/Communicator/CommunicatorDialog/CommunicatorDialog.messages.js",
+      "line_hint": "walkthroughSearch, walkthroughPublicBoardsDetail",
+      "severity": "minor",
+      "suggested_fix": "Change `\"buttton\"` to `\"button\"` in `CommunicatorDialog.messages.js` and `src/translations/src/cboard.json`.",
+      "title": "Typo (\"buttton\") in communicator tour message copy",
+      "category": "nit",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The misspelling \"buttton\" in walkthroughSearch and walkthroughPublicBoardsDetail is a purely textual copy typo/polish issue. Introduced in the new messages added by this PR in CommunicatorDialog.messages.js and src/translations/src/cboard.json."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 40775,
+    "est_output_tokens_flash": 1455,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg0_baseline"
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "case_id": "INC-02",
+  "pr_number": 2246,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg7_base_callers",
+  "findings": [
+    {
+      "explanation": "`uploadBoardLocalMedia` (renamed from `uploadBoardLocalImages` to act as the general board media sanitizer before board create/update) only inspects `board.tiles` (`tile.image` and `tile.sound`) and does not sanitize or upload `board.caption`. Cboard also stores board cover/caption media in `board.caption`, so if `board.caption` holds a local `data:` URL (or local file URL on Android), it is never uploaded to `/media` and replaced with a remote URL before `API.createBoard`/`API.updateBoard`. This can send oversized base64 payloads (409/413) that leave the board `PENDING` and fail sync, or lose caption media across devices.",
+      "file": "src/api/api.js",
+      "line_hint": "uploadBoardLocalMedia (lines 503-570)",
+      "severity": "major",
+      "suggested_fix": "Check `board?.caption` in `uploadBoardLocalMedia` using the same media upload helpers as `tile.image` (uploading `data:` URLs via `uploadFromDataURL` and Android local file URLs via `resolveLocalFileSystemURL` + `uploadFile`), set `hadFailure = true` if the caption upload fails, and return `{ ...sanitizedBoard, caption: captionUrl }` when it succeeds.",
+      "title": "uploadBoardLocalMedia omits board.caption media field",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Functional sync/data-loss defect: if board.caption holds a local data: or file URL, it is never uploaded to /media before createBoard/updateBoard, risking 409/413 sync failures or cross-device media loss. Scope is introduced_by_pr because this PR extends and generalizes the sanitizer (renaming uploadBoardLocalImages/sanitizeBoardImages to uploadBoardLocalMedia/sanitizeBoardMedia and restructuring it around uploadTileImageMedia/uploadTileSoundMedia) while omitting the sibling board.caption media field."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 32558,
+    "est_output_tokens_flash": 453,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

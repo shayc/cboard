@@ -1,0 +1,26 @@
+{
+  "case_id": "INC-05",
+  "pr_number": 2214,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg0_baseline",
+  "findings": [
+    {
+      "explanation": "In `applyRemoteChangesToState`, when `API.getBoardsByIds(idsToFetch)` fails or returns an unexpected shape, the `catch` block logs the error and returns without throwing so that Phase 2 (`pushLocalChangesToApi`) still runs. Previously, `applyRemoteChangesToState` synchronously dispatched `updateBoard(board, true)` for every board in `boardsToUpdate` before any async calls, clearing their `PENDING` status and updating them to the newer remote version. With bulk fetching, a failed `getBoardsByIds` call leaves boards in `boardsToUpdate` un-updated in Redux. If any such board was also marked `PENDING` locally (meaning `remote.lastEdited > local.lastEdited` and remote should win under last-write-wins), `classifyBoardsForPush` (lines 665-676) does not check `remoteBoards` for `PENDING` entries, so `pushLocalChangesToApi` proceeds to push the stale local board via `API.updateBoard` and permanently overwrites the newer remote board on the server.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "applyRemoteChangesToState (catch block around lines 608-617) and classifyBoardsForPush (lines 665-676)",
+      "severity": "critical",
+      "suggested_fix": "Either skip `PENDING` boards in `classifyBoardsForPush` when the manifest entry is newer (`const remote = remoteBoardMap.get(b.id); if (remote && moment(remote.lastEdited).isAfter(b.lastEdited)) continue;`) so deferred PULL updates cannot be clobbered by PUSH, or rethrow from `applyRemoteChangesToState` on `getBoardsByIds` failure to abort the sync cycle before PUSH runs.",
+      "title": "Bulk-fetch failure in PULL lets PUSH overwrite newer remote boards with stale PENDING local edits"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 15280,
+    "est_output_tokens_flash": 421,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

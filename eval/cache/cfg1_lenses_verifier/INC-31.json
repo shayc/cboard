@@ -1,0 +1,53 @@
+{
+  "case_id": "INC-31",
+  "pr_number": 1668,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "The confirm `<Button>` inside `<DialogActions>` sets `onClick={onDeleteClick}` without calling `handleClose()`. Because `openDeleteTiles` state lives in `EditToolbar` (which remains mounted across `isSelecting` toggles) and `<Dialog open={openDeleteTiles} onClose={handleClose}>` is rendered inside `{isSelecting && ...}`, confirming deletion never resets `openDeleteTiles` to `false`: (1) if `onDeleteClick` keeps `isSelecting` true, the confirmation dialog stays stuck open on screen with an enabled, `autoFocus`ed Delete button; (2) if `onDeleteClick` sets `isSelecting` to `false` and unmounts the `<Dialog>`, `openDeleteTiles` remains `true` in `EditToolbar`, so the next time the user enters selection mode (`isSelecting` becomes `true`), the delete confirmation dialog immediately opens on its own.",
+      "file": "src/components/Board/EditToolbar/EditToolbar.component.js",
+      "line_hint": "EditToolbar (lines 107-113, 197-217)",
+      "severity": "major",
+      "suggested_fix": "Close the dialog when confirming deletion:\n```jsx\nconst handleDeleteConfirm = () => {\n  handleClose();\n  if (onDeleteClick) {\n    onDeleteClick();\n  }\n};\n```\nand pass `onClick={handleDeleteConfirm}` to the confirm `<Button>`.",
+      "title": "Delete confirmation dialog state (`openDeleteTiles`) is never closed on confirm"
+    },
+    {
+      "explanation": "`EditToolbar.propTypes` adds three required props (`open: PropTypes.bool.isRequired`, `onClose: PropTypes.func.isRequired`, `onDialogAccecpted: PropTypes.func.isRequired`) that are neither destructured nor used in `EditToolbar` (which manages `openDeleteTiles` locally with `useState`), and no callers were updated in this PR to pass them. Rendering `EditToolbar` without these unused required props triggers React PropTypes validation warnings in development and test runs.",
+      "file": "src/components/Board/EditToolbar/EditToolbar.component.js",
+      "line_hint": "EditToolbar.propTypes (lines 78-80)",
+      "severity": "minor",
+      "suggested_fix": "Remove the unused `open`, `onClose`, and `onDialogAccecpted` entries from `EditToolbar.propTypes`.",
+      "title": "Unused required PropTypes (`open`, `onClose`, `onDialogAccecpted`) cause runtime PropTypes warnings"
+    },
+    {
+      "explanation": "`<DialogTitle id=\"alert-dialog-title\">` defines an ID, but the parent `<Dialog open={openDeleteTiles} onClose={handleClose}>` omits `aria-labelledby=\"alert-dialog-title\"`, and `<DialogContent>` has no `id` linked via `aria-describedby`. Without `aria-labelledby`, screen readers do not announce the dialog title when the confirmation modal receives focus.",
+      "file": "src/components/Board/EditToolbar/EditToolbar.component.js",
+      "line_hint": "EditToolbar Dialog (lines 197-203)",
+      "severity": "major",
+      "suggested_fix": "Add `aria-labelledby=\"alert-dialog-title\"` and `aria-describedby=\"alert-dialog-description\"` to `<Dialog>`, and set `id=\"alert-dialog-description\"` on `<DialogContent>` (or wrap the description in `<DialogContentText id=\"alert-dialog-description\">`).",
+      "title": "Confirmation Dialog is missing aria-labelledby and aria-describedby for screen readers"
+    },
+    {
+      "explanation": "Four new message definitions (`deleteTileTitle`, `deleteTileDescription`, `deleteTileCancel`, `deleteTileOk`) were added to `EditToolbar.messages.js`, but `src/translations/src/cboard.json` was not updated in this PR, so these strings will not be extracted for localization. Additionally, `deleteTileOk` uses `id: 'cboard.components.EditToolbar.Board.deleteTileOk'` with `EditToolbar` and `Board` swapped compared to every other key in the file (`cboard.components.Board.EditToolbar.*`).",
+      "file": "src/components/Board/EditToolbar/EditToolbar.messages.js",
+      "line_hint": "lines 16-31 (deleteTileTitle..deleteTileOk)",
+      "severity": "minor",
+      "suggested_fix": "Change `deleteTileOk` id to `cboard.components.Board.EditToolbar.deleteTileOk` and add all four new message entries to `src/translations/src/cboard.json` (verified with `node scripts/check-messages.js`).",
+      "title": "New i18n message keys missing from cboard.json and deleteTileOk has mismatched ID namespace"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 17788,
+    "est_output_tokens_flash": 2800,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 7,
+    "post_verifier_count": 4
+  }
+}

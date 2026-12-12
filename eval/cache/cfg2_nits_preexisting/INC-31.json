@@ -1,0 +1,68 @@
+{
+  "case_id": "INC-31",
+  "pr_number": 1668,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [
+    {
+      "category": "bug",
+      "explanation": "Clicking the confirmation \"Delete\" button inside `<Dialog>` calls `onDeleteClick` directly without calling `handleClose()` (`setOpenDeleteTiles(false)`). Because `openDeleteTiles` state lives in `EditToolbar` (outside the `{isSelecting && ...}` block), `openDeleteTiles` remains `true` after deletion: if `onDeleteClick` keeps selection mode active, the dialog stays stuck open; if `onDeleteClick` exits selection mode, `EditToolbar` stays mounted with `openDeleteTiles === true`, causing the delete confirmation dialog to immediately pop up unsolicited the next time the user enters selection mode.",
+      "file": "src/components/Board/EditToolbar/EditToolbar.component.js",
+      "line_hint": "lines 184-216 (EditToolbar)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Create a handler that closes the dialog before invoking `onDeleteClick`, e.g. `const handleConfirmDelete = () => { handleClose(); if (onDeleteClick) { onDeleteClick(); } };`, and pass `onClick={handleConfirmDelete}` to the confirmation `<Button>`.",
+      "title": "Delete confirmation dialog is never closed after confirming deletion"
+    },
+    {
+      "category": "nit",
+      "explanation": "`open`, `onClose`, and `onDialogAccecpted` (also misspelled) were added to `EditToolbar.propTypes` as `.isRequired`, but none of these props are accepted or used by `EditToolbar` (which manages dialog state internally via `openDeleteTiles` and `handleClose`). Because callers do not pass these props, React will emit PropTypes warnings at runtime and in tests.",
+      "file": "src/components/Board/EditToolbar/EditToolbar.component.js",
+      "line_hint": "lines 77-80 (EditToolbar.propTypes)",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Remove `open`, `onClose`, and `onDialogAccecpted` from `EditToolbar.propTypes`.",
+      "title": "Unused required PropTypes (open, onClose, onDialogAccecpted) added to EditToolbar"
+    },
+    {
+      "category": "bug",
+      "explanation": "Four new message keys (`deleteTileTitle`, `deleteTileDescription`, `deleteTileCancel`, `deleteTileOk`) were added to `EditToolbar.messages.js`, but `src/translations/src/cboard.json` was not updated in this PR. Because `cboard.json` is the source file pushed to Crowdin (and verified by `scripts/check-messages.js`), these new UI strings will not be available for translation into shipped non-English languages.",
+      "file": "src/components/Board/EditToolbar/EditToolbar.messages.js",
+      "line_hint": "lines 15-31",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Add `deleteTileTitle`, `deleteTileDescription`, `deleteTileCancel`, and `deleteTileOk` entries to `src/translations/src/cboard.json` and run `node scripts/check-messages.js` to confirm 0 missing messages.",
+      "title": "New UI messages are missing from src/translations/src/cboard.json"
+    },
+    {
+      "category": "nit",
+      "explanation": "`deleteTileOk` uses the message id `'cboard.components.EditToolbar.Board.deleteTileOk'`, swapping `Board` and `EditToolbar` compared to all other message IDs in this file (`'cboard.components.Board.EditToolbar.*'`).",
+      "file": "src/components/Board/EditToolbar/EditToolbar.messages.js",
+      "line_hint": "lines 27-30 (deleteTileOk)",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Change the `deleteTileOk` id to `'cboard.components.Board.EditToolbar.deleteTileOk'` (and match it in `src/translations/src/cboard.json`).",
+      "title": "Inconsistent message ID namespace on deleteTileOk"
+    },
+    {
+      "category": "bug",
+      "explanation": "`<DialogTitle id=\"alert-dialog-title\">` defines an `id`, but `<Dialog>` does not set `aria-labelledby=\"alert-dialog-title\"` (or `aria-describedby` linked to `<DialogContent>`), so assistive technologies will not automatically announce the dialog title and prompt when the modal opens.",
+      "file": "src/components/Board/EditToolbar/EditToolbar.component.js",
+      "line_hint": "lines 196-202 (<Dialog>)",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Add `aria-labelledby=\"alert-dialog-title\"` and `aria-describedby=\"alert-dialog-description\"` on `<Dialog>`, and `id=\"alert-dialog-description\"` on `<DialogContent>`.",
+      "title": "Delete confirmation Dialog is missing aria-labelledby and aria-describedby"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 3942,
+    "est_output_tokens_flash": 1059,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

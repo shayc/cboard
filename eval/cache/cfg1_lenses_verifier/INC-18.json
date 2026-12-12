@@ -1,0 +1,37 @@
+{
+  "case_id": "INC-18",
+  "pr_number": 1542,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "In `AppContainer.componentDidMount()`, `if (isCordova()) initCVAGa4()` runs synchronously on mount and, when `!isElectron()`, directly calls `window.FirebasePlugin.setUserId(userId)` (if `isLogged`) and `window.FirebasePlugin.logEvent('page_view')` without waiting for Cordova's `deviceready` event (`onCordovaReady`), checking that `window.FirebasePlugin` is defined, or wrapping the calls in `try/catch` (unlike `initCordovaPlugins` and `cvaTrackEvent` in `src/cordova-util.js`). In Cordova, `window.cordova` can exist before `deviceready` initializes plugin globals, and `window.FirebasePlugin` may also be undefined if plugin setup fails or in Cordova browser/test environments. An uncaught `TypeError` inside `AppContainer.componentDidMount()` crashes the root application tree to a blank screen, preventing the user from communicating.",
+      "file": "src/components/App/App.container.js",
+      "line_hint": "componentDidMount / initCVAGa4 (lines 65-82)",
+      "severity": "critical",
+      "suggested_fix": "Defer `initCVAGa4` until `deviceready` using `onCordovaReady` from `src/cordova-util.js` (or `initCordovaPlugins`), verify `window.FirebasePlugin` is defined before calling methods on it, and wrap the analytics calls in `try/catch`.",
+      "title": "Unguarded `window.FirebasePlugin` access in `AppContainer.componentDidMount` before `deviceready` can crash the app to a blank screen"
+    },
+    {
+      "explanation": "Both `loginSuccess` and `logout` call `window.FirebasePlugin.setUserId(...)` when `isCordova() && !isElectron()` without checking if `window.FirebasePlugin` exists or wrapping the call in `try/catch`.\n1. In `loginSuccess`, this runs synchronously inside `login()`'s `try` block right after `LOGIN_SUCCESS` is dispatched: if `window.FirebasePlugin` is `undefined` or throws, Redux is left in a logged-in state, `setAVoice(...)` is skipped, and `login()`'s `catch (e)` handler catches the `TypeError` and rejects the login promise with `'Unable to contact server. Try in a moment'` even though authentication succeeded.\n2. In `logout()`, `window.FirebasePlugin.setUserId(undefined)` executes synchronously in the action creator body before returning the Redux thunk (`async dispatch => ...`), so any `TypeError` throws before the thunk is returned/dispatched and prevents `setUnloggedUserLocation(null)`, `updateUnloggedUserLocation()`, and `logoutSuccess()` from executing, breaking logout.",
+      "file": "src/components/Account/Login/Login.actions.js",
+      "line_hint": "loginSuccess (lines 18-28) and logout (lines 35-43)",
+      "severity": "major",
+      "suggested_fix": "Move the `logout` analytics call inside the returned thunk, check that `window.FirebasePlugin` is defined, and wrap both `setUserId` calls in `try/catch` (passing `null` rather than `undefined` on logout if clearing the ID) so analytics failures do not break login or logout.",
+      "title": "Unguarded `window.FirebasePlugin.setUserId` calls and pre-thunk side effect break login and logout when plugin is undefined"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 24238,
+    "est_output_tokens_flash": 2852,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 6,
+    "post_verifier_count": 2
+  }
+}

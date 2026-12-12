@@ -1,0 +1,17 @@
+{
+  "case_id": "CTRL-05",
+  "pr_number": 2353,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 3699,
+    "est_output_tokens_flash": 4,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

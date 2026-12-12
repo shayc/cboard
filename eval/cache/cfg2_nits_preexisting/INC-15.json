@@ -1,0 +1,68 @@
+{
+  "case_id": "INC-15",
+  "pr_number": 1797,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [
+    {
+      "category": "bug",
+      "explanation": "Assets served from `/images`, `/symbols`, and `/ogv` come from CRA's `public/` directory and do not have content hashes in their filenames (unlike Webpack bundles under `/static/`). Setting `Cache-Control: public, max-age=31536000, immutable` on unhashed URLs instructs browsers and CDNs to cache them for a full year without revalidation, so updated symbols, images, or public assets in future deployments will not be picked up by returning users. At the same time, the actual fingerprinted `/static/` assets are not matched by this `location` block at all.",
+      "file": "rootfs/etc/nginx/conf.d/default.conf",
+      "line_hint": "lines 10-14 (location ~* ^/(images|symbols|ogv)...)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Apply `Cache-Control \"public, max-age=31536000, immutable\"` to `/static/` (which contains content-hashed CRA assets), and use a revalidating or shorter-lived cache policy (e.g., `public, max-age=86400, must-revalidate`) for unhashed `/images`, `/symbols`, and `/ogv` files.",
+      "title": "Unhashed public assets cached as immutable for 1 year while fingerprinted /static/ assets are unmatched"
+    },
+    {
+      "category": "bug",
+      "explanation": "The regex subpattern `(/.*)*` nests a greedy `.*` quantifier inside a repeated `*` group. When a request path begins with `/images/`, `/symbols/`, or `/ogv/` and does not end with one of the listed extensions (for example, a missing or non-matching subpath), PCRE can perform exponential backtracking across `(/.*)*` splits before rejecting the match, creating a ReDoS/CPU spike risk in nginx.",
+      "file": "rootfs/etc/nginx/conf.d/default.conf",
+      "line_hint": "line 10 (location ~* ^/(images|symbols|ogv)(/.*)*\\....)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Remove the nested quantifier by matching a single `/` and path, e.g., `^/(images|symbols|ogv)/.*\\.(svg|png|jpe?g|gif|webp|ico|js|css|woff2?)$`.",
+      "title": "Catastrophic backtracking (ReDoS) in nginx location regex `(/.*)*`"
+    },
+    {
+      "category": "bug",
+      "explanation": "In `sw-precache`, `dontCacheBustUrlsMatching` disables appending the `?_sw-precache=<hash>` query parameter to precache requests. Previously, `/\\.\\w{8}\\./` only skipped cache-busting for content-hashed Webpack filenames. Broadening it to `/\\.(js|css|json|jpg|jpeg|png|svg|ico)$/` disables cache-busting for unhashed precached files in `staticFileGlobs`, including `build/manifest.json` and all `boardImages` (`/symbols/.../*.svg`, `*.png`, etc.). Combined with the 1-year `immutable` HTTP cache header in nginx, service worker updates can fetch stale HTTP-cached assets into the new precache instead of revalidating them.",
+      "file": "sw-precache-config.js",
+      "line_hint": "line 76 (dontCacheBustUrlsMatching)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Restrict `dontCacheBustUrlsMatching` to content-hashed filenames (e.g., revert to `/\\.\\w{8}\\./` or match hashed bundles specifically) so unhashed precached assets like `manifest.json` and `boardImages` continue to receive cache-busting parameters during service worker updates.",
+      "title": "dontCacheBustUrlsMatching disables cache-busting for unhashed precached assets (manifest.json and boardImages)"
+    },
+    {
+      "category": "bug",
+      "explanation": "Changing `staticFileGlobs` from `'build/static/**/!(*map*)'` to `'build/static/**/*.*'` includes all Webpack `.js.map` and `.css.map` source map files in the service worker precache. Source maps in CRA production builds are large debug artifacts that bloat download bandwidth and client storage quota on install/update (and may hit `maximumFileSizeToCacheInBytes: 4194304`), degrading initial caching performance for offline/mobile users. This also makes the added `/\\/static\\//` `runtimeCaching` rule largely redundant since everything in `build/static/` is already precached.",
+      "file": "sw-precache-config.js",
+      "line_hint": "line 31 (staticFileGlobs: 'build/static/**/*.*')",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Restore `'build/static/**/!(*map*)'` in `staticFileGlobs` to exclude `.map` source map files from precaching.",
+      "title": "Precaching all files in build/static includes large source maps (*.map)"
+    },
+    {
+      "category": "nit",
+      "explanation": "The negative lookahead `(?!api)` excludes any pathname starting with `/api`, including hypothetical frontend routes like `/api-docs` or `/apiece`, rather than only `/api` and `/api/...`.",
+      "file": "sw-precache-config.js",
+      "line_hint": "line 75 (navigateFallbackWhitelist)",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Use `/^\\/(?!api(?:\\/|$)).*/` so only `/api` and `/api/...` paths are excluded from the navigation fallback.",
+      "title": "navigateFallbackWhitelist excludes any path starting with /api instead of /api segment"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 2542,
+    "est_output_tokens_flash": 1208,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

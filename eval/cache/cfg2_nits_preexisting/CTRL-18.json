@@ -1,0 +1,38 @@
+{
+  "case_id": "CTRL-18",
+  "pr_number": 1952,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [
+    {
+      "category": "nit",
+      "explanation": "In `initGoogleAnalytics`, the Cordova branch guards `window.FirebasePlugin.setUserId(userId)` with `if (isLogged)`, whereas the web branch calls `window.gtag('set', { user_id: userId })` unconditionally even when the user is not logged in (`userId` is `undefined`).",
+      "file": "src/components/App/App.container.js",
+      "line_hint": "L66-L85 (initGoogleAnalytics)",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Guard the `user_id` assignment with `if (isLogged)` (or only call `window.gtag('set', { user_id: userId })` when `isLogged && userId` is truthy):\n```js\nif (!isCordova() && typeof window?.gtag === 'function' && isLogged) {\n  window.gtag('set', { user_id: userId });\n}\n```",
+      "title": "`gtag('set', { user_id })` is called with `undefined` when not logged in"
+    },
+    {
+      "category": "nit",
+      "explanation": "The two new tests set `window.gtag`, `window.cordova`, and `window.FirebasePlugin` directly on the global `window` object without restoring/deleting them after the tests run, which leaks `isCordova() === true` and mocked globals to any subsequent tests in the file. They are also placed outside the `describe('actions', ...)` block.",
+      "file": "src/components/Account/Login/Login.actions.test.js",
+      "line_hint": "L369-L391",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Move the two tests inside `describe('actions', () => { ... })` and clean up `window.gtag`, `window.cordova`, and `window.FirebasePlugin` in `afterEach` (or `try/finally` blocks) so global state does not leak across tests.",
+      "title": "New login analytics tests leak global `window` mocks and sit outside `describe`"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 8473,
+    "est_output_tokens_flash": 421,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

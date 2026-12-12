@@ -1,0 +1,31 @@
+{
+  "case_id": "CTRL-02",
+  "pr_number": 2444,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg4_sibling_hunt",
+  "findings": [
+    {
+      "explanation": "In `copyBoardTreeStep`, `updateCopiedBoardReferences(board, newBoard, records)` is dispatched before `if (isLogged)` calls `updateApiObjectsNoChild(newBoard, true)` and updates `records` and `newBoard.id` to the API-returned `boardId`. At the time `updateCopiedBoardReferences` runs, `newBoard.id` is still the temporary `shortid.generate()` value, so all matching `tile.loadBoard === board.id` references in `getVisibleBoards(getState())`\u2014including folder tiles on the parent board copy created earlier in the recursion, pre-existing store boards, and self-links on `newBoard` itself\u2014are rewritten to the temporary `shortid`. Once `updateApiObjectsNoChild` returns a different server `boardId`, `records` and the local `newBoard.id` are updated, but the already-mutated tiles now hold the temporary `shortid` instead of `board.id` and are never updated again by subsequent `updateCopiedBoardReferences` calls. As a result, when logged in and the API assigns a new `boardId`, parent folder tiles, self-links, and existing board links point to the stale pre-API `shortid` instead of the uploaded copy's `boardId`.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "copyBoardTreeStep (lines 1387-1403)",
+      "severity": "major",
+      "suggested_fix": "Resolve the final `newBoard.id` (including awaiting `updateApiObjectsNoChild` when `isLogged` is true) before recording `{ prev: board.id, next: newBoard.id }` and dispatching `updateCopiedBoardReferences(board, newBoard, records)`, or rewrite any references pointing to the temporary `shortid` to `boardId` after `updateApiObjectsNoChild` resolves.",
+      "title": "updateCopiedBoardReferences rewrites tiles to temporary shortid before API assigns boardId",
+      "category": "bug",
+      "scope": "pre_existing",
+      "_triage_reason": "Functional defect (tiles in copied/existing boards point to a stale temporary shortid instead of the server-assigned boardId when logged in), making it a bug. However, the exact same ordering bug already existed in the base commit in src/components/Board/Board.container.js (lines 1310-1325), where this.updateBoardReferences(board, newBoard, records) was called before await updateApiObjectsNoChild(newBoard, true) and never re-updated those tiles after boardId was returned; this PR moved that logic into Board.actions.js without introducing or worsening the pre-API call ordering."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 20233,
+    "est_output_tokens_flash": 609,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg2b_posthoc_nits"
+  }
+}

@@ -1,0 +1,57 @@
+{
+  "case_id": "CTRL-16",
+  "pr_number": 2017,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg9_posthoc_ce_triage",
+  "findings": [
+    {
+      "explanation": "Inside the `catch (err)` block of the ElevenLabs retry loop, `isRetryableError(err)` accesses `error.message.toLowerCase()` without guarding `error` or `error.message`. If `elevenLabsSynthesizer.synthesizeSpeechElevenLabs` rejects with a string, `undefined`, or an object without a `.message` property, `isRetryableError(err)` throws a `TypeError` with no outer `try/catch`. Because `SpeechProvider.actions.js` (`speak`, line 281) invokes `tts.speak(...)` without `await` or `.catch()`, this causes an unhandled promise rejection: `clearTimeout(speakAlertTimeoutId)` is skipped, the `platformVoices` fallback never executes, and `onend({ error: true })` is never called (leaving `speech.isSpeaking` stuck `true` in Redux).",
+      "file": "src/providers/SpeechProvider/tts.js",
+      "line_hint": "speak (isRetryableError / catch block)",
+      "severity": "major",
+      "suggested_fix": "Safely extract the error message before calling `.toLowerCase()`, e.g.:\n```js\nconst message = (\n  (error && typeof error.message === 'string' ? error.message : String(error || ''))\n).toLowerCase();\n```",
+      "title": "isRetryableError throws unhandled TypeError if error or error.message is missing",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "ElevenLabs selected -> elevenLabsSynthesizer.synthesizeSpeechElevenLabs rejects on attempt 0 or 1 with a non-Error or an error object lacking `.message` -> catch block calls `isRetryableError(err)` -> `error.message.toLowerCase()` throws unhandled TypeError (no outer try/catch, and `SpeechProvider.actions.js` calls `tts.speak(...)` without `.catch()`) -> `clearTimeout(speakAlertTimeoutId)` and `onend({ error: true })` are skipped, leaving `speech.isSpeaking` stuck `true`.",
+      "_triage_reason": "Verified in the diff (`src/providers/SpeechProvider/tts.js`): `isRetryableError` unconditionally accesses `error.message.toLowerCase()` inside the retry `catch (err)` block with no outer handler and an unawaited `tts.speak(...)` call in `SpeechProvider.actions.js`."
+    },
+    {
+      "explanation": "The retry loop introduces multi-second async waits (`await delay(backoffMs)` of 600ms and 1200ms, plus `synthesizeSpeechElevenLabs` and `await this.getVoices()` on fallback), but neither the loop nor the fallback checks whether `tts.cancel()` was called in the meantime. If a user triggers `cancelSpeech()` while an ElevenLabs attempt is backing off or in flight, `tts.cancel()` clears `speakQueue` and pauses `audioElement`, yet the still-running `speak()` call continues retrying and will subsequently push stale audio onto `speakQueue`, call `playQueue()`, or trigger `synth.speak(msg)` and `onend`.",
+      "file": "src/providers/SpeechProvider/tts.js",
+      "line_hint": "cancel() and speak() ElevenLabs retry/fallback block",
+      "severity": "major",
+      "suggested_fix": "Maintain a module-level request/cancellation counter incremented in `cancel()` (and optionally on new `speak()` calls). Capture the current ID at the start of `speak()` and return early before each retry attempt, before pushing to `speakQueue`/`playQueue()`, and before executing the `platformVoices` fallback if the ID no longer matches.",
+      "title": "ElevenLabs retry and fallback flow ignores tts.cancel() during async backoff",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "User triggers ElevenLabs `speak()` -> request fails with retryable error -> `speak()` awaits `delay(600)` / `delay(1200)` or fallback `this.getVoices()` -> user calls `cancelSpeech()` -> `tts.cancel()` clears `speakQueue` and pauses `audioElement`, but `speak()` does not check cancellation state -> `delay()` resolves -> `speak()` continues retrying, pushes stale audio to `speakQueue`/`playQueue()`, or falls back to `synth.speak(msg)` and speaks after cancellation.",
+      "_triage_reason": "Verified in `src/providers/SpeechProvider/tts.js`: the new async retry backoff (`await delay(backoffMs)`) and fallback (`await this.getVoices()`) do not check any cancellation/generation state updated by `tts.cancel()`, so cancelled speech continues executing and plays stale audio or triggers fallback `synth.speak`."
+    },
+    {
+      "explanation": "In the new `platformVoices` fallback block, `msg.onend = onend;` is assigned on `SpeechSynthesisUtterance`, but `msg.onerror` is not handled. If the browser/OS speech synthesizer fails to speak `fallbackVoice` and fires `onerror` instead of `onend`, `onend` is never called, leaving `speech.isSpeaking` stuck `true` and never showing `cloudSpeakError`. Additionally, `platformVoices.find(v => v.lang && v.lang.substring(0, 2) === voice.lang.substring(0, 2))` is case-sensitive and returns the first 2-letter prefix match even if an exact regional locale match exists later in `platformVoices`.",
+      "file": "src/providers/SpeechProvider/tts.js",
+      "line_hint": "speak() ElevenLabs fallbackVoice block",
+      "severity": "minor",
+      "suggested_fix": "Add `msg.onerror = () => onend({ error: true });` on the fallback `SpeechSynthesisUtterance`. Also prefer an exact case-insensitive `v.lang` match before falling back to a case-insensitive 2-letter language prefix match.",
+      "title": "Fallback SpeechSynthesisUtterance omits onerror handler and exact-locale preference",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "ElevenLabs fails after retries -> fallback selects `fallbackVoice` from `platformVoices` -> `SpeechSynthesisUtterance` sets `msg.onend = onend` without `msg.onerror` -> if browser/OS TTS fires `onerror` without `onend`, `endSpeech()` in `onend` is never dispatched and `speech.isSpeaking` remains stuck `true` (and `cloudSpeakError` is not shown). Additionally, `platformVoices.find(v => v.lang && v.lang.substring(0, 2) === voice.lang.substring(0, 2))` matches only the first case-sensitive 2-char prefix rather than preferring an exact case-insensitive locale match.",
+      "_triage_reason": "Verified in the new ElevenLabs fallback block in `src/providers/SpeechProvider/tts.js`: `msg.onerror` is omitted on the fallback `SpeechSynthesisUtterance`, and `platformVoices.find` performs a case-sensitive 2-character prefix match without preferring an exact locale match."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 15070,
+    "est_output_tokens_flash": 1555,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg5_review_md",
+    "posthoc_dropped_fps": 0
+  }
+}

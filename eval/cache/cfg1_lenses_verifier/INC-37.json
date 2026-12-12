@@ -1,0 +1,45 @@
+{
+  "case_id": "INC-37",
+  "pr_number": 1516,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "In `src/index.js` at the base commit, `new ApplicationInsights(...)`, `appInsights.loadAppInsights()`, and `appInsights.trackPageView()` were guarded by `if (AZURE_INST_KEY)`. Extracting this logic to `src/appInsights.js` removed that guard: `new ApplicationInsights(...)` and `appInsights.addDependencyInitializer(...)` execute unconditionally at module import time, and `src/index.js` calls `initializeAppInsights()` (`loadAppInsights()` and `trackPageView()`) unconditionally before `renderApp()`. When `AZURE_INST_KEY` is undefined or empty in a non-development build (`disableTelemetry: NODE_ENV === 'development'` is `false`), `loadAppInsights()` fails due to the missing instrumentation key before `ReactDOM.render` runs, crashing the app to a blank screen at startup.",
+      "file": "src/appInsights.js",
+      "line_hint": "lines 4-38 and src/index.js line 24",
+      "severity": "critical",
+      "suggested_fix": "Restore the `if (AZURE_INST_KEY)` guard around instantiating `ApplicationInsights`, registering `addDependencyInitializer`, and calling `loadAppInsights()` / `trackPageView()` in `initializeAppInsights()` (making it a no-op when `AZURE_INST_KEY` is falsy).",
+      "title": "Removed `AZURE_INST_KEY` guard runs Application Insights initialization unconditionally at startup"
+    },
+    {
+      "explanation": "In `Subscribe.container.js`, `handlePaypalApprove` was changed from `API.getSubscriber()` to `API.getSubscriber(false, requestOrigin)`. However, `API.getSubscriber` in `src/api/api.js` has the signature `async getSubscriber(userId = getUserData().id, requestOrigin = 'unknown')`. Because `false` is not `undefined`, JavaScript does not apply the `userId = getUserData().id` default parameter and instead sends `GET /subscriber/false`. After `API.postTransaction(transaction)` succeeds, this request fails and jumps to the `catch` block, calling `this.handleError(err)` which resets local subscription state to `NOT_SUBSCRIBED` (`isSubscribed: false`, `expiryDate: null`) and displays an error instead of activating the PayPal subscription.",
+      "file": "src/components/Settings/Subscribe/Subscribe.container.js",
+      "line_hint": "handlePaypalApprove (lines 138-140)",
+      "severity": "major",
+      "suggested_fix": "Pass `undefined` (or `this.props.user.id`) as the first argument so the default `userId = getUserData().id` is used: `const subscriber = await API.getSubscriber(undefined, requestOrigin);`.",
+      "title": "Passing `false` as `userId` to `API.getSubscriber` breaks PayPal subscription activation"
+    },
+    {
+      "explanation": "`updateIsSubscribed` sets the default value of `requestOrigin` to `'unkwnown'` instead of `'unknown'` (which `API.getSubscriber` uses). Any caller of `updateIsSubscribed()` that omits `requestOrigin` will send `'unkwnown'` in the `requestOrigin` header and Application Insights dependency telemetry.",
+      "file": "src/providers/SubscriptionProvider/SubscriptionProvider.actions.js",
+      "line_hint": "updateIsSubscribed (lines 61-64)",
+      "severity": "minor",
+      "suggested_fix": "Change the default parameter to `requestOrigin = 'unknown'`.",
+      "title": "Typo in default `requestOrigin` value (`'unkwnown'`) in `updateIsSubscribed`"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 52945,
+    "est_output_tokens_flash": 2397,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 6,
+    "post_verifier_count": 3
+  }
+}

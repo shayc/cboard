@@ -1,0 +1,48 @@
+{
+  "case_id": "INC-37",
+  "pr_number": 1516,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [
+    {
+      "category": "bug",
+      "explanation": "In src/api/api.js, getSubscriber has the signature `getSubscriber(userId = getUserData().id, requestOrigin = 'unknown')`. In SubscribeContainer.handlePaypalApprove, `API.getSubscriber()` was replaced with `API.getSubscriber(false, requestOrigin)`. Because JavaScript default parameter values are only applied when the argument is `undefined`, passing `false` sets `userId` to `false` and sends a request to `/subscriber/false` instead of `/subscriber/${getUserData().id}`. This causes the request to fail after `API.postTransaction` succeeds, jumping into the `catch` block and calling `this.handleError(err)`, which resets the user's subscription state to `NOT_SUBSCRIBED` instead of `ACTIVE`.",
+      "file": "src/components/Settings/Subscribe/Subscribe.container.js",
+      "line_hint": "handlePaypalApprove (around line 140)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Pass `undefined` (or `this.props.user.id`) instead of `false` as the first argument: `const subscriber = await API.getSubscriber(undefined, requestOrigin);`.",
+      "title": "Passing `false` as `userId` to `API.getSubscriber` breaks PayPal subscription approval"
+    },
+    {
+      "category": "bug",
+      "explanation": "Previously, src/index.js guarded Application Insights initialization with `if (AZURE_INST_KEY)`. After extracting it to src/appInsights.js and calling `initializeAppInsights()` unconditionally in src/index.js, `new ApplicationInsights(...)`, `appInsights.loadAppInsights()`, and `appInsights.trackPageView()` are executed even when `AZURE_INST_KEY` is undefined or empty (e.g., in environments without the key configured). Additionally, `appInsights.addDependencyInitializer(...)` is invoked at module top level before `initializeAppInsights()` calls `appInsights.loadAppInsights()`, rather than after `loadAppInsights()` is initialized.",
+      "file": "src/appInsights.js",
+      "line_hint": "initializeAppInsights / addDependencyInitializer (lines 27-38) and src/index.js line 24",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Guard Application Insights instantiation and initialization with `if (AZURE_INST_KEY)` inside `initializeAppInsights` (or around the call in `src/index.js`), and move `appInsights.addDependencyInitializer(...)` inside `initializeAppInsights()` after `appInsights.loadAppInsights()`.",
+      "title": "AppInsights initializes without checking `AZURE_INST_KEY` and registers `addDependencyInitializer` before `loadAppInsights()`"
+    },
+    {
+      "category": "nit",
+      "explanation": "`updateIsSubscribed` sets its default parameter to `requestOrigin = 'unkwnown'` instead of `'unknown'`, and `SubscribeContainer.handleRefreshSubscription` sets `requestOrigin` to `'Fuction: handleRefreshSubscription() - Component: subscribeContainer'` instead of `'Function: ...'`. These typos make telemetry filtering by `requestOrigin` inconsistent.",
+      "file": "src/providers/SubscriptionProvider/SubscriptionProvider.actions.js",
+      "line_hint": "updateIsSubscribed (line 63) and src/components/Settings/Subscribe/Subscribe.container.js (line 57)",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Change `'unkwnown'` to `'unknown'` in `SubscriptionProvider.actions.js` and `'Fuction:'` to `'Function:'` in `Subscribe.container.js`.",
+      "title": "Typos in `requestOrigin` telemetry values (`unkwnown`, `Fuction`)"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 12779,
+    "est_output_tokens_flash": 841,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

@@ -1,0 +1,53 @@
+{
+  "case_id": "INC-15",
+  "pr_number": 1797,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "`dontCacheBustUrlsMatching` was changed from `/\\.\\w{8}\\./` (content-hashed filenames) to `/\\.(js|css|json|jpg|jpeg|png|svg|ico)$/`. During service worker install/update, `sw-precache` omits the `?_sw-precache=<hash>` cache-busting query parameter for any precached URL matching this regex. Because `staticFileGlobs` includes unhashed files\u2014specifically `build/manifest.json` and all symbol/image paths in `boardImages` (`/symbols/...` from `src/api/boards.json`)\u2014those files are fetched without cache-busting. Combined with the new `Cache-Control: public, max-age=31536000, immutable` header on `/images` and `/symbols` in `rootfs/etc/nginx/conf.d/default.conf`, an updated service worker will read stale HTTP-cached responses and pin outdated assets into its precache for up to one year.",
+      "file": "sw-precache-config.js",
+      "line_hint": "line 77 (dontCacheBustUrlsMatching)",
+      "severity": "major",
+      "suggested_fix": "Keep `dontCacheBustUrlsMatching` restricted to content-hashed filenames (such as `/\\.\\w{8}\\./` or `/\\/static\\/.*\\.[0-9a-f]{8}\\./`) so unhashed precached assets like `manifest.json` and `boardImages` continue to receive `?_sw-precache=` cache-busting during service worker updates.",
+      "title": "dontCacheBustUrlsMatching disables cache-busting for unhashed precached assets"
+    },
+    {
+      "explanation": "The new `location` block sets `add_header Cache-Control \"public, max-age=31536000, immutable\" always;` for `/images`, `/symbols`, and `/ogv`. First, `always` causes nginx to emit this 1-year `immutable` header on error responses as well as `200` responses\u2014including `404` (missing files, since this location has no `try_files` fallback), `401` (when `/auth/.htpasswd` enables server-level `auth_basic`), and `5xx` responses\u2014causing browsers and CDNs to cache failed loads for up to a year. Second, assets under `/images`, `/symbols`, and `/ogv` originate from `public/` and are not content-hashed (unlike webpack-built assets under `/static/`, which this rule does not match), so marking them `immutable` for 1 year prevents browsers and CDNs from revalidating them when files are updated at the same path.",
+      "file": "rootfs/etc/nginx/conf.d/default.conf",
+      "line_hint": "lines 10-14 (location ~* ^/(images|symbols|ogv)... / add_header Cache-Control)",
+      "severity": "major",
+      "suggested_fix": "Remove `always` so error responses are not cached, apply `Cache-Control: \"public, max-age=31536000, immutable\"` only to fingerprinted `/static/` assets, and use a shorter or revalidatable cache policy (e.g., `public, max-age=3600, must-revalidate`) for unhashed `/images`, `/symbols`, and `/ogv` assets.",
+      "title": "1-year immutable Cache-Control with `always` caches 4xx/5xx errors and unhashed assets"
+    },
+    {
+      "explanation": "The nginx location regex `^/(images|symbols|ogv)(/.*)*\\.(svg|png|jpe?g|gif|webp|ico|js|css|woff2?)$` uses a nested quantifier `(/.*)*` where the inner `.*` can also match `/` characters. On a request starting with `/images`, `/symbols`, or `/ogv` that contains multiple `/` segments and does not end in one of the listed extensions, PCRE backtracks exponentially across `/` boundaries while evaluating the outer `*` repetition, allowing unauthenticated requests to spike CPU or stall nginx worker processes (ReDoS).",
+      "file": "rootfs/etc/nginx/conf.d/default.conf",
+      "line_hint": "line 10 (location ~* ^/(images|symbols|ogv)(/.*)*\\.(...))",
+      "severity": "major",
+      "suggested_fix": "Eliminate the nested quantifier by replacing `(/.*)*` with `(/.*)?` (or `/.*` if a slash after the directory name is required): `location ~* ^/(images|symbols|ogv)(/.*)?\\.(svg|png|jpe?g|gif|webp|ico|js|css|woff2?)$`.",
+      "title": "Catastrophic regex backtracking (ReDoS) in nginx static-asset location pattern"
+    },
+    {
+      "explanation": "Replacing `'build/static/**/!(*map*)'` with `'build/static/**/*.*'` in `staticFileGlobs` causes `sw-precache` to include `.js.map` and `.css.map` source map files in the service worker precache list. Source maps are unnecessary for runtime or offline execution and can be megabytes in size, wasting user bandwidth and bloating browser/WebView Cache Storage quotas on offline devices (risking `QuotaExceededError` during service worker installation).",
+      "file": "sw-precache-config.js",
+      "line_hint": "line 32 (staticFileGlobs)",
+      "severity": "major",
+      "suggested_fix": "Restore the source map exclusion in `staticFileGlobs` (`'build/static/**/!(*map*)'`) so `.map` files are not precached by the service worker.",
+      "title": "staticFileGlobs now precaches large source map (.map) files"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 12389,
+    "est_output_tokens_flash": 3130,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 7,
+    "post_verifier_count": 4
+  }
+}

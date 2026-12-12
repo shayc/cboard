@@ -1,0 +1,85 @@
+{
+  "case_id": "INC-38",
+  "pr_number": 1513,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "In `SymbolOutput.render()`, both conditionals evaluate `improvePhraseActive && improvedPhrase.length > 0` without guarding against `improvedPhrase` being `undefined` or `null`. Existing users upgrading with persisted Redux `board` state will not have `improvedPhrase` defined (no migration is added in `Board.reducer.js`), `OutputContainer` passes `board.improvedPhrase` directly without a fallback, and `SymbolOutput` defines no default value for `improvedPhrase`. Additionally, `Board.reducer.js` assigns `improvedPhrase: action.improvedPhrase` directly, so if `/gpt/edit` returns a payload without a `.phrase` string, `improvedPhrase` becomes `undefined`. Whenever `improvePhraseActive` is enabled and `improvedPhrase` is `undefined`, `improvedPhrase.length` throws `TypeError: Cannot read properties of undefined (reading 'length')`, crashing the board UI to a blank screen.",
+      "file": "src/components/Board/Output/SymbolOutput/SymbolOutput.js",
+      "line_hint": "render (lines 166, 179)",
+      "severity": "critical",
+      "suggested_fix": "Guard the conditionals with `typeof improvedPhrase === 'string' && improvedPhrase.length > 0` (or `Boolean(improvedPhrase)`), default `improvedPhrase = ''` in `SymbolOutput` (`defaultProps` and destructuring) and `Output.container.js` (`board.improvedPhrase || ''`), and coerce `action.improvedPhrase || ''` in `Board.reducer.js` under `CHANGE_IMPROVED_PHRASE`.",
+      "title": "Unguarded `improvedPhrase.length` crashes `SymbolOutput` when `improvedPhrase` is `undefined`"
+    },
+    {
+      "explanation": "`API.improvePhrase` catches errors with `console.error(error)` and falls off the end of the function, returning `undefined` instead of rethrowing. In `src/components/Board/Board.actions.js`, `improvePhrase` then executes `return improvedPhrase.phrase;`, which throws `TypeError: Cannot read properties of undefined (reading 'phrase')` whenever the request fails (e.g., offline, 401, or 500) or the user is unauthenticated. That `TypeError` is caught by the outer `try/catch` in `improvePhrase`, which only logs the error and never dispatches `CHANGE_IMPROVED_PHRASE`. As a result, `board.improvedPhrase` retains any previous sentence's improved text while `board.output` changes, causing `SymbolOutput` and `ImprovePhraseControls` to display and speak an outdated phrase that does not match the current symbols.",
+      "file": "src/api/api.js",
+      "line_hint": "improvePhrase (lines 629-652); also src/components/Board/Board.actions.js (lines 341-363)",
+      "severity": "major",
+      "suggested_fix": "Rethrow errors from `API.improvePhrase` instead of swallowing them and returning `undefined`, skip the API call when offline (`!getState().app.isConnected`), and dispatch `CHANGE_IMPROVED_PHRASE` with `''` in the failure path of `Board.actions.improvePhrase` so stale improved phrases are cleared.",
+      "title": "Swallowed error in `API.improvePhrase` causes `TypeError` and leaves stale `improvedPhrase` in state"
+    },
+    {
+      "explanation": "Every call to `changeOutput(output)` while `improvePhraseActive` is true dispatches `improvePhrase(output)` concurrently without cancelling earlier in-flight requests or checking whether `getState().board.output` still matches the `output` that triggered the request. If a user adds symbols rapidly or clears/shortens the output (`output.length <= 1`, which resolves immediately to `''`), an earlier slower `/gpt/edit` response resolving afterwards will dispatch `CHANGE_IMPROVED_PHRASE` and overwrite `board.improvedPhrase` with an outdated phrase that no longer matches the current output symbols.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "changeOutput / improvePhrase (lines 326-365)",
+      "severity": "major",
+      "suggested_fix": "Track a monotonically increasing request ID (or pass an `AbortController` signal to `axiosInstance.post`) and verify before dispatching `CHANGE_IMPROVED_PHRASE` that the request is still the latest one and matches the current `getState().board.output` (also clearing `improvedPhrase` synchronously when `output.length <= 1`).",
+      "title": "Missing concurrency/stale-response guard in `improvePhrase` thunk"
+    },
+    {
+      "explanation": "`updateIsOnTrialPeriod` unconditionally calls `disablePremiumFeaturesOnTrialPeriodEnded()` whenever `!isOnTrialPeriod` (which is true once a user's trial expires or when `createdAt` is absent for older accounts), dispatching `updateNavigationSettings({ improvePhraseActive: false })` without checking whether the user has an active paid subscription (`isSubscribed`) or is in a free country (`isInFreeCountry`). This disables `improvePhraseActive` even for paying subscribers whose trial period has ended.",
+      "file": "src/providers/SubscriptionProvider/SubscriptionProvider.actions.js",
+      "line_hint": "updateIsOnTrialPeriod (lines 47, 62-64)",
+      "severity": "major",
+      "suggested_fix": "Check subscription entitlement (e.g., `!state.subscription.isSubscribed && !state.subscription.isInFreeCountry`) before disabling `improvePhraseActive` when the trial period ends.",
+      "title": "Expired-trial check disables `improvePhraseActive` even for paid subscribers"
+    },
+    {
+      "explanation": "`ImprovePhraseControls` renders an icon-only `<IconButton>` containing `<PlayArrowIcon />` without an `aria-label` or any accessible text, preventing screen readers and assistive technologies from announcing the button's purpose to AAC users or caregivers.",
+      "file": "src/components/Board/Output/SymbolOutput/ImprovePhraseControls.js",
+      "line_hint": "ImprovePhraseControls (lines 25-39)",
+      "severity": "major",
+      "suggested_fix": "Pass `intl` (or a localized label prop) to `ImprovePhraseControls` and set an internationalized `aria-label` (added to `*.messages.js` and `src/translations/src/cboard.json`) on `<IconButton>`.",
+      "title": "Icon-only play button in `ImprovePhraseControls` lacks an accessible `aria-label`"
+    },
+    {
+      "explanation": "`API.improvePhrase` logs the raw Axios error object with `console.error(error)`, whose `error.config.headers` contains the `Authorization: Bearer ${authToken}` header. In addition, `Board.actions.js` logs the user's AAC phrase (`console.log('improvedPhrase', improvedPhrase)`) and raw errors (`console.log('error', err)`) on output changes, risking exposure of auth tokens and private user communication text in console logs/telemetry.",
+      "file": "src/api/api.js",
+      "line_hint": "improvePhrase (lines 650-652); also src/components/Board/Board.actions.js (lines 354-360)",
+      "severity": "major",
+      "suggested_fix": "Remove the `console.log` statements in `Board.actions.js` and avoid logging the full Axios `error` object containing request headers (rethrow or log only sanitized error message/status).",
+      "title": "Raw Axios error with auth header and user AAC phrases logged to console"
+    },
+    {
+      "explanation": "In the base `SymbolOutput.js`, `symbols.map` destructured `keyPath` from each symbol item and passed `keyPath={keyPath}` to `<Symbol />`. The PR drops `keyPath` from both the destructuring and `<Symbol />` props while rewrapping `<Scroll>`, regressing the prop contract with the child `Symbol` component.",
+      "file": "src/components/Board/Output/SymbolOutput/SymbolOutput.js",
+      "line_hint": "render symbols.map (lines 134-150)",
+      "severity": "minor",
+      "suggested_fix": "Restore `keyPath` in the `symbols.map` destructuring and pass `keyPath={keyPath}` back to `<Symbol />`.",
+      "title": "`keyPath` prop accidentally dropped from `Symbol` in `SymbolOutput`"
+    },
+    {
+      "explanation": "`.SymbolOutput__improved__Phrase__controls` hardcodes `background: #fff;` instead of `inherit` (breaking `.is-dark .SymbolOutput`'s `#eee` background), and hardcodes `right: 0;` and asymmetric `border-radius: 20px 20px 20px 0` (even noting `Pay attention to invert direction of escriture` in comments), which does not adapt for RTL locales. Additionally, `.SymbolOutput` applies `improvePhrase_active` (`--improve-phrase-widht: 67px`) whenever `improvePhraseActive` is enabled even when `improvedPhrase` is empty and `ImprovePhraseControls` is not rendered, reserving blank space in `.Scroll__container`.",
+      "file": "src/components/Board/Output/SymbolOutput/SymbolOutput.css",
+      "line_hint": ".SymbolOutput__improved__Phrase__controls, .improved__Phrase_shadow, .improvePhrase_active",
+      "severity": "minor",
+      "suggested_fix": "Use `background: inherit` for `.SymbolOutput__improved__Phrase__controls`, use RTL-aware positioning/border-radius (such as CSS logical properties or `[dir='rtl']` overrides), and only apply the width-reserving active class when `ImprovePhraseControls` is actually rendered (`improvePhraseActive && Boolean(improvedPhrase)`).",
+      "title": "Hardcoded light background, non-RTL positioning, and reserved empty width in `SymbolOutput.css`"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 73659,
+    "est_output_tokens_flash": 5621,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 12,
+    "post_verifier_count": 8
+  }
+}

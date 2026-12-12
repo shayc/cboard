@@ -1,0 +1,34 @@
+{
+  "case_id": "INC-12",
+  "pr_number": 1948,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg0_baseline_anon",
+  "findings": [
+    {
+      "explanation": "In the base component, `const { dialogStyle, dialogContentStyle } = dialogWithKeyboardStyle ?? {};` safely handled both `undefined` and `null` values for `dialogWithKeyboardStyle`. The refactored functional component relies on a default parameter (`dialogWithKeyboardStyle = {}`), which only applies when the prop is `undefined`, and removes `?? {}` from `const { dialogStyle, dialogContentStyle } = dialogWithKeyboardStyle;`. If a parent passes `null` for `dialogWithKeyboardStyle`, rendering `Login` will throw a `TypeError` while destructuring.",
+      "file": "src/components/Account/Login/Login.component.js",
+      "line_hint": "Login (dialogWithKeyboardStyle = {}, destructuring dialogStyle/dialogContentStyle)",
+      "severity": "major",
+      "suggested_fix": "Restore the nullish coalescing fallback when destructuring: `const { dialogStyle, dialogContentStyle } = dialogWithKeyboardStyle ?? {};`.",
+      "title": "Null dialogWithKeyboardStyle throws TypeError on destructuring"
+    },
+    {
+      "explanation": "In the base class component, `isLogging` was reset to `false` in `.finally(() => this.setState({ isLogging: false }))` so it cleared on both success and failure. In the refactored `handleSubmit`, `setIsLogging(false)` is only called inside the `catch` block. If `await login(values)` resolves without throwing, `isLogging` remains `true` (keeping `isButtonDisabled` `true` and `<LoadingIcon />` spinning) until `isDialogOpen` next transitions to `true`.",
+      "file": "src/components/Account/Login/Login.component.js",
+      "line_hint": "handleSubmit",
+      "severity": "minor",
+      "suggested_fix": "Move `setIsLogging(false)` into a `finally` block in `handleSubmit` so the loading state is cleared even when `login(values)` resolves.",
+      "title": "isLogging is not cleared when login resolves"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 3654,
+    "est_output_tokens_flash": 447,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

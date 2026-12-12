@@ -1,0 +1,42 @@
+{
+  "case_id": "INC-31",
+  "pr_number": 1668,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg0_baseline",
+  "findings": [
+    {
+      "explanation": "`openDeleteTiles` state is stored at the top level of `EditToolbar`, and the confirmation `Button` passes `onClick={onDeleteClick}` without calling `handleClose()` (`setOpenDeleteTiles(false)`). Because `EditToolbar` stays mounted across selection-mode toggles, either the modal remains stuck open immediately after deleting tiles (if `isSelecting` stays `true`), or\u2014if `onDeleteClick` exits selection mode (`isSelecting` becomes `false`)\u2014`openDeleteTiles` stays `true` so the delete confirmation dialog unexpectedly pops back open the next time the user enters edit mode.",
+      "file": "src/components/Board/EditToolbar/EditToolbar.component.js",
+      "line_hint": "EditToolbar, lines 107-113 and 196-217",
+      "severity": "major",
+      "suggested_fix": "Close the dialog when confirming deletion, e.g.:\n```jsx\nconst handleConfirmDelete = () => {\n  handleClose();\n  if (onDeleteClick) {\n    onDeleteClick();\n  }\n};\n```\nand pass `onClick={handleConfirmDelete}` to the confirmation `Button`.",
+      "title": "Delete confirmation dialog is never closed when confirming deletion"
+    },
+    {
+      "explanation": "`EditToolbar.propTypes` adds `open: PropTypes.bool.isRequired`, `onClose: PropTypes.func.isRequired`, and `onDialogAccecpted: PropTypes.func.isRequired` (with a typo in `Accecpted`), none of which are destructured or used by `EditToolbar` (which manages its dialog via local `useState` and `onDeleteClick`). Existing callers do not pass these props, which will trigger React PropTypes console warnings.",
+      "file": "src/components/Board/EditToolbar/EditToolbar.component.js",
+      "line_hint": "EditToolbar.propTypes, lines 78-80",
+      "severity": "minor",
+      "suggested_fix": "Remove the unused `open`, `onClose`, and `onDialogAccecpted` entries from `EditToolbar.propTypes`.",
+      "title": "Unused required PropTypes added to EditToolbar"
+    },
+    {
+      "explanation": "1. `deleteTileOk` uses the ID `'cboard.components.EditToolbar.Board.deleteTileOk'` instead of `'cboard.components.Board.EditToolbar.deleteTileOk'`, breaking the naming convention of all other keys in `EditToolbar.messages.js`.\n2. None of the four new message keys (`deleteTileTitle`, `deleteTileDescription`, `deleteTileCancel`, `deleteTileOk`) were added to `src/translations/src/cboard.json`, so `scripts/check-messages.js` will report missing strings and Crowdin will not receive them for translation.",
+      "file": "src/components/Board/EditToolbar/EditToolbar.messages.js",
+      "line_hint": "lines 16-31",
+      "severity": "minor",
+      "suggested_fix": "Fix `deleteTileOk`'s ID to `'cboard.components.Board.EditToolbar.deleteTileOk'` and add all four new message definitions to `src/translations/src/cboard.json` (verified with `node scripts/check-messages.js`).",
+      "title": "Inconsistent message ID and missing translation source entries"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 3784,
+    "est_output_tokens_flash": 698,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

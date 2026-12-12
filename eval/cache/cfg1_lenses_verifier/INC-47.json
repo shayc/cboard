@@ -1,0 +1,37 @@
+{
+  "case_id": "INC-47",
+  "pr_number": 2221,
+  "kind": "incident",
+  "severity": "minor",
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "In `boardReducer`'s `LOGIN_SUCCESS` handler, the `action.payload.discardLocalChanges` branch maps `(action.payload.boards || []).map(b => deepCopy(b))` and immediately reads `b.id` unconditionally in `remoteBoards.map(b => b.id)`, `allBoards.map(b => b.id)`, and `allBoards.reduce((acc, b) => { acc[b.id] = ... })` without filtering out nullish or ID-less entries. By contrast, both `ADD_BOARDS` (`b != null && b.id`) and the non-discard `LOGIN_SUCCESS` branch (`b?.id`) explicitly filter out invalid board entries. If `action.payload.boards` contains a `null` or `undefined` element, `deepCopy(b)` returns it as-is and `b.id` throws an uncaught `TypeError` inside the reducer, aborting login.",
+      "file": "src/components/Board/Board.reducer.js",
+      "line_hint": "case LOGIN_SUCCESS (discardLocalChanges branch, lines 133-156)",
+      "severity": "major",
+      "suggested_fix": "Filter `action.payload.boards` to valid board objects with an `id` before mapping and indexing, matching `ADD_BOARDS` and the sibling branch: `const remoteBoards = (action.payload.boards || []).filter(b => b != null && b.id).map(b => deepCopy(b));`.",
+      "title": "Missing null/id guard on action.payload.boards in discardLocalChanges login branch can crash login"
+    },
+    {
+      "explanation": "`UnauthenticatedEditModal` sets `aria-labelledby=\"dialog\"` on `<Dialog>`, but neither the `<Typography variant=\"h3\">` title nor any other element in the component defines `id=\"dialog\"`. Screen readers therefore receive no accessible name for the dialog (or may resolve an unrelated `#dialog` element if another exists in the DOM).",
+      "file": "src/components/LoggedInFeature/UnauthenticatedEditModal.js",
+      "line_hint": "UnauthenticatedEditModal (lines 15-25)",
+      "severity": "major",
+      "suggested_fix": "Add a unique `id` (e.g., `id=\"unauthenticated-edit-dialog-title\"`) to the `<Typography variant=\"h3\">` element and point `<Dialog aria-labelledby=\"unauthenticated-edit-dialog-title\">` to it.",
+      "title": "Dangling aria-labelledby reference on UnauthenticatedEditModal Dialog"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 54033,
+    "est_output_tokens_flash": 1657,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 4,
+    "post_verifier_count": 2
+  }
+}

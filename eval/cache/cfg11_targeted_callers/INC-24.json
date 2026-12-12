@@ -1,0 +1,80 @@
+{
+  "case_id": "INC-24",
+  "pr_number": 1014,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg11_targeted_callers",
+  "findings": [
+    {
+      "explanation": "In `API.constructor`, the error handler passed to `this.axiosInstance.interceptors.response.use` never returns `Promise.reject(error)`. In Axios, when a response error interceptor finishes normally without throwing or returning a rejected promise, the rejection is swallowed and the promise resolves with `undefined`. As a result: (1) any non-403 HTTP error (400, 401, 404, 409, 413, 500, etc.) or 403 from a different `baseURL` resolves to `undefined` instead of rejecting; (2) callers in `src/api/api.js` that destructure `const { status, data } = await this.axiosInstance.get(...)` (such as `getLanguage`, `getAzureVoices`, `arasaacPictogramsSearch`, `tawasolPictogramsSearch`, `globalsymbolsPictogramsSearch`) throw a `TypeError` masking the real HTTP failure; and (3) board/sync thunks (e.g., `createApiBoard`, `updateApiBoard`, `deleteApiBoard` in `src/components/Board/Board.actions.js`) enter their `.then(res => ...)` branch with `res === undefined` instead of `.catch(...)`, dispatching success actions or crashing instead of handling sync failures. Even in the 403 case, omitting `Promise.reject(error)` lets in-flight callers execute `.then(...)` with `undefined` before the reload occurs.",
+      "file": "src/api/api.js",
+      "line_hint": "API.constructor (lines 46-63, this.axiosInstance.interceptors.response.use)",
+      "severity": "critical",
+      "suggested_fix": "Always propagate the error at the end of the response error interceptor by adding `return Promise.reject(error);` after the `if (...)` block.",
+      "title": "Response error interceptor swallows rejections and resolves Axios calls to undefined",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "Any non-403 HTTP error (e.g., 400/401/404/500) on this.axiosInstance -> response error interceptor in src/api/api.js (lines 46-63) finishes without `return Promise.reject(error)` -> Axios resolves the promise to `undefined` -> callers like `getLanguage`/`getAzureVoices` throw TypeError destructuring `{ status, data }` and thunks like `createApiBoard`/`updateApiBoard`/`deleteApiBoard` enter `.then(res => ...)` with `res === undefined` instead of `.catch(...)`.",
+      "_triage_reason": "The response error interceptor added in src/api/api.js never returns Promise.reject(error), swallowing Axios error rejections and resolving failed requests to undefined."
+    },
+    {
+      "explanation": "When an Axios request fails without receiving an HTTP response \u2014 such as when the device is offline, a request times out, or a network/CORS error occurs \u2014 `error.response` is `undefined` (and `error.config` may also be absent). Evaluating `error.response.status === 403 && error.config.baseURL === BASE_URL` unconditionally throws `TypeError: Cannot read property 'status' of undefined` inside the interceptor, replacing every offline/network error with a `TypeError` and breaking offline error handling across API and sync flows.",
+      "file": "src/api/api.js",
+      "line_hint": "API.constructor (lines 49-52, error.response.status / error.config.baseURL)",
+      "severity": "critical",
+      "suggested_fix": "Guard both properties before reading them, e.g. `if (error && error.response && error.response.status === 403 && error.config && isCboardApiRequest(error.config))`.",
+      "title": "Unguarded error.response.status access crashes offline and network errors with TypeError",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "Device is offline or a network/timeout/CORS error occurs -> Axios invokes response error interceptor with `error.response === undefined` -> src/api/api.js line 50 evaluates `error.response.status === 403` -> throws `TypeError: Cannot read property 'status' of undefined` instead of propagating the network error.",
+      "_triage_reason": "Accessing error.response.status and error.config.baseURL without guarding error.response or error.config crashes all offline/network error paths with a TypeError."
+    },
+    {
+      "explanation": "`src/history.js` instantiates `createBrowserHistory()`, and on a 403 response `src/api/api.js` runs `history.push('/login-signup/')` followed immediately by `window.location.reload()`. First, `src/history.js` is not connected to the app's React Router component in this PR, so `history.push` does not perform an in-app route transition on its own. Second, and critically, Cboard's Cordova (Android/iOS) and Electron (Windows) packaged apps load from `file://` (e.g., `file:///android_asset/www/index.html` or `file:///.../index.html`) or `app://localhost`. Calling `createBrowserHistory().push('/login-signup/')` invokes `window.history.pushState` with a root-relative path, changing `window.location.href` to `file:///login-signup/`, and `window.location.reload()` then attempts to load `file:///login-signup/` directly from disk. Because `file://` has no web server performing SPA fallback to `index.html`, the packaged app fails with `ERR_FILE_NOT_FOUND` / a blank screen.",
+      "file": "src/api/api.js",
+      "line_hint": "API.constructor (lines 59-60) and src/history.js (lines 1-4)",
+      "severity": "critical",
+      "suggested_fix": "Share a single history instance with the app's `<Router>` (using hash history or proper packaged-app routing when `isPackagedApp()` is true) and navigate in-app via `history.push('/login-signup/')` after `dispatch(logout())` instead of calling `window.location.reload()`, or if a reload is required on web, avoid `createBrowserHistory().push('/login-signup/')` + `window.location.reload()` on `file://` origins.",
+      "title": "createBrowserHistory().push('/login-signup/') + window.location.reload() breaks packaged apps on file://",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "Packaged Cordova/Electron app running on `file://` receives 403 from API -> src/api/api.js lines 59-60 executes `createBrowserHistory().push('/login-signup/')` followed by `window.location.reload()` -> browser history rewrites URL to `file:///login-signup/` and reloads that filesystem path -> fails to load index.html (ERR_FILE_NOT_FOUND / blank screen).",
+      "_triage_reason": "Using createBrowserHistory().push('/login-signup/') followed by window.location.reload() rewrites root-relative paths on file:// packaged apps and reloads a nonexistent local file path."
+    },
+    {
+      "explanation": "`this.axiosInstance` is configured with `baseURL: BASE_URL` (`API_URL`), and third-party API helpers in `src/api/api.js` \u2014 including `getAzureVoices()`, `arasaacPictogramsSearch()`, `tawasolPictogramsSearch()`, and `globalsymbolsPictogramsSearch()` \u2014 call `this.axiosInstance.get(absoluteExternalUrl)` without overriding `baseURL`. In Axios (`0.21.1`), passing an absolute URL (`https://...`) skips prepending `baseURL` when building the request URL, but leaves `error.config.baseURL` set to `BASE_URL`. Consequently, `error.config.baseURL === BASE_URL` evaluates to `true` even when a 403 comes from Microsoft Azure Speech or an external pictogram provider. Instead of catching the error and returning `[]` (falling back to platform TTS voices or empty search results), Cboard forcibly dispatches `logout()`, redirects to `/login-signup/`, and reloads the app.",
+      "file": "src/api/api.js",
+      "line_hint": "API.constructor (line 51) and external API callers (lines 58-113)",
+      "severity": "major",
+      "suggested_fix": "Check the actual resolved request target rather than `error.config.baseURL`, e.g. verify `!isUrl(error.config.url) || error.config.url.startsWith(BASE_URL)` (or `axios.getUri(error.config).startsWith(BASE_URL)`), or use a separate Axios instance for third-party endpoints.",
+      "title": "error.config.baseURL === BASE_URL matches third-party API 403s (Azure Voices, ARASAAC, Tawasol, GlobalSymbols) and logs user out",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "External API call using `this.axiosInstance.get(absoluteExternalUrl)` (e.g., `getAzureVoices`, `arasaacPictogramsSearch`, `tawasolPictogramsSearch`, `globalsymbolsPictogramsSearch` in src/api/api.js lines 58-113) returns HTTP 403 -> Axios 0.21.1 keeps `error.config.baseURL === BASE_URL` -> line 51 `error.config.baseURL === BASE_URL` evaluates true -> dispatches `logout()`, redirects to `/login-signup/`, and reloads the app instead of returning `[]`.",
+      "_triage_reason": "Third-party API helpers share this.axiosInstance with absolute URLs, leaving error.config.baseURL equal to BASE_URL so third-party 403 responses trigger logout and reload."
+    },
+    {
+      "explanation": "Inside the 403 branch, `if (isAndroid()) { window.plugins.googleplus.disconnect(...); }` accesses `window.plugins.googleplus.disconnect` without checking that `window.plugins` or `window.plugins.googleplus` exists (and passes no error callback). If `window.plugins` or `window.plugins.googleplus` is `undefined` (e.g., before plugin initialization, in builds without the Google Plus plugin, or in Android WebView/test environments), calling `.disconnect(...)` throws a synchronous `TypeError` that prevents `getStore().dispatch(logout())`, `history.push('/login-signup/')`, and `window.location.reload()` from executing. There is also a leftover `console.log('disconnect msg' + msg)` debug statement.",
+      "file": "src/api/api.js",
+      "line_hint": "API.constructor (lines 53-57, window.plugins.googleplus.disconnect)",
+      "severity": "major",
+      "suggested_fix": "Guard plugin availability and provide an error callback (and remove the debug `console.log`), e.g.: `if (isAndroid() && window.plugins && window.plugins.googleplus && window.plugins.googleplus.disconnect) { window.plugins.googleplus.disconnect(() => {}, () => {}); }`.",
+      "title": "Unguarded window.plugins.googleplus.disconnect on Android can throw and abort logout/redirect",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "403 response while `isAndroid()` is true and `window.plugins` or `window.plugins.googleplus` is undefined -> src/api/api.js lines 53-57 calls `window.plugins.googleplus.disconnect(...)` without guards -> throws TypeError before lines 58-60 (`getStore().dispatch(logout())`, `history.push('/login-signup/')`, `window.location.reload()`), aborting logout and redirect.",
+      "_triage_reason": "Calling window.plugins.googleplus.disconnect without checking that window.plugins and window.plugins.googleplus exist can throw a synchronous TypeError on Android and prevent logout and redirection."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 10802,
+    "est_output_tokens_flash": 861,
+    "est_input_tokens_pro": 8652,
+    "est_output_tokens_pro": 1750,
+    "high_risk_escalated": true
+  },
+  "trace": {
+    "posthoc_dropped_fps": 0
+  }
+}

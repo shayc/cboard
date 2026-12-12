@@ -1,0 +1,61 @@
+{
+  "case_id": "INC-40",
+  "pr_number": 1301,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "`initialState.navigationSettings.navigationButtonsStyle` was added in `src/components/App/App.reducer.js`, but existing users with persisted Redux state (or server-synced `settings.navigation` on `LOGIN_SUCCESS`) created prior to this change will have `navigationSettings.navigationButtonsStyle === undefined`. In `Board.component.js`, `isNavigationButtonsOnTheSide` checks `navigationSettings.navigationButtonsStyle === NAVIGATION_BUTTONS_STYLE_SIDES`, which evaluates to `false` when `undefined`, rendering the buttons on top instead of the intended `'sides'` default. Worse, in `Navigation.component.js`, `renderNavigationButtonsLocationSelect()` falls back to `NAVIGATION_BUTTONS_STYLES[0].value` (`'sides'`) for `<Select value={...}>` without updating `this.state.navigationButtonsStyle`. As a result, existing users see \"On the sides\" selected in Settings, and clicking Save calls `this.props.updateNavigationSettings(this.state)` with `navigationButtonsStyle` still `undefined` (and clicking \"On the sides\" in the dropdown does not fire `onChange` since the controlled value is already `'sides'`), leaving buttons stuck on top unless they toggle to \"On top\" and back to \"On the sides\".",
+      "file": "src/components/Board/Board.component.js",
+      "line_hint": "render() - isNavigationButtonsOnTheSide (L320-L322) and src/components/Settings/Navigation/Navigation.component.js renderNavigationButtonsLocationSelect() (L97-L127)",
+      "severity": "major",
+      "suggested_fix": "Treat `undefined` as the `'sides'` default in `Board.component.js` (e.g., `navigationSettings.navigationButtonsStyle !== NAVIGATION_BUTTONS_STYLE_TOP` or `(navigationSettings.navigationButtonsStyle || NAVIGATION_BUTTONS_STYLE_SIDES) === NAVIGATION_BUTTONS_STYLE_SIDES`, or add a state migration/rehydration default) and ensure `Navigation.component.js` initializes `this.state.navigationButtonsStyle` to `NAVIGATION_BUTTONS_STYLES[0].value` (`'sides'`) when it is `undefined` in props so saving persists the displayed value.",
+      "title": "Undefined navigationButtonsStyle in saved state desyncs Settings UI from Board rendering"
+    },
+    {
+      "explanation": "When `isNavigationButtonsOnTheSide` is `true`, both navigation buttons remain rendered in the DOM even when inactive (`navHistory.length <= 2` or `navHistory.length <= 1`) and only add the CSS class `disable` (`pointer-events: none`) on the wrapper `<div>`. The `<button>` elements themselves have neither `disabled` nor `aria-disabled`, so keyboard (`Tab` + `Enter`/`Space`), switch-access, and screen-reader users can still focus them, hear them announced as active controls, and invoke `toRootBoard` or `previousBoard` even when inactive on the root or first-level board.",
+      "file": "src/components/NavigationButtons/NavigationButtons.component.js",
+      "line_hint": "NavigationButtons (L19-L56)",
+      "severity": "major",
+      "suggested_fix": "Pass `disabled={isNavigationButtonsOnTheSide && navHistory.length <= 2}` to the `toRootBoard` `<button>` and `disabled={isNavigationButtonsOnTheSide && navHistory.length <= 1}` to the `previousBoard` `<button>`.",
+      "title": "Side navigation buttons lack `disabled` attribute and remain keyboard/AT-activatable when disabled"
+    },
+    {
+      "explanation": "When `props.isNavigationButtonsOnTheSide` is `true`, both scroll-up and scroll-down buttons remain rendered in the DOM when inactive (`!props.isScroll || isScrollTop` / `!props.isScroll || isScrollDown`) and only apply the CSS class `disable` (`pointer-events: none`) to the wrapper `<div>`. Because the `<button>` elements lack `disabled`, keyboard and screen-reader users still tab onto them, hear them as enabled buttons, and can trigger `scrollUp`/`scrollDown` via `Enter` or `Space` when scrolling is unavailable or at a scroll limit.",
+      "file": "src/components/ScrollButtons/ScrollButtons.js",
+      "line_hint": "ScrollButtons (L73-L115)",
+      "severity": "major",
+      "suggested_fix": "Add `disabled={props.isNavigationButtonsOnTheSide && (!props.isScroll || isScrollTop)}` on the scroll-up `<button>` and `disabled={props.isNavigationButtonsOnTheSide && (!props.isScroll || isScrollDown)}` on the scroll-down `<button>`.",
+      "title": "Side scroll buttons lack `disabled` attribute and remain keyboard/AT-activatable when disabled"
+    },
+    {
+      "explanation": "In `renderNavigationButtonsLocationSelect`, the `<MenuItem>` labels come from `NAVIGATION_BUTTONS_STYLES` in `src/components/Settings/Navigation/Navigation.constants.js`, which hardcodes the English strings `'On the sides'` and `'On top'` instead of `react-intl` message descriptors, leaving these options untranslated in non-English locales. In addition, `<Select aria-label={name} ...>` sets `aria-label=\"navigationButtonsStyle\"` (an untranslated camelCase identifier) instead of a localized label or `aria-labelledby` referencing the `<ListItemText>`.",
+      "file": "src/components/Settings/Navigation/Navigation.component.js",
+      "line_hint": "renderNavigationButtonsLocationSelect (L97-L127)",
+      "severity": "major",
+      "suggested_fix": "Define `react-intl` messages for `'On the sides'` and `'On top'` in `Navigation.messages.js` and `src/translations/src/cboard.json` and render them with `<FormattedMessage>` inside `<MenuItem>`, and replace `aria-label={name}` on `<Select>` with `aria-labelledby` pointing to the setting label or a localized `aria-label`.",
+      "title": "Navigation style dropdown options and `aria-label` are hardcoded/untranslated"
+    },
+    {
+      "explanation": "`.SideNavigationButtonsContainer` uses `position: fixed; top: 160px; bottom: 0px; width: 5rem;` without specifying `left: 0;`. While `.SideNavigationButtonsContainer.ScrollButtons` explicitly sets `right: 0;`, the container for `NavigationButtons` relies on its static horizontal position inside `.Board` (`display: flex; flex-direction: column;`). Unlike `.Board__tiles`, `.Board` does not force `direction: ltr`, so in RTL locales (e.g., Arabic, Hebrew) the static cross-start position is on the right edge\u2014causing `NavigationButtons` to render on the right side overlapping `ScrollButtons` and tiles while `.CABackButtonOnTheSides` still applies `margin-left: 5rem` on the left.",
+      "file": "src/components/NavigationButtons/NavigationButtons.css",
+      "line_hint": ".SideNavigationButtonsContainer (L94-L112)",
+      "severity": "major",
+      "suggested_fix": "Add `left: 0;` to `.SideNavigationButtonsContainer` and `left: auto; right: 0;` to `.SideNavigationButtonsContainer.ScrollButtons`.",
+      "title": "Side `NavigationButtons` container lacks `left: 0`, breaking layout in RTL locales"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 70401,
+    "est_output_tokens_flash": 4237,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 8,
+    "post_verifier_count": 5
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "case_id": "INC-12",
+  "pr_number": 1948,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg4_sibling_hunt",
+  "findings": [
+    {
+      "explanation": "In the base implementation, `dialogWithKeyboardStyle` had both `defaultProps` (`{}`) and a nullish-coalescing fallback `dialogWithKeyboardStyle ?? {}` before destructuring `dialogStyle` and `dialogContentStyle`. In the refactored function component, the parameter default `dialogWithKeyboardStyle = {}` only guards against `undefined`, while `?? {}` was removed. If a caller passes `null` for `dialogWithKeyboardStyle`, destructuring `dialogWithKeyboardStyle` will throw a `TypeError` and crash the component.",
+      "file": "src/components/Account/Login/Login.component.js",
+      "line_hint": "Login (line 59)",
+      "severity": "major",
+      "suggested_fix": "Restore the nullish-coalescing guard when destructuring: `const { dialogStyle, dialogContentStyle } = dialogWithKeyboardStyle ?? {};`",
+      "title": "Removed null guard when destructuring dialogWithKeyboardStyle",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Removing `?? {}` when destructuring `dialogWithKeyboardStyle` means passing `null` will throw a TypeError at runtime instead of defaulting to `{}` as the base commit did."
+    },
+    {
+      "explanation": "Previously, `handleSubmit` used `.finally(() => this.setState({ isLogging: false }))`, ensuring `isLogging` was always reset regardless of whether `login(values)` resolved or rejected. In the refactored `async` `handleSubmit`, `setIsLogging(false)` is only called inside the `catch` block. If `login(values)` resolves while the dialog remains open (`isDialogOpen` stays `true`), `isLogging` remains `true`, leaving `<LoadingIcon />` spinning and `isButtonDisabled` true (disabling Cancel, Login, and Forgot Password) until `isDialogOpen` toggles back to `true`.",
+      "file": "src/components/Account/Login/Login.component.js",
+      "line_hint": "handleSubmit (lines 48-57)",
+      "severity": "minor",
+      "suggested_fix": "Reset `isLogging` in a `finally` block (guarding against state updates after unmount if needed) so `isLogging` does not stay `true` if `login(values)` resolves while the dialog is still open.",
+      "title": "isLogging is not reset when login() resolves in handleSubmit",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Moving `setIsLogging(false)` from `.finally()` into only the `catch` block leaves `isLogging` stuck as `true` (keeping buttons disabled and the loading spinner visible) if `login(values)` resolves while `isDialogOpen` remains `true`."
+    }
+  ],
+  "usage": {
+    "llm_calls": 3,
+    "est_input_tokens_flash": 12325,
+    "est_output_tokens_flash": 620,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg2b_posthoc_nits",
+    "sibling_candidate_count": 0
+  }
+}

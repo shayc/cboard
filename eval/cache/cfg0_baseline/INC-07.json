@@ -1,0 +1,42 @@
+{
+  "case_id": "INC-07",
+  "pr_number": 2108,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg0_baseline",
+  "findings": [
+    {
+      "explanation": "Previously, BoardContainer.componentDidMount called getApiObjects() for logged-in users (which ran when navigating to the board after login), and login() in Login.actions.js fetched any communicator boards missing locally via API.getBoard(id). This PR removes getApiObjects() from BoardContainer.componentDidMount and replaces the API.getBoard(id) fetch loop in login() with `loginData.boards || []`. However, AppContainer only calls handleDataRefresh() in componentDidMount, handleOnline, handleWebVisibilityChange, and handleCvaResume\u2014it does not implement componentDidUpdate to trigger a sync when `isLogged` transitions from `false` to `true`. When a user logs in while AppContainer is already mounted, getApiObjects() is never dispatched, so remote communicators/boards (or any boards omitted from loginData.boards, e.g. in oAuthLogin/activatedData flows) will not be synchronized until the user switches tabs, toggles connectivity, or restarts the app. Additionally, `this.lastSyncTime` is never cleared on logout/user change, which can throttle a newly logged-in user's sync if another account synced within the last 2 minutes.",
+      "file": "src/components/App/App.container.js",
+      "line_hint": "componentDidMount / handleDataRefresh (lines 110-165) and Login.actions.js login (lines 162-181)",
+      "severity": "major",
+      "suggested_fix": "Add `componentDidUpdate(prevProps)` in AppContainer to reset `this.lastSyncTime = null` when `!this.props.isLogged` (or `prevProps.userId !== this.props.userId`), and call `this.handleDataRefresh('User logged in')` when `!prevProps.isLogged && this.props.isLogged`.",
+      "title": "Sync is not triggered when a user logs in while the app is mounted"
+    },
+    {
+      "explanation": "In handleDataRefresh, the 2-minute throttle check `if (this.isSyncRecentlyExecuted() && !hasPendingSyncBoards)` is bypassed whenever `hasPendingSyncBoards` is true, and there is no debounce or in-flight guard. Because `this.props.getApiObjects()` is asynchronous, `hasPendingSyncBoards` remains true until the request finishes and updates Redux state. On mobile/Cordova, `resume` and `visibilitychange` (and sometimes `online`) commonly fire in rapid succession, causing multiple concurrent `getApiObjects()` calls to be dispatched while the first sync is still in flight. In addition, `this.lastSyncTime = Date.now()` is set synchronously before `getApiObjects()` completes without handling failure, so a failed request still activates the 2-minute throttle for subsequent events when `hasPendingSyncBoards` is false.",
+      "file": "src/components/App/App.container.js",
+      "line_hint": "handleDataRefresh (lines 141-161)",
+      "severity": "major",
+      "suggested_fix": "Track an in-flight flag (e.g., `this.isSyncInProgress`) or debounce handleDataRefresh, return early if a sync is already running, and clear the flag (and only set `this.lastSyncTime` on resolution or clear it on rejection) in the promise returned by `this.props.getApiObjects()`.",
+      "title": "Bypassing throttle when hasPendingSyncBoards is true allows concurrent duplicate getApiObjects() calls"
+    },
+    {
+      "explanation": "handleDataRefresh leaves three `console.log` statements (`'Sync skipped - Device is offline'`, `` `Sync skipped - throttled (${source})` ``, and `` `Sync dispatched - ${source}` ``) in production code.",
+      "file": "src/components/App/App.container.js",
+      "line_hint": "handleDataRefresh (lines 149, 154, 159)",
+      "severity": "minor",
+      "suggested_fix": "Remove the leftover `console.log` debug statements from `handleDataRefresh`.",
+      "title": "Leftover debug console.log statements in handleDataRefresh"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 10143,
+    "est_output_tokens_flash": 901,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

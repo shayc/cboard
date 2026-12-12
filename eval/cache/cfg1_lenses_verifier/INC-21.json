@@ -1,0 +1,53 @@
+{
+  "case_id": "INC-21",
+  "pr_number": 1106,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "Inside `setAVoice`, `uris` is an Array created by `voices.map(v => v.voiceURI)`, which has `.includes()`, not `.include()`. Whenever `browserVoiceUri` is truthy and `browserVoiceLanguage === appLanguage`, calling `uris.include(browserVoiceUri)` throws `TypeError: uris.include is not a function`. Because `setAVoice` runs inside `login()`'s `try/catch` block after `dispatch(addBoards(apiBoards))` and `dispatch(loginSuccess(loginData))` have already executed, this `TypeError` is caught by `catch (e)` (where `e.response == null`) and causes `login()` to reject with `{ message: 'Unable to contact server. Try in a moment' }` while leaving `loginSuccess` and synced boards committed and skipping voice initialization.",
+      "file": "src/components/Account/Login/Login.actions.js",
+      "line_hint": "setAVoice (around line 46, `uris.include(browserVoiceUri)`)",
+      "severity": "major",
+      "suggested_fix": "Replace `uris.include(browserVoiceUri)` with `uris.includes(browserVoiceUri)`.",
+      "title": "TypeError from misspelled `uris.include()` method in `setAVoice`"
+    },
+    {
+      "explanation": "In `setAVoice`, `userVoiceLang` is assigned `voices.filter(voice => voice.voiceURI === userVoiceUri)[0]?.voiceURI`, which has two bugs: (1) if `userVoiceUri` is missing or not present in `voices` (e.g., a voice saved on another device/OS), `userVoiceLang` evaluates to `undefined`, and the next line calls `userVoiceLang.substring(0, 2)` without optional chaining, throwing `TypeError: Cannot read properties of undefined (reading 'substring')` inside `login()`'s `try/catch` (after `addBoards` and `loginSuccess` were dispatched), rejecting `login()` with `'Unable to contact server. Try in a moment'` and preventing fallback to `getVoiceURI(loginLanguage, voices)`; (2) when a matching voice is found, `.voiceURI` (a voice identifier string) is read instead of `.lang`, so `userVoiceLanguage` holds the first two characters of `voiceURI` rather than the language code, causing `appLanguage === userVoiceLanguage` to fail and silently discarding the user's saved `voiceURI`, `pitch`, and `rate`.",
+      "file": "src/components/Account/Login/Login.actions.js",
+      "line_hint": "setAVoice (around lines 55-64, `userVoiceLang` and `userVoiceLang.substring(0, 2)`)",
+      "severity": "major",
+      "suggested_fix": "Read `.lang` from the matching voice object and guard `.substring` with optional chaining:\n```js\nconst userVoiceLang = voices.find(\n  voice => voice.voiceURI === userVoiceUri\n)?.lang;\nconst userVoiceLanguage = userVoiceLang?.substring(0, 2);\n```",
+      "title": "Uncaught `TypeError` on `userVoiceLang.substring` and wrong property (`.voiceURI` vs `.lang`) in `setAVoice`"
+    },
+    {
+      "explanation": "`setAVoice` guards `loginData.settings?.language?.lang` with optional chaining, indicating `loginData.settings` or `loginData.settings.language` may be absent, yet accesses `loginData.settings.speech` without optional chaining (throwing `TypeError` inside `login()`'s `try/catch` after `loginSuccess` if `loginData.settings` is null/undefined). In addition, if `loginLanguage` is `undefined`, both language-matching checks fail and the fallback unconditionally executes `dispatch(changeVoice(getVoiceURI(loginLanguage, voices), loginLanguage))`, overwriting persisted `speech.options.lang` (and `voiceURI`) in Redux state with `undefined`.",
+      "file": "src/components/Account/Login/Login.actions.js",
+      "line_hint": "setAVoice (around lines 52 and 76, `loginData.settings.speech` and fallback `changeVoice`)",
+      "severity": "major",
+      "suggested_fix": "Use optional chaining `if (loginData.settings?.speech)` and guard the fallback so `changeVoice` is only dispatched when `loginLanguage` is defined.",
+      "title": "Missing null guards for `loginData.settings` and `loginLanguage` in `setAVoice`"
+    },
+    {
+      "explanation": "At the base commit, `changePitch` and `changeRate` were dispatched whenever `loginData.settings.speech` defined `pitch` or `rate`, regardless of whether the stored `voiceURI` existed on the current device. In `setAVoice`, `changePitch` and `changeRate` are only dispatched inside the `loginData.settings.speech` branch when `userVoiceUri` matches `voices` and `appLanguage`, so they are skipped by the early `return` when using a local `browserVoiceUri` or falling back to `getVoiceURI(loginLanguage, voices)`.",
+      "file": "src/components/Account/Login/Login.actions.js",
+      "line_hint": "setAVoice (around lines 40-77, `changePitch` / `changeRate`)",
+      "severity": "minor",
+      "suggested_fix": "Dispatch `changePitch` and `changeRate` from `loginData.settings?.speech` independently of which voice-selection branch returns.",
+      "title": "Saved `pitch` and `rate` settings are skipped when local or fallback voice is selected"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 23081,
+    "est_output_tokens_flash": 3687,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 9,
+    "post_verifier_count": 4
+  }
+}

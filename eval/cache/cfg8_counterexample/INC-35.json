@@ -1,0 +1,42 @@
+{
+  "case_id": "INC-35",
+  "pr_number": 1612,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg8_counterexample",
+  "findings": [
+    {
+      "explanation": "In `Export.container.js`, `handleExportClick` was updated to pass `labelFontSize` as the second argument to `EXPORT_HELPERS[exportConfig.callback]` across multiple branches, including the `else if (type !== 'pdf' && !singleBoard)` branch. When `type` is `'openboard'` and `singleBoard` is empty (Export All Boards -> OpenBoard), `exportConfig.callback` resolves to `'openboardExportAdapter'`. Unlike `pdfExportAdapter`, `openboardExportAdapter` was not updated to accept `labelFontSize` and still expects `(boards, intl)` (as seen on the single-board branch `EXPORT_HELPERS.openboardExportAdapter(singleBoard, intl)`). Passing `labelFontSize` as the second argument shifts `intl` out of position and passes a number (`9`, `12`, or `16`) as `intl`, causing `intl.formatMessage(...)` in `getOBFButtonProps` to throw a `TypeError` and abort the OpenBoard export.",
+      "failure_trace": "1. User opens Settings -> Export (initial state has `labelFontSize = 12`).\n2. Under \"Export All Boards\", user selects \"OpenBoard\" (`value=\"openboard\"`), which calls `handleAllBoardChange` -> `onExportClick('openboard', '', 12, doneCallback)`.\n3. In `ExportContainer.handleExportClick` (`src/components/Settings/Export/Export.container.js`), `type === 'openboard' && singleBoard` is false, `type === 'cboard'` is false, `type === 'picsee_pdf'` is false, and execution enters `else if (type !== 'pdf' && !singleBoard)` (lines 59-64 in the diff).\n4. Line 60 calls `EXPORT_HELPERS['openboardExportAdapter'](boards, 12, intl)` instead of `(boards, intl)`.\n5. Inside `openboardExportAdapter` -> `getOBFButtonProps(tile, intl)`, `intl` is `12`, so `intl.formatMessage({ id: label })` throws `TypeError: intl.formatMessage is not a function`, which is caught at line 79 and displays `boardDownloadError` instead of exporting the `.obz` file.",
+      "file": "src/components/Settings/Export/Export.container.js",
+      "line_hint": "handleExportClick (lines 59-64 in diff)",
+      "severity": "major",
+      "suggested_fix": "Do not pass `labelFontSize` to `openboardExportAdapter` in the `type !== 'pdf' && !singleBoard` branch (or handle `type === 'openboard'` explicitly before the PDF fallback):\n```js\n      } else if (type === 'openboard') {\n        await EXPORT_HELPERS.openboardExportAdapter(\n          singleBoard || boards,\n          intl\n        );\n      }\n```\nand keep `labelFontSize` only for `pdf` and `picsee_pdf` calls to `pdfExportAdapter`.",
+      "title": "Export All Boards as OpenBoard crashes because `labelFontSize` is passed as `intl` to `openboardExportAdapter`",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "In Export.container.js, the PR modified the `type !== 'pdf' && !singleBoard` branch of `handleExportClick` to pass `labelFontSize` as the second argument (`EXPORT_HELPERS[exportConfig.callback](boards, labelFontSize, intl)`). When exporting all boards as OpenBoard (`type === 'openboard'`, `singleBoard === ''`), `openboardExportAdapter` (which was not updated and still expects `(boards, intl)`) receives the numeric `labelFontSize` as `intl`, causing `intl.formatMessage` to throw a `TypeError` and abort the export. This was directly introduced by the PR's argument-list change."
+    },
+    {
+      "explanation": "The newly added \"PDF Settings\" -> \"Font size\" `ListItemSecondaryAction` in `Export.component.js` includes `{this.state.loadingAll && (<CircularProgress ... />)}`, which appears to be copied from the \"Export All Boards\" row. While any \"Export All Boards\" export is in progress (`loadingAll: true`), an extra loading spinner renders inside the Font size selector container above the active dropdown.",
+      "failure_trace": "1. User opens Settings -> Export and selects any format under \"Export All Boards\" (e.g., Cboard, OpenBoard, or PDF).\n2. `handleAllBoardChange` sets `this.state.loadingAll = true`.\n3. In `Export.component.js` `render()` (lines 326-332 in the diff), `{this.state.loadingAll && (<CircularProgress size={25} className=\"Export__SelectContainer--spinner\" thickness={7} />)}` renders a second spinner inside the Font size `Export__SelectContainer` grid above the Font size `<FormControl>/<Select>`.",
+      "file": "src/components/Settings/Export/Export.component.js",
+      "line_hint": "render (lines 325-332 in diff)",
+      "severity": "minor",
+      "suggested_fix": "Remove the `{this.state.loadingAll && (<CircularProgress ... />)}` block from the PDF Settings Font size `ListItemSecondaryAction`.",
+      "title": "Stray `loadingAll` spinner rendered in the PDF Settings Font size selector",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "In the newly added PDF Settings -> Font size `ListItemSecondaryAction` in Export.component.js, the PR renders `{this.state.loadingAll && (<CircularProgress ... />)}` inside `Export__SelectContainer` alongside the Font size `<Select>`. Because `loadingAll` tracks the \"Export All Boards\" action rather than the Font size selector, triggering an Export All Boards operation renders an unintended loading spinner above the active Font size dropdown. This is a behavioral UI defect newly introduced in code added by the PR."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 31095,
+    "est_output_tokens_flash": 1295,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

@@ -1,0 +1,381 @@
+{
+  "config_id": "cfg0_baseline",
+  "judge_model": "pro",
+  "split_nits": false,
+  "results": [
+    {
+      "case_id": "CTRL-01",
+      "pr_number": 2458,
+      "total_findings": 0,
+      "blocking_findings": 0,
+      "assessments": []
+    },
+    {
+      "case_id": "CTRL-02",
+      "pr_number": 2444,
+      "total_findings": 1,
+      "blocking_findings": 1,
+      "assessments": [
+        {
+          "finding_index": 0,
+          "reason": "Accurate and concrete correctness bug in `copyBoardTreeStep` (`src/components/Board/Board.actions.js`). `dispatch(updateCopiedBoardReferences(board, newBoard, records))` runs before `if (isLogged)` awaits `updateApiObjectsNoChild(newBoard, true)` and updates `records` and `newBoard.id` to the server-returned `boardId`. Because `newBoard` is already in the store via `dispatch(createBoard(newBoard))` with a temporary `shortid.generate()` ID when `updateCopiedBoardReferences` executes, any visible board tiles with `tile.loadBoard === board.id`\u2014including folder tiles on parent copies created earlier in the recursion, self-links on `newBoard`, and pre-existing visible boards\u2014are rewritten to that temporary `shortid`. When `updateApiObjectsNoChild` subsequently returns a different API `boardId` (the scenario `updateApiObjectsNoChild`'s `parentBoard.id !== updatedParentBoardId` branch and the PR's `records` update explicitly handle), only `records` and the local `newBoard.id` variable are updated; those already-mutated tiles now hold the stale temporary `shortid` instead of `board.id` and are never updated again, leaving broken board links on the logged-in path (which is untested in `Board.copyBoardTree.test.js`).",
+          "verdict": "real_worth_acting_on"
+        }
+      ]
+    },
+    {
+      "case_id": "CTRL-03",
+      "pr_number": 2435,
+      "total_findings": 0,
+      "blocking_findings": 0,
+      "assessments": []
+    },
+    {
+      "case_id": "CTRL-04",
+      "pr_number": 2425,
+      "total_findings": 0,
+      "blocking_findings": 0,
+      "assessments": []
+    },
+    {
+      "case_id": "CTRL-05",
+      "pr_number": 2353,
+      "total_findings": 0,
+      "blocking_findings": 0,
+      "assessments": []
+    },
+    {
+      "case_id": "CTRL-06",
+      "pr_number": 2347,
+      "total_findings": 0,
+      "blocking_findings": 0,
+      "assessments": []
+    },
+    {
+      "case_id": "CTRL-07",
+      "pr_number": 2308,
+      "total_findings": 1,
+      "blocking_findings": 1,
+      "assessments": [
+        {
+          "finding_index": 0,
+          "reason": "This finding is false positive / noise for three factual reasons against the diff and base code: (1) Lines 193\u2013196 and 215 (`status.toLowerCase()`) are pre-existing untouched code; PR #2308 only modified line 223 (`status: normalizeStatus(status)`) and `LOGIN_SUCCESS` in `SubscriptionProvider.reducer.js` to prevent unmapped/unknown status strings from being stored in Redux state. (2) The claim that `status` will crash at line 193 with `undefined`, `null`, or a non-string value is speculative: `status` is initialized to `NOT_SUBSCRIBED` at line 85, no path in the visible base code shows `status` becoming non-string (lines 95\u2013152 are omitted and never cited by the reviewer), and `typeof status === 'string'` in `normalizeStatus` is a defensive guard in a helper shared with `LOGIN_SUCCESS`. (3) The claim that `isSubscribed` and `paypalFixPaymentUrl` would diverge from `normalizeStatus` for `STATUS_ALIASES` misreads the code: `STATUS_ALIASES` only maps `cancelled` to `CANCELED`, and line 195 already checks `status.toLowerCase() === CANCELLED` (alongside `CANCELED` on line 194), while line 215 checks `SUSPENDED`, which has no alias.",
+          "verdict": "false_positive_or_noise"
+        }
+      ]
+    },
+    {
+      "case_id": "CTRL-08",
+      "pr_number": 2286,
+      "total_findings": 3,
+      "blocking_findings": 3,
+      "assessments": [
+        {
+          "finding_index": 0,
+          "reason": "Accurate and concrete bug on Electron (and Cordova apps). In SubscriptionPlans.js, Electron runs under Cordova (isCordova() is true, as confirmed by isElectron() using window.cordova.plugins.DefaultBrowser.open at lines 252-265 and !isCordova() gating web-only buttons at lines 267-280) and uses PayPal subscriptions via the web (lines 84-87 include PayPal plans whenever !(isAndroid() || isIOS())). The PR hides all plan cards whenever status === SUSPENDED (diff line 222) while gating the 'Fix Payment on PayPal' button behind !isCordova() && isLogged && status === SUSPENDED (diff line 194). Thus, an Electron user (or any Cordova user signed into an account) with a suspended PayPal subscription sees the error alert instructing them to fix payment on PayPal, zero plan cards, and no action button\u2014a dead-end UI.",
+          "verdict": "real_worth_acting_on"
+        },
+        {
+          "finding_index": 1,
+          "reason": "Accurate edge-case logic bug in SubscriptionPlans.js. In SubscriptionProvider.actions.js (lines 45-72, 191-197), isOnTrialPeriod depends solely on userData.createdAt being within DAYS_TO_TRY (15 days), and isSubscribed is false when status is 'suspended'. In SubscriptionPlans.js (lines 97-105), the subscriptionStatus IIFE explicitly checks UNVERIFIED before the trial check and excludes PROCCESING in `if (isOnTrialPeriod && !isSubscribed && status !== PROCCESING) return ON_TRIAL_PERIOD;`, but does not exclude SUSPENDED. Because lines 194 and 222 check `status === SUSPENDED` / `status !== SUSPENDED` directly while the Alert uses subscriptionStatus, a user within 15 days of account creation whose PayPal subscription becomes suspended (e.g., failed initial/eCheck payment or early billing failure) gets an inconsistent UI: a blue info alert claiming they are on the 15-day free trial, with all plan cards hidden and the 'Fix Payment on PayPal' button rendered.",
+          "verdict": "real_worth_acting_on"
+        },
+        {
+          "finding_index": 2,
+          "reason": "Technically accurate repo-convention observation, but non-blocking. Subscribe.messages.js adds two new message definitions (cboard.components.Settings.Subscribe.suspended and cboard.components.Settings.Subscribe.fixPaymentOnPaypal) while src/translations/src/cboard.json is not modified in the PR. Per AGENTS.md Conventions, new UI strings should also be added to src/translations/src/cboard.json (checked by `node scripts/check-messages.js`, which exits 0 even when keys are missing) so Crowdin can extract them for translation. However, runtime rendering is unaffected because react-intl falls back to defaultMessage, and missing Crowdin catalog entries are a minor i18n-sync chore rather than a runtime or correctness blocker.",
+          "verdict": "minor_valid_nit"
+        }
+      ]
+    },
+    {
+      "case_id": "CTRL-09",
+      "pr_number": 2229,
+      "total_findings": 0,
+      "blocking_findings": 0,
+      "assessments": []
+    },
+    {
+      "case_id": "CTRL-10",
+      "pr_number": 2216,
+      "total_findings": 0,
+      "blocking_findings": 0,
+      "assessments": []
+    },
+    {
+      "case_id": "CTRL-11",
+      "pr_number": 2209,
+      "total_findings": 0,
+      "blocking_findings": 0,
+      "assessments": []
+    },
+    {
+      "case_id": "CTRL-12",
+      "pr_number": 2133,
+      "total_findings": 4,
+      "blocking_findings": 4,
+      "assessments": [
+        {
+          "finding_index": 0,
+          "reason": "Confirmed in the diff for src/components/Board/Board.container.js and src/components/UI/PinDialog/PinDialog.js. In handleLockClick, hasValidPinCode is checked (typeof pinCode === 'string' && /^\\d{4}$/.test(pinCode)), yet the branch only checks if (pinLockEnabled && this.state.isLocked) and opens PinDialog with pinError: !hasValidPinCode and returns without unlocking. In handleLockNotify, it checks pinLockEnabled && pinCode && pinCode.length === 4 instead of /^\\d{4}$/.test(pinCode). Meanwhile, PinDialog's handleChange strips all non-digit characters (replace(/\\D/g, '').slice(0, 4)) and disables submission unless value.length === 4, and handlePinSubmit requires this.state.pinAttempt === pinCode. If navigationSettings has pinLockEnabled: true with an invalid, non-numeric, short, empty, or non-string pinCode (for example from LOGIN_SUCCESS merging action.payload.settings.navigation in src/components/App/App.reducer.js or persisted state), the user is permanently locked out of unlocking the board and settings.",
+          "verdict": "real_worth_acting_on"
+        },
+        {
+          "finding_index": 1,
+          "reason": "Confirmed in src/components/Settings/Navigation/Navigation.component.js and src/components/Board/Board.container.js. In Navigation.component.js, the pinLock ListItem and Switch set disabled={this.state.quickUnlockActive} and checked={this.state.pinLockEnabled || false}, while toggleQuickUnlock only toggles quickUnlockActive without clearing pinLockEnabled and the quickUnlock switch is left enabled. If a user already has pinLockEnabled: true (with a valid 4-digit pinCode) and turns on quickUnlockActive, the PIN lock switch immediately becomes disabled while still checked, and onSubmit saves both quickUnlockActive: true and pinLockEnabled: true. In Board.container.js, handleLockNotify sees quickUnlockActive and calls this.handleLockClick(), which checks if (pinLockEnabled && this.state.isLocked) without checking !quickUnlockActive and opens PinDialog instead of unlocking, breaking single-click Quick Unlock.",
+          "verdict": "real_worth_acting_on"
+        },
+        {
+          "finding_index": 2,
+          "reason": "Confirmed in src/components/Settings/Navigation/Navigation.component.js. In the pinCode TextField, error and helperText are only displayed when this.state.pinLockEnabled && this.state.pinCode?.length > 0 && this.state.pinCode?.length < 4, so leaving pinCode empty displays no validation error at all. Meanwhile, onSubmit computes hasValidPinCode = /^\\d{4}$/.test(navigationSettings.pinCode || '') and immediately calls this.props.updateNavigationSettings({ ...navigationSettings, pinLockEnabled: navigationSettings.pinLockEnabled && hasValidPinCode }) without blocking submission or notifying the user. Enabling PIN lock and saving with an empty or incomplete PIN silently sets pinLockEnabled to false (and still persists the partial pinCode), leaving the user unprotected while believing PIN lock was enabled.",
+          "verdict": "real_worth_acting_on"
+        },
+        {
+          "finding_index": 3,
+          "reason": "Confirmed against the changed files list, the diffs for src/components/Settings/Navigation/Navigation.messages.js (5 new keys: pinLock, pinLockSecondary, pinCodeLabel, pinCodeError, togglePinVisibility) and src/components/UI/PinDialog/PinDialog.messages.js (6 new keys: title, description, incorrectPin, cancel, unlock, togglePinVisibility), and AGENTS.md. src/translations/src/cboard.json was not updated in this PR. Per AGENTS.md, every UI string (including aria-label strings) must be added to both *.messages.js and src/translations/src/cboard.json (verified with node scripts/check-messages.js, which exits 0 even when missing); omitting them prevents Crowdin from extracting any of the 11 new UI strings for non-English translation.",
+          "verdict": "real_worth_acting_on"
+        }
+      ]
+    },
+    {
+      "case_id": "CTRL-13",
+      "pr_number": 2102,
+      "total_findings": 1,
+      "blocking_findings": 1,
+      "assessments": [
+        {
+          "finding_index": 0,
+          "reason": "The observation is technically accurate: in `src/reducers.js` (`createMigratingStorage.getItem`), `await oldStorage.removeItem(key)` and the `StorageMigration_Cleanup` event sit inside the same `try/catch (writeErr)` block as `await newStorage.setItem(key, oldValue)` and `StorageMigration_Success`, so any error thrown by `oldStorage.removeItem(key)` would be logged as `'Cboard: Migration write failed'` with `step: 'migration_write'`. However, this is a trivial non-blocking telemetry nit rather than a meaningful defect: `oldStorage` is `localStorage` (`redux-persist/lib/storage`) where `getItem` already succeeded immediately prior and `removeItem` is unlikely to fail, and even if it did throw, the error is still caught without crashing, `oldValue` is still returned, and future loads read from `newStorage` directly.",
+          "verdict": "minor_valid_nit"
+        }
+      ]
+    },
+    {
+      "case_id": "CTRL-14",
+      "pr_number": 2124,
+      "total_findings": 0,
+      "blocking_findings": 0,
+      "assessments": []
+    },
+    {
+      "case_id": "CTRL-15",
+      "pr_number": 2082,
+      "total_findings": 2,
+      "blocking_findings": 2,
+      "assessments": [
+        {
+          "finding_index": 0,
+          "reason": "Technically accurate edge-case regression introduced by the PR. In `tts.js`, `getTtsDefaultEngine()` explicitly falls back to `{}` when `synth.getDefaultEngine()` returns a falsy value (`null`/`undefined`). In `SpeechProvider.container.js`, the new condition requires `defaultEngine && defaultEngine.name` to be truthy before calling `setTtsEngine(ttsEngine.name)`. If `synth.getDefaultEngine()` returns falsy/`{}` (e.g., no system default engine configured while `getTtsEngines()` still contains the user's saved `ttsEngine.name`, which `SpeechProvider.actions.js` `setTtsEngine` checks independently of `getTtsDefaultEngine()`), the saved `ttsEngine.name` is silently skipped on startup instead of being applied as it was previously.",
+          "verdict": "real_worth_acting_on"
+        },
+        {
+          "finding_index": 1,
+          "reason": "Both points are technically accurate against `src/providers/SpeechProvider/tts.js`, but non-blocking: `setTtsEngine` adds two `[TTS]` `console.log` debug statements in production code, and if `synth.setEngine(...)` throws synchronously inside the `Promise` executor, `timeoutId` is not cleared because `clearTimeout(timeoutId)` only runs inside the callback. However, on a synchronous throw the `Promise` still rejects immediately (and calling `reject` again 7s later is a no-op), so the only runtime consequence is a lingering 7s timer and a spurious `console.warn`\u2014making this a valid cleanup/hardening nit rather than a blocking bug.",
+          "verdict": "minor_valid_nit"
+        }
+      ]
+    },
+    {
+      "case_id": "CTRL-16",
+      "pr_number": 2017,
+      "total_findings": 5,
+      "blocking_findings": 5,
+      "assessments": [
+        {
+          "finding_index": 0,
+          "reason": "The PR introduces an async retry loop in `tts.speak` (`ELEVEN_LABS` branch) with up to two `await delay(backoffMs)` waits (600ms + 1200ms), up to two extra `synthesizeSpeechElevenLabs` calls, an `await this.getVoices()` call, and a fallback to `synth.speak(msg)`. Because `tts.cancel()` only pauses `audioElement`, clears `speakQueue`, and calls `synth.cancel()`, calling `cancel()` while a retry delay or synthesis request is in flight does not abort the pending `speak` invocation: it continues sleeping and issuing network requests, can push audio to `speakQueue` and invoke `playQueue()` or fall back to `synth.speak(msg)` after cancellation, and invoke `onend` (`dispatch(endSpeech())`) while newer speech may be active. (Note: aborting on newer `speak()` calls without `cancel()` would conflict with `speakQueue` queuing, as the suggested fix acknowledges by making that optional, but the `cancel()` race itself is a genuine bug materially introduced/exacerbated by the newly added retry loop and fallback.)",
+          "verdict": "real_worth_acting_on"
+        },
+        {
+          "finding_index": 1,
+          "reason": "The PR introduces both the retry loop (which explicitly retries `'network'` and `'fetch'` errors with 600ms + 1200ms = 1.8s backoff) and the `platformVoices` fallback in `tts.js`, while `tts.js` already defines `getConnectionStatus()` (`app.isConnected`). When the device is offline, every ElevenLabs utterance attempts 3 failing requests and waits at least 1.8s in backoff timers before falling back to local TTS, severely degrading offline AAC usability.",
+          "verdict": "real_worth_acting_on"
+        },
+        {
+          "finding_index": 2,
+          "reason": "In the newly added local fallback block (`if (fallbackVoice)`), `msg.onend = onend` is attached to `SpeechSynthesisUtterance` without a `msg.onerror` handler. Because this fallback runs asynchronously after failed network attempts and up to 1.8s+ of `setTimeout` backoff delays, browser user-activation policies (e.g., Safari/iOS) or TTS synthesis errors (e.g., an offline remote voice in `platformVoices`) can fire `onerror` instead of `onend`. Since `clearTimeout(speakAlertTimeoutId)` has already executed, `onend` is never invoked, `cloudSpeakError` is not shown, and `speech.isSpeaking` remains stuck `true`.",
+          "verdict": "real_worth_acting_on"
+        },
+        {
+          "finding_index": 3,
+          "reason": "Technically accurate observation: `isRetryableError` accesses `error.message.toLowerCase()` unconditionally inside `catch (err)`, and because `tts.speak` is an `async` function invoked without `.catch()` in `SpeechProvider.actions.js`, a non-Error rejection lacking a string `.message` would throw an unhandled `TypeError` and skip cleanup/fallback/onend. However, there is no evidence `synthesizeSpeechElevenLabs` rejects with non-`Error` values (and other `catch` blocks in `tts.js` and `SpeechProvider.actions.js` similarly expect `err.message`), making an unguarded `.message` access a minor defensive nit rather than a PR-blocking defect.",
+          "verdict": "minor_valid_nit"
+        },
+        {
+          "finding_index": 4,
+          "reason": "`setCloudSpeakAlertTimeout()` (`REASONABLE_TIME_TO_AWAIT = 5000`) in `SpeechProvider.actions.js` is pre-existing watchdog logic intentionally designed to notify the user if cloud TTS does not complete within 5 seconds of invoking `speak()` (the same behavior exists in the Azure branch and the base ElevenLabs branch). Furthermore, the suggested fixes\u2014resetting the timeout across retries or removing it in favor of only `onend({ error: true })`\u2014contradict that design by delaying or eliminating the 5-second alert on hung network requests.",
+          "verdict": "false_positive_or_noise"
+        }
+      ]
+    },
+    {
+      "case_id": "CTRL-17",
+      "pr_number": 1955,
+      "total_findings": 1,
+      "blocking_findings": 1,
+      "assessments": [
+        {
+          "finding_index": 0,
+          "reason": "Technically accurate observation on the diff: `src/components/Account/SignUp/SignUp.component.js` changed `export class SignUp extends Component` to `function SignUp(props)`, removing the named `SignUp` export while keeping `export default injectIntl(SignUp)`. However, the reviewer does not identify any actual consumer or test importing `{ SignUp }`, and this clean merged PR was never reverted or fixed later, indicating nothing broke in practice. Restoring `export function SignUp` for export consistency or unwrapped component testability is a valid, trivial non-blocking nit rather than a major defect worth blocking the PR.",
+          "verdict": "minor_valid_nit"
+        }
+      ]
+    },
+    {
+      "case_id": "CTRL-18",
+      "pr_number": 1952,
+      "total_findings": 2,
+      "blocking_findings": 2,
+      "assessments": [
+        {
+          "finding_index": 0,
+          "reason": "Factually accurate: in `src/components/App/App.container.js`, `initGoogleAnalytics` guards `window.FirebasePlugin.setUserId(userId)` with `if (isLogged)` in the Cordova branch, whereas the web branch calls `window.gtag('set', { user_id: userId })` unconditionally when `typeof window?.gtag === 'function'`. Since `userId` comes from `state.app.userData.id`, it is `undefined` when not logged in (whereas `logout()` in `Login.actions.js` explicitly passes `null`). However, passing `user_id: undefined` to `gtag('set', ...)` on mount when unlogged does not crash or cause a meaningful correctness bug, making this a minor consistency/guarding nit rather than a blocking defect.",
+          "verdict": "minor_valid_nit"
+        },
+        {
+          "finding_index": 1,
+          "reason": "Factually accurate: in `src/components/Account/Login/Login.actions.test.js`, both new `it(...)` tests are placed outside the closing `});` of `describe('actions', ...)` (line 368) and assign `window.gtag`, `window.cordova`, and `window.FirebasePlugin` without cleaning them up afterward. While poor test hygiene that breaks isolation for any future or reordered tests within this file, Jest isolates test files and existing tests pass as ordered with no production impact, so this is non-blocking test polish.",
+          "verdict": "minor_valid_nit"
+        }
+      ]
+    },
+    {
+      "case_id": "CTRL-19",
+      "pr_number": 1914,
+      "total_findings": 0,
+      "blocking_findings": 0,
+      "assessments": []
+    },
+    {
+      "case_id": "CTRL-20",
+      "pr_number": 1891,
+      "total_findings": 2,
+      "blocking_findings": 2,
+      "assessments": [
+        {
+          "finding_index": 0,
+          "reason": "The observations about `src/components/FixedGrid/utils.ts` are technically accurate: in `getDeprecatedOrderedPages`, `size` is `firstPageIds.length` (`order.flat().length`), and `lodash.chunk(restOfTiles, 0)` returns `[]`, so calling the exported `getTilesListForNewOrder` directly with an empty `order` (`[]` or `[[]]`) would return `[]` and discard `tileItems`; additionally, `getTilesListForNewOrder` immediately flattens `newPages`, making `lodash.chunk` unnecessary for its return value. However, at both call sites in `src/components/Board/Board.container.js` (`handleAddRemoveRow` and `handleAddRemoveColumn`), an empty `board.grid.order` falls into `else { newOrder = this.getDefaultOrdering(board.tiles); }` and a non-empty `board.grid.order` (even `[[]]`) is resized to `[newRows, board.grid.columns]` or `[board.grid.rows, newColumns]` with positive grid dimensions. The `board.tiles` overwrite claim relies on `getDefaultOrdering` hypothetically returning `[]` for a non-empty board (which is not shown and would already corrupt `board.grid.order`), so this is only a minor defensive/cleanup nit rather than a blocking defect.",
+          "verdict": "minor_valid_nit"
+        },
+        {
+          "finding_index": 1,
+          "reason": "This is a genuine runtime crash risk introduced on the row/column edit path. In `src/components/Board/Board.container.js`, `handleLayoutChange` explicitly guards against falsy elements in `board.tiles` (`if (!tile) { return false; }` at line 728), and lines 726-733 + 747 (`tilesIds.map(t => board.tiles.find(...))` assigned to `newBoard.tiles`) can even store `undefined` in `board.tiles`. Because `Board.container.js` is untyped JavaScript, TypeScript's `Array<TileItem>` parameter type on `getTilesListForNewOrder` does not prevent falsy entries from being passed by `handleAddRemoveRow` and `handleAddRemoveColumn`. Inside `getDeprecatedOrderedPages`, both `tileItems.find((item) => item.id === id)` and `tileItems.filter((item) => !orderedIds.has(item.id))` dereference `item.id` without checking `item`, which will throw a `TypeError` if `board.tiles` contains `null` or `undefined` (whereas previously, `handleAddRemoveRow`/`handleAddRemoveColumn` only resized `board.grid.order` when `order` existed).",
+          "verdict": "real_worth_acting_on"
+        }
+      ]
+    },
+    {
+      "case_id": "CTRL-21",
+      "pr_number": 1803,
+      "total_findings": 6,
+      "blocking_findings": 6,
+      "assessments": [
+        {
+          "finding_index": 0,
+          "reason": "In getFormattedName (CommunicatorDialogBoardItem.component.js lines 56-65), `locale` is computed as `lang.slice(0, 2).toLowerCase()`, which always produces a lowercase string of at most 2 characters. Consequently `locale === 'sr-ME'` can never evaluate to true, making the `'srme'` branch unreachable and causing `'sr-ME'` to fall back to `'sr'`. This is a concrete logic bug in newly added code.",
+          "verdict": "real_worth_acting_on"
+        },
+        {
+          "finding_index": 1,
+          "reason": "`getFormattedName(board.locale)` directly spreads `Language[formattedLocale]` into `<FormattedMessage {...Language[formattedLocale]} />` without checking that `lang` is a valid non-empty string or that `Language[formattedLocale]` exists. Since `board.locale` can be missing (falling back to any browser `navigator.language`) or an unsupported locale, `Language[formattedLocale]` can be `undefined`, passing no `id` prop to `<FormattedMessage />` and causing `react-intl` to throw and crash `CommunicatorDialog`.",
+          "verdict": "real_worth_acting_on"
+        },
+        {
+          "finding_index": 2,
+          "reason": "`CommunicatorDialog.messages.js` defines `boardInfoLocale` with `id: 'cboard.components.CommunicatorDialog.boardInfoLanguage'`, whereas `src/translations/src/cboard.json` adds `\"cboard.components.CommunicatorDialog.boardInfoLocale\": \"Language\"`. Because the IDs do not match, `cboardInfoLanguage` is missing from the source translation catalog (`cboard.json`) used by Crowdin and `scripts/check-messages.js`, preventing translation of the \"Language\" label in other locales.",
+          "verdict": "real_worth_acting_on"
+        },
+        {
+          "finding_index": 3,
+          "reason": "`PublicBoardInfo` is defined inside `CommunicatorDialogBoardItem.render()` and rendered as a JSX element `<PublicBoardInfo />` (unlike `{ReportBoardDialog()}` right above it). Because a new function reference is created on every render, React treats it as a new component type and unmounts/remounts the Material-UI `<Dialog>` on every render (including when `openBoardInfo` toggles or parent state updates), breaking dialog close transitions, focus stability, and text selection inside the dialog.",
+          "verdict": "real_worth_acting_on"
+        },
+        {
+          "finding_index": 4,
+          "reason": "`getFormattedName` in `CommunicatorDialogBoardItem.component.js` (line 58) leaves a `console.log(lang);` debug statement that executes on every rendered board item. This is an accurate observation, but it only adds harmless console log noise (logging a locale string) rather than causing a bug, crash, or functional/security/a11y defect.",
+          "verdict": "minor_valid_nit"
+        },
+        {
+          "finding_index": 5,
+          "reason": "Passing `<div className=\"CommunicatorDialog__boards__item__data__title__secondary\">` to `ListItemText`'s `secondary` prop without `disableTypography` or `secondaryTypographyProps={{ component: 'div' }}` nests a `<div>` inside MUI's default `<p>` (`Typography`) element, producing invalid HTML and React `validateDOMNesting` warnings in development. However, in this client-side React app it does not cause crashes, layout breakage, or production runtime failures, making it a valid non-blocking cleanup nit.",
+          "verdict": "minor_valid_nit"
+        }
+      ]
+    },
+    {
+      "case_id": "CTRL-22",
+      "pr_number": 1705,
+      "total_findings": 3,
+      "blocking_findings": 3,
+      "assessments": [
+        {
+          "finding_index": 0,
+          "reason": "In DeleteConfirmationDialog.js, <Dialog open={open} onClose={handleClose}> still uses handleClose instead of the newly added handleDialogClose, and <TextField> omits value={confirmationText}. Because DeleteConfirmationDialog remains mounted with open=false while Dialog unmounts its children on close, dismissing via Escape or backdrop click after typing 'delete-account' leaves confirmationText as 'delete-account', so reopening renders an empty TextField with the Delete button already enabled\u2014defeating the PR's confirmation step.",
+          "verdict": "real_worth_acting_on"
+        },
+        {
+          "finding_index": 1,
+          "reason": "The PR adds autoFocus={true} to <TextField> while keeping autoFocus on the Cancel <Button> in <DialogActions>. Because both mount inside <Dialog> and the Cancel button follows the TextField in DOM order, initial focus shifts from the TextField to the Cancel button on open, breaking the PR's intended auto-focus on the confirmation input and creating a focus-management/a11y defect.",
+          "verdict": "real_worth_acting_on"
+        },
+        {
+          "finding_index": 2,
+          "reason": "People.messages.js adds deleteAccountFinal (cboard.components.Settings.People.deleteAccountFinal), but src/translations/src/cboard.json was not updated in the PR. Per AGENTS.md conventions, new keys in *.messages.js must also be added to src/translations/src/cboard.json (and checked with node scripts/check-messages.js); omitting it prevents Crowdin from picking up the new account-deletion prompt for non-English translations.",
+          "verdict": "real_worth_acting_on"
+        }
+      ]
+    },
+    {
+      "case_id": "CTRL-23",
+      "pr_number": 1634,
+      "total_findings": 0,
+      "blocking_findings": 0,
+      "assessments": []
+    },
+    {
+      "case_id": "CTRL-24",
+      "pr_number": 1544,
+      "total_findings": 2,
+      "blocking_findings": 2,
+      "assessments": [
+        {
+          "finding_index": 0,
+          "reason": "Accurate and genuine correctness bug introduced by this PR in src/components/Board/SymbolSearch/SymbolSearch.component.js (fetchGlobalsymbolsSuggestions / fixEspecialCharacters). The third replacement in the chain is literally `.replace(/\u00c3/g, '\\u00ED') // Replace \u00ed` (missing the soft hyphen `\\u00AD` from UTF-8 `0xC3 0xAD`). Because it matches bare `\u00c3` before the remaining 19 `.replace(/\u00c3.../g, ...)` calls (for \u00f3, \u00fa, \u00f1, \u00d1, \u00c0, \u00c8, \u00cc, \u00d2, \u00d9, \u00e4, \u00eb, \u00ef, \u00f6, \u00fc, \u00c4, \u00cb, \u00cf, \u00d6, \u00dc), every remaining `\u00c3` is turned into `\u00ed` (`\\u00ED`) first, rendering all 19 subsequent replacements unreachable (e.g., `\u00c3\u00b3` becomes `\u00ed\u00b3` and `\u00c3\u00b1` becomes `\u00ed\u00b1`). It also corrupts valid uppercase `\u00c3` (e.g., `N\u00c3O` -> `N\u00cdO`) and unmapped `\u00c3`-prefixed sequences (e.g., `\u00c3\u00a7` -> `\u00ed\u00a7`). Since `symbolText` is stored in `id` and `translatedId` (which becomes `label` in `handleSuggestionSelected`), this corrupts Global Symbols suggestion labels.",
+          "verdict": "real_worth_acting_on"
+        },
+        {
+          "finding_index": 1,
+          "reason": "The primary claim in point 1 (also reflected in the title) misreads the code and is factually wrong: it quotes `.replace(/\\u00c3\\u0153/g, '\\\\u00DC')` and asserts that the pattern uses uppercase `\\u0152` (`\u0152`, Windows-1252 `0x8C`) instead of lowercase `\\u0153` (`\u0153`, Windows-1252 `0x9C`), whereas the diff literally has `.replace(/\u00c3\u0153/g, '\\u00DC')`, which already uses lowercase `\u0153` (`\\u0153`, `0x9C`). In point 2, the claim that `.replace(/\u00c3/g, '\\u00CF')` should use `\\u008F` instead of `U+FFFD` (``) is speculative against the diff/base files because the rest of the mapping uses Windows-1252 (where `0x8F` is undefined and commonly decoded as `U+FFFD` rather than `\\u008F` depending on the upstream decoder), and omitting additional characters (like `\u00e3`, `\u00f5`, `\u00e7`, `\u00ea`, etc.) asks for broader character-set coverage beyond the 22 characters targeted by the PR rather than identifying a bug introduced by the diff.",
+          "verdict": "false_positive_or_noise"
+        }
+      ]
+    },
+    {
+      "case_id": "CTRL-25",
+      "pr_number": 1496,
+      "total_findings": 4,
+      "blocking_findings": 4,
+      "assessments": [
+        {
+          "finding_index": 0,
+          "reason": "Accurate and concrete error-handling bug in src/api/api.js. In API.deleteAccount(), getUserData().id lacks the `|| {}` fallback used by getAuthToken() in the same file (throwing a TypeError if userData is nullish), and more importantly, the `if (userId)` guard has no else branch. If userId is falsy, deleteAccount() silently resolves to undefined instead of throwing, causing PeopleContainer.handleDeleteAccount to proceed to this.handleLogout() and redirect to '/login-signup/' as though deletion succeeded when no DELETE request was sent.",
+          "verdict": "real_worth_acting_on"
+        },
+        {
+          "finding_index": 1,
+          "reason": "Accurate UI/state bug introduced in People.component.js and DeleteConfirmationDialog.js. handleCloseDeleteDialog only sets openDeleteConfirmation to false without resetting errorDeletingAccount, and the delete button onClick also does not clear it, so reopening the dialog after a failed deletion immediately renders messages.errorDeletingAccount instead of messages.deleteAccountConfirmation. Additionally, DeleteConfirmationDialog passes handleClose directly to MUI <Dialog onClose={handleClose}> without blocking dismissal (or guarding handleCloseDeleteDialog) while isDeletingAccount is true and DialogActions are hidden, allowing backdrop click or Escape to dismiss the dialog mid-request.",
+          "verdict": "real_worth_acting_on"
+        },
+        {
+          "finding_index": 2,
+          "reason": "Technically accurate observation: PeopleContainer.handleDeleteAccount calls this.handleLogout() and this.props.history.push('/login-signup/') before returning, so by the time `await onDeleteAccount()` resolves in People.component.js, People has navigated away/unmounted and calling setIsDeletingAccount(false) triggers React's unmounted-component state-update warning in legacy React (and setOpenDeleteConfirmation(false) would be missing if a caller didn't unmount). However, at runtime on the navigation path this is a benign no-op with no crash, data loss, or user-visible defect, making it a non-blocking minor cleanup nit rather than a blocking defect.",
+          "verdict": "minor_valid_nit"
+        },
+        {
+          "finding_index": 3,
+          "reason": "Technically accurate observation against People.messages.js and src/translations/src/cboard.json: errorDeletingAccount contains 'An error ocurs during Account deletion. please try it again.' and deleteAccountConfirmation contains 'Are you sure to delete your account?.'. However, typos, capitalization, and punctuation in copy are purely cosmetic polish and not a blocking functional defect.",
+          "verdict": "minor_valid_nit"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "case_id": "INC-07",
+  "pr_number": 2108,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg8_counterexample",
+  "findings": [
+    {
+      "explanation": "Previously, `BoardContainer.componentDidMount` dispatched `getApiObjects()` when a logged-in online user entered the board view, which handled syncing after login. This PR removes `getApiObjects()` from `BoardContainer` and moves sync triggering into `AppContainer.handleDataRefresh`, which is only called from `componentDidMount`, `online`, `visibilitychange`, and Cordova `resume` events. Because `AppContainer` stays mounted at the root across login and has no `componentDidUpdate` handler watching for `isLogged` changing from `false` to `true`, logging in during an already-open session never triggers `getApiObjects()`.",
+      "failure_trace": "1. User launches Cboard while logged out (`isLogged === false`). `AppContainer.componentDidMount` calls `this.handleDataRefresh('App started')`, which returns early at `if (!isLogged) { return; }` (`src/components/App/App.container.js`).\n2. User logs in, updating Redux `userData` so `isLogged` becomes `true`, and navigates to the board route (`BoardContainer` mounts).\n3. `AppContainer` does not remount and defines no `componentDidUpdate`, while `BoardContainer.componentDidMount` (`src/components/Board/Board.container.js`) no longer calls `getApiObjects()`.\n4. Observable failure: `getApiObjects()` is never dispatched after login, so full board/communicator synchronization (and pushing any local pending changes) does not run until the user reloads, switches tabs, toggles network connectivity, or backgrounds/resumes the app.",
+      "file": "src/components/App/App.container.js",
+      "line_hint": "handleDataRefresh / componentDidMount (and removal in src/components/Board/Board.container.js componentDidMount)",
+      "severity": "major",
+      "suggested_fix": "Add `componentDidUpdate(prevProps)` in `AppContainer` to trigger synchronization when a user logs in:\n```js\ncomponentDidUpdate(prevProps) {\n  if (!prevProps.isLogged && this.props.isLogged) {\n    this.handleDataRefresh('User logged in');\n  }\n}\n```",
+      "title": "Post-login sync (`getApiObjects`) is never triggered when logging into an existing session",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Removing getApiObjects() from BoardContainer.componentDidMount and moving sync triggering into AppContainer.handleDataRefresh without a componentDidUpdate handler for isLogged transitioning from false to true breaks post-login synchronization during an active session, which is a functional sync defect directly introduced by this PR."
+    },
+    {
+      "explanation": "`AppContainer` stores `lastSyncTime = null` as a component instance property to enforce the 2-minute `THROTTLE_MS` cooldown in `isSyncRecentlyExecuted()`. Because `LanguageProvider` can remount `AppContainer` when locale/language updates, storing the throttle timestamp on the component instance loses the cooldown state across remounts and causes `componentDidMount` (`this.handleDataRefresh('App started')`) to dispatch `getApiObjects()` again immediately.",
+      "failure_trace": "1. A logged-in, online user starts the app or focuses the tab, calling `handleDataRefresh`, which sets `this.lastSyncTime = Date.now()` (`src/components/App/App.container.js`) and dispatches `getApiObjects()`.\n2. Within `THROTTLE_MS` (2 minutes), the user changes the app language, causing `LanguageProvider` to remount `AppContainer`.\n3. The new `AppContainer` instance initializes `lastSyncTime = null`, and `componentDidMount` immediately calls `this.handleDataRefresh('App started')`.\n4. `this.isSyncRecentlyExecuted()` evaluates `this.lastSyncTime && ...` as `null` (falsy), bypassing the 2-minute throttle even when `!hasPendingSyncBoards` and dispatching an unthrottled `this.props.getApiObjects()`.",
+      "file": "src/components/App/App.container.js",
+      "line_hint": "lastSyncTime = null; / isSyncRecentlyExecuted",
+      "severity": "minor",
+      "suggested_fix": "Move `lastSyncTime` out of the `AppContainer` instance (for example, to module scope or Redux state) so the sync cooldown timestamp persists across `AppContainer` remounts.",
+      "title": "Sync throttle timestamp `lastSyncTime` is stored on component instance and lost on remount",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Storing lastSyncTime on the AppContainer component instance is newly introduced by this PR's sync throttling mechanism and causes a behavioral defect where the 2-minute sync cooldown is lost and duplicate getApiObjects() requests fire if AppContainer remounts."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 23801,
+    "est_output_tokens_flash": 1126,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

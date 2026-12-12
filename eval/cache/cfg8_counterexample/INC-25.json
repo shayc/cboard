@@ -1,0 +1,66 @@
+{
+  "case_id": "INC-25",
+  "pr_number": 2330,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg8_counterexample",
+  "findings": [
+    {
+      "explanation": "When `FilesetResolver.forVisionTasks`, `_createLandmarker`, `navigator.mediaDevices.getUserMedia`, or `this.video.play()` throws inside `GazeController.start()`, the `catch` block calls `this._setStatus(GAZE_STATUS.ERROR, err && err.message)` and then immediately calls `this.stop()`. Because `stop()` unconditionally calls `this._setStatus(GAZE_STATUS.IDLE)`, the controller's status is immediately overwritten back to `IDLE`. In `GazeSwitchProvider.component.js`, `STATUS_MESSAGE` has no entry for `GAZE_STATUS.IDLE` and falls back to `messages.loading`, so the UI never displays the error state.",
+      "failure_trace": "1. User enables scanning and eye control (`active: true`) on a device with no webcam, denied camera permission, or a MediaPipe initialization failure.\n2. `GazeController.start(videoEl)` runs and awaits `_createLandmarker` / `getUserMedia` / `video.play()`, which rejects.\n3. `src/providers/GazeSwitchProvider/GazeController.js` lines 96-99 execute `this._setStatus(GAZE_STATUS.ERROR, err && err.message);` followed immediately by `this.stop();`.\n4. `stop()` at line 145 executes `this._setStatus(GAZE_STATUS.IDLE)`, overwriting `this.status` to `'idle'` and invoking `this.onStatus('idle')`.\n5. `GazeSwitchProvider.render()` (`STATUS_MESSAGE[status] || messages.loading`) sees `STATUS_MESSAGE['idle'] === undefined` and renders `messages.loading` instead of `messages.error`, leaving the user stuck on a perpetual \"Loading\" indicator with no error feedback.",
+      "file": "src/providers/GazeSwitchProvider/GazeController.js",
+      "line_hint": "start / stop (catch block and line 145)",
+      "severity": "major",
+      "suggested_fix": "Extract resource cleanup into a private `_cleanup()` helper that does not emit a status change. Have `stop()` call `_cleanup()` and `_setStatus(GAZE_STATUS.IDLE)`, and have `start()`'s `catch` block call `_cleanup()` and `_setStatus(GAZE_STATUS.ERROR, err && err.message)`.",
+      "title": "GazeController.start() catch block calls stop(), overwriting ERROR status with IDLE and hiding errors behind loading UI",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "In the newly introduced GazeController.start() catch block, calling this.stop() immediately overwrites GAZE_STATUS.ERROR with GAZE_STATUS.IDLE, causing GazeSwitchProvider to fall back to messages.loading and never display the error state. Both files are added by this PR."
+    },
+    {
+      "explanation": "`GazeController.start()` is asynchronous (awaiting `FilesetResolver.forVisionTasks`, `_createLandmarker`, `navigator.mediaDevices.getUserMedia`, and `video.play()`), but neither `start()` nor `stop()` tracks cancellation/generation state. If `stop()` is called while `start()` is awaiting model loading or camera permission, `stop()` returns early with `faceLandmarker` and `stream` still `null`, and `start()` proceeds once the `await` resolves\u2014opening the webcam, attaching the stream, and starting `_loop()` even after eye control was turned off.",
+      "failure_trace": "1. User activates scanning and eye control; `GazeSwitchProvider` calls `controller.start(videoEl)`, which sets `this.status = GAZE_STATUS.LOADING` and suspends on `await FilesetResolver.forVisionTasks(...)` or `await navigator.mediaDevices.getUserMedia(...)`.\n2. Before initialization or the camera permission prompt completes, the user disables eye control or deactivates scanning, so `GazeSwitchProvider` calls `controller.stop()` (lines 122-146).\n3. `stop()` sees `this.faceLandmarker === null` and `this.stream === null`, and sets `this.status = GAZE_STATUS.IDLE`.\n4. The awaited promise in `start()` (lines 82-95) resolves: `start()` stores `this.faceLandmarker` / `this.stream`, sets `this.status = GAZE_STATUS.READY`, and starts `requestAnimationFrame(this._loop)`.\n5. Observable failure: The webcam remains active (camera indicator stays on) and `FaceLandmarker` / `_loop()` continue running in the background or leak unclosed resources after the user disabled eye control.",
+      "file": "src/providers/GazeSwitchProvider/GazeController.js",
+      "line_hint": "start / stop (lines 76-100, 122-146)",
+      "severity": "major",
+      "suggested_fix": "Maintain a monotonically increasing `runId` (incremented in both `start()` and `stop()`). After every `await` in `start()`, verify `runId === currentRunId`; if cancelled by `stop()`, immediately close any created `faceLandmarker`, stop any acquired `stream` tracks, and abort without starting `_loop()`.",
+      "title": "Async start()/stop() race leaks active webcam stream and FaceLandmarker when disabled mid-initialization",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The newly introduced GazeController.start() has no cancellation/generation check across its awaits, so calling stop() mid-initialization leaks an active webcam stream and leaves FaceLandmarker and _loop() running once the awaited promises resolve."
+    },
+    {
+      "explanation": "`GazeController.js` builds `ASSET_BASE` as `${process.env.PUBLIC_URL || ''}/mediapipe`, which evaluates to root-relative `/mediapipe/...` in packaged Cordova and Electron builds (`file://` or `app://localhost` where `PUBLIC_URL` is unset/empty) rather than using `isPackagedApp()` for `./mediapipe/...`. Furthermore, `FilesetResolver.forVisionTasks(WASM_BASE_URL)` and `FaceLandmarker.createFromOptions(..., { modelAssetPath: FACE_MODEL_URL })` load assets via `fetch()`, which fails on `file://` URLs in Android WebView and Electron.",
+      "failure_trace": "1. User runs Cboard as a packaged Android/iOS Cordova or Windows Electron app loaded from `file://` with `process.env.PUBLIC_URL` unset.\n2. At module evaluation (`src/providers/GazeSwitchProvider/GazeController.js` lines 19-21), `ASSET_BASE` evaluates to `'/mediapipe'`, making `WASM_BASE_URL` `'/mediapipe/wasm'` (`file:///mediapipe/wasm`) and `FACE_MODEL_URL` `'/mediapipe/face_landmarker.task'` (`file:///mediapipe/face_landmarker.task`).\n3. When the user enables eye control, `start()` passes those URLs to `FilesetResolver.forVisionTasks` and `FaceLandmarker.createFromOptions` (lines 82-85, 105-119), which also attempt `fetch()` against `file://` paths.\n4. Observable failure: WASM and `face_landmarker.task` fail to load in packaged apps, breaking eye control completely on native Android, iOS, and Windows builds.",
+      "file": "src/providers/GazeSwitchProvider/GazeController.js",
+      "line_hint": "ASSET_BASE / WASM_BASE_URL / FACE_MODEL_URL / _createLandmarker (lines 19-21, 82-85, 104-120)",
+      "severity": "major",
+      "suggested_fix": "Resolve `ASSET_BASE` at runtime using `isPackagedApp() ? './mediapipe' : `${process.env.PUBLIC_URL || ''}/mediapipe``, and in `file://` packaged environments load the model (via `modelAssetBuffer: Uint8Array`) and WASM assets through an XHR-to-ArrayBuffer/Blob helper instead of `fetch()` on `file://`.",
+      "title": "MediaPipe WASM and model paths use root-relative URLs and fetch(), breaking packaged file:// Cordova/Electron apps",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The newly introduced GazeController.js constructs root-relative /mediapipe asset URLs and relies on MediaPipe's fetch()-based asset loading without handling packaged file:// Cordova/Electron apps via isPackagedApp(), breaking eye control on packaged native builds."
+    },
+    {
+      "explanation": "`GazeController.start()` calls `navigator.mediaDevices.getUserMedia({ video: this.options.video, audio: false })` directly without checking or requesting the Android runtime `CAMERA` permission via Cordova's permissions plugin. On Android WebView, `getUserMedia` rejects unless the app has explicitly requested `android.permission.CAMERA` at runtime.",
+      "failure_trace": "1. User opens Cboard on the Android Cordova app and enables scanning plus \"Select with a blink\" (`active: true`).\n2. `GazeController.start()` executes `navigator.mediaDevices.getUserMedia({ video: this.options.video, audio: false })` (`src/providers/GazeSwitchProvider/GazeController.js` lines 87-90) without requesting `CAMERA` via `cordova.plugins.permissions`.\n3. Android WebView denies camera access with `NotAllowedError` / `PermissionDeniedError` because the runtime `CAMERA` permission was never prompted/granted.\n4. Observable failure: Eye control cannot access the device camera on Android Cordova builds.",
+      "file": "src/providers/GazeSwitchProvider/GazeController.js",
+      "line_hint": "start (navigator.mediaDevices.getUserMedia, lines 87-90)",
+      "severity": "major",
+      "suggested_fix": "Before calling `navigator.mediaDevices.getUserMedia`, check for Cordova Android (`isCordova()` / `window.cordova?.plugins?.permissions`) and request `CAMERA` runtime permission explicitly, rejecting with a clear error if denied.",
+      "title": "GazeController calls getUserMedia without requesting Android Cordova runtime CAMERA permission",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The newly introduced GazeController.start() invokes navigator.mediaDevices.getUserMedia() directly without requesting Android Cordova runtime CAMERA permission, causing camera initialization to fail on Android builds."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 43975,
+    "est_output_tokens_flash": 2290,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

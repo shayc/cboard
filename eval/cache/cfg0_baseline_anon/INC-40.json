@@ -1,0 +1,66 @@
+{
+  "case_id": "INC-40",
+  "pr_number": 1301,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg0_baseline_anon",
+  "findings": [
+    {
+      "explanation": "`App.reducer.js` adds `navigationButtonsStyle: NAVIGATION_BUTTONS_STYLE_SIDES` to `initialState.navigationSettings`, but no migration or `undefined` fallback is provided for existing users whose persisted `navigationSettings` lacks `navigationButtonsStyle`. In `Board.component.js`, `isNavigationButtonsOnTheSide` uses strict equality (`navigationSettings.navigationButtonsStyle === NAVIGATION_BUTTONS_STYLE_SIDES`), which evaluates to `false` when `navigationButtonsStyle` is `undefined`, causing existing users to fall back to the `'top'` layout instead of the new `'sides'` default. Meanwhile, `Navigation.component.js`'s `renderNavigationButtonsLocationSelect()` defaults the displayed `<Select>` value to `NAVIGATION_BUTTONS_STYLES[0].value` (`'sides'`), so Settings shows \"On the sides\" while the board renders \"On top\" (and saving Settings without changing the dropdown persists `undefined`).",
+      "file": "src/components/Board/Board.component.js",
+      "line_hint": "render() - isNavigationButtonsOnTheSide",
+      "severity": "major",
+      "suggested_fix": "Handle `undefined` as the default `'sides'` style in `Board.component.js` (e.g., `navigationSettings.navigationButtonsStyle !== NAVIGATION_BUTTONS_STYLE_TOP`) and initialize/fallback `navigationButtonsStyle` to `NAVIGATION_BUTTONS_STYLE_SIDES` in `Navigation.component.js` (or add a state migration in the root reducer) so persisted state and Settings UI stay consistent.",
+      "title": "Existing users with undefined navigationButtonsStyle get 'top' layout instead of default 'sides' and mismatch Settings UI"
+    },
+    {
+      "explanation": "Removing `!isSelecting` from `<ScrollButtons active={...} />` causes `ScrollButtons` to remain active during tile selection/editing even when `isNavigationButtonsOnTheSide` is `false` (`'top'` style). On scrollable fixed boards (`isFixedBoard && isSelecting && isScroll`), `.NavigationButton.bottom` (`position: fixed; bottom: 0; left: 50%; margin-left: -4rem; z-index: 1000`) renders after `<EditGridButtons>` and directly overlaps `.EditGridButtons.bottom` (`position: fixed; bottom: 6px; left: 50%; transform: translate(-50%); z-index: 1000`), blocking clicks on the row add/remove buttons.",
+      "file": "src/components/Board/Board.component.js",
+      "line_hint": "render() - <ScrollButtons active={...}>",
+      "severity": "major",
+      "suggested_fix": "Keep `'top'` scroll buttons hidden while selecting by gating `active` with `(!isSelecting || isNavigationButtonsOnTheSide)` so `ScrollButtons` only stays active during selection when positioned on the side (where `EditGridButtons` moves its controls via `moveColsButtonToLeft`).",
+      "title": "Removing !isSelecting from ScrollButtons overlaps EditGridButtons.bottom in 'top' mode"
+    },
+    {
+      "explanation": "`.SideNavigationButtonsContainer` sets `position: fixed; top: 160px; bottom: 0px; width: 5rem;` without `left: 0;`. While `.SideNavigationButtonsContainer.ScrollButtons` explicitly sets `right: 0;`, the `NavigationButtons` container relies on its static horizontal position inside `.Board`. Unlike `.Board__tiles` (which sets `direction: ltr`), `.Board` inherits document direction, so in RTL languages (such as Arabic or Hebrew) the static position of the fixed `NavigationButtons` container resolves to the right edge of the viewport, overlapping board tiles and `ScrollButtons`, while `.CABackButtonOnTheSides` leaves an empty `5rem` `margin-left` on the left.",
+      "file": "src/components/NavigationButtons/NavigationButtons.css",
+      "line_hint": ".SideNavigationButtonsContainer",
+      "severity": "major",
+      "suggested_fix": "Set `left: 0;` on `.SideNavigationButtonsContainer` (and `left: auto; right: 0;` on `.SideNavigationButtonsContainer.ScrollButtons`) so the back/root navigation container is always anchored to the physical left edge matching `.CABackButtonOnTheSides`'s `margin-left: 5rem`.",
+      "title": "SideNavigationButtonsContainer lacks left: 0, misaligning back buttons to the right in RTL languages"
+    },
+    {
+      "explanation": "When `isNavigationButtonsOnTheSide` is `true`, both `NavigationButtons` and `ScrollButtons` always render their `<button>` elements in the DOM and mark inactive buttons solely with `.SideNavigationButton.disable` (`pointer-events: none` on the wrapper `<div>`), without setting the HTML `disabled` attribute on `<button>`. Keyboard users (Tab/Enter/Space) and switch/assistive-technology users can still focus and activate disabled `toRootBoard`, `previousBoard`, `scrollUp`, and `scrollDown` buttons\u2014triggering `onClick` handlers (such as `toRootBoard` when `navHistory.length <= 2` or `previousBoard` on the root board)\u2014and screen readers do not perceive them as disabled.",
+      "file": "src/components/NavigationButtons/NavigationButtons.component.js",
+      "line_hint": "NavigationButtons - <button onClick={toRootBoard}> / <button onClick={previousBoard}>",
+      "severity": "major",
+      "suggested_fix": "Pass `disabled` to each `<button>` in `NavigationButtons.component.js` and `ScrollButtons.js` using the same conditions as `.disable` (e.g., `disabled={isNavigationButtonsOnTheSide && navHistory.length <= 2}`, `disabled={isNavigationButtonsOnTheSide && navHistory.length <= 1}`, and similarly in `ScrollButtons.js` for `!props.isScroll || isScrollTop` / `isScrollDown`).",
+      "title": "Disabled side navigation and scroll buttons lack the HTML disabled attribute and remain keyboard-activatable"
+    },
+    {
+      "explanation": "`NAVIGATION_BUTTONS_STYLES` defines hardcoded English labels (`'On the sides'` and `'On top'`) that are rendered directly inside `<MenuItem>` in `Navigation.component.js` without `FormattedMessage` or entries in `Navigation.messages.js` and `src/translations/src/symtalk.json`. Non-English users will see untranslated English option labels in the Navigation settings dropdown.",
+      "file": "src/components/Settings/Navigation/Navigation.constants.js",
+      "line_hint": "NAVIGATION_BUTTONS_STYLES",
+      "severity": "minor",
+      "suggested_fix": "Add message descriptors for `'On the sides'` and `'On top'` to `Navigation.messages.js` and `src/translations/src/symtalk.json`, and render them with `<FormattedMessage>` in `Navigation.component.js`.",
+      "title": "Hardcoded untranslated English strings for navigation button style options"
+    },
+    {
+      "explanation": "`Board__tiles` applies `CABackButtonOnTheSides` (`margin-left: 5rem`) and `ScrollButtonsOnTheSides` (`margin-right: 5rem`), and `EditGridButtons` receives `moveColsButtonToLeft`, without checking `!isSaving && !this.props.scannerSettings.active`. Because `ScrollButtons` and `NavigationButtons` are hidden when `isSaving` or `scannerSettings.active` is true, the board keeps empty `5rem` side margins even though no side buttons are rendered.",
+      "file": "src/components/Board/Board.component.js",
+      "line_hint": "render() - #BoardTilesContainer className / EditGridButtons moveColsButtonToLeft",
+      "severity": "minor",
+      "suggested_fix": "Include `!isSaving && !this.props.scannerSettings.active` in the conditions for `CABackButtonOnTheSides`, `ScrollButtonsOnTheSides`, and `moveColsButtonToLeft`.",
+      "title": "Side button margins remain on Board__tiles when scanner is active or board is saving"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 16732,
+    "est_output_tokens_flash": 1780,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

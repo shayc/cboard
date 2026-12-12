@@ -1,0 +1,78 @@
+{
+  "case_id": "INC-17",
+  "pr_number": 1591,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg4_sibling_hunt",
+  "findings": [
+    {
+      "explanation": "In `getTtsEngines()`, reassigning `synth = window.speechSynthesis` when `synth === undefined` still leaves `synth` as `undefined` if `window.speechSynthesis` is not yet initialized (or unavailable). Calling `synth.getEngines() || {}` immediately throws a `TypeError` (`Cannot read properties of undefined (reading 'getEngines')`) before `|| {}` can evaluate. Additionally, `getTtsDefaultEngine()` lacks even the `synth === undefined` check and similarly calls `synth.getDefaultEngine() || {}`, which throws a `TypeError` if `synth` is `undefined` (or lacks `getDefaultEngine`).",
+      "file": "src/providers/SpeechProvider/tts.js",
+      "line_hint": "getTtsEngines / getTtsDefaultEngine (lines 170-189)",
+      "severity": "major",
+      "suggested_fix": "Guard against `synth` (and its Cordova methods) still being unavailable before calling them, e.g.:\n```js\ngetTtsEngines() {\n  if (!isAndroid()) {\n    return [];\n  }\n  if (!synth) {\n    synth = window.speechSynthesis;\n  }\n  if (!synth || typeof synth.getEngines !== 'function') {\n    return [];\n  }\n  const ttsEngs = synth.getEngines() || {};\n  return ttsEngs._list || [];\n},\ngetTtsDefaultEngine() {\n  if (!isAndroid()) {\n    return;\n  }\n  if (!synth) {\n    synth = window.speechSynthesis;\n  }\n  if (!synth || typeof synth.getDefaultEngine !== 'function') {\n    return {};\n  }\n  return synth.getDefaultEngine() || {};\n}\n```",
+      "title": "`synth` undefined guard still throws TypeError in `getTtsEngines` and is missing in `getTtsDefaultEngine`",
+      "category": "bug",
+      "scope": "pre_existing",
+      "_triage_reason": "Calling methods on an undefined `synth` causes a runtime `TypeError` (behavioral crash), so it is a `bug`. However, in the base commit, `getTtsEngines()` and `getTtsDefaultEngine()` already called `synth.getEngines()` and `synth.getDefaultEngine()` without guarding against `synth` being undefined (or lacking those methods); the PR's partial `if (synth === undefined)` check in `getTtsEngines()` and `|| {}` fallback did not introduce or worsen this pre-existing crash when `window.speechSynthesis` is still unavailable."
+    },
+    {
+      "explanation": "`onDialogAcepted` calls `this.handleSubmit(lang)` without `await` when `continueOnline` is true, and then immediately calls `window.cordova.plugins.market.open(marketId)` followed synchronously by `navigator.app.exitApp()`. Because `handleSubmit` performs async operations (`API.updateSettings` and `initArasaacDB`) and `market.open` dispatches a native Cordova intent asynchronously, immediately calling `navigator.app.exitApp()` can terminate the app before the language settings request, IndexedDB initialization, Redux persistence, or Play Store intent completes. `navigator.app` is also accessed without a guard.",
+      "file": "src/components/Settings/Language/Language.container.js",
+      "line_hint": "onDialogAcepted (lines 196-212)",
+      "severity": "major",
+      "suggested_fix": "Make `onDialogAcepted` `async`, `await this.handleSubmit(lang)` when `continueOnline` is true before opening the market / exiting, and guard `navigator.app?.exitApp?.()` (or pass a success callback to `market.open` if supported before calling `exitApp`).",
+      "title": "`onDialogAcepted` exits app immediately before async `handleSubmit` and Play Store intent complete",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Terminating the app synchronously with `navigator.app.exitApp()` before `this.handleSubmit(lang)` and `window.cordova.plugins.market.open(marketId)` complete (and without guarding `navigator.app`) is a functional/async race bug, and `navigator.app.exitApp();` was directly added in this PR's diff."
+    },
+    {
+      "explanation": "In the `CHANGE_LANG` reducer case, `action.isNewVoiceAvailable` updates `options.voiceURI` via `getVoiceURI(action.lang, state.voices)`, but `options.lang` is still only updated when `state.options.lang.substring(0, 2) !== action.lang.substring(0, 2)`. When a user already has a language active with the same 2-letter prefix (e.g., switching from `en-US` to newly downloaded `en-GB`, or `es-ES` to `es-MX`), `voiceURI` switches to the new `action.lang` voice while `options.lang` stays on the previous locale. The `sr-SP`/`sr-RS` branch above it also ignores `action.isNewVoiceAvailable`.",
+      "file": "src/providers/SpeechProvider/SpeechProvider.reducer.js",
+      "line_hint": "CHANGE_LANG (lines 104-136)",
+      "severity": "major",
+      "suggested_fix": "Include `|| action.isNewVoiceAvailable` when updating `options.lang` in the `else` branch (and in the `sr-SP`/`sr-RS` `voiceURI` check):\n```js\nlang:\n  state.options.lang.substring(0, 2) !== action.lang.substring(0, 2) ||\n  action.isNewVoiceAvailable\n    ? action.lang\n    : state.options.lang\n```",
+      "title": "`CHANGE_LANG` updates `voiceURI` for `isNewVoiceAvailable` without updating `options.lang` for same-prefix locales",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Updating `voiceURI` without updating `options.lang` (or the parallel `sr-SP`/`sr-RS` branch) produces inconsistent speech/locale state, which is a functional TTS bug, and it was introduced by the PR adding `|| action.isNewVoiceAvailable` only to the `else` branch's `voiceURI` expression."
+    },
+    {
+      "explanation": "`onAndroidPause` is still imported from `../../../cordova-util` at line 23 after its only call site in `onDialogAcepted` was removed, leaving an unused import that can fail `npm run lint`.",
+      "file": "src/components/Settings/Language/Language.container.js",
+      "line_hint": "line 23",
+      "severity": "minor",
+      "suggested_fix": "Remove `onAndroidPause` from the import statement on line 23.",
+      "title": "Unused `onAndroidPause` import after removing call site in `onDialogAcepted`",
+      "category": "nit",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "An unused import is a lint/cleanup issue rather than a runtime behavioral defect (`nit`), and it was introduced by this PR removing the sole call site `onAndroidPause(() => this.pauseCallback())` in `onDialogAcepted` while leaving the import on line 23."
+    },
+    {
+      "explanation": "The PR added `if (synth === undefined) { synth = window.speechSynthesis; }` to `getTtsEngines()` to guard against `synth` being `undefined` at module load time, but omitted the identical re-initialization in the sibling `getTtsDefaultEngine()` method edited in the same hunk (`const ttsDefaultEng = synth.getDefaultEngine() || {};`). If `getTtsDefaultEngine()` is invoked while `synth` is `undefined`, calling `synth.getDefaultEngine()` throws a `TypeError`. Additionally, in both `getTtsEngines()` and `getTtsDefaultEngine()`, if `window.speechSynthesis` is still `undefined` (or `null`), calling `synth.getEngines()` / `synth.getDefaultEngine()` still throws a `TypeError` before the `|| {}` fallback is reached.",
+      "file": "src/providers/SpeechProvider/tts.js",
+      "line_hint": "getTtsEngines / getTtsDefaultEngine (lines 170-189)",
+      "severity": "major",
+      "suggested_fix": "Ensure `synth` is refreshed from `window.speechSynthesis` and guarded before dereferencing in both `getTtsEngines()` and `getTtsDefaultEngine()`:\n```js\n  getTtsEngines() {\n    if (!isAndroid()) {\n      return [];\n    }\n    if (!synth) {\n      synth = window.speechSynthesis;\n    }\n    const ttsEngs = (synth && synth.getEngines()) || {};\n    return ttsEngs._list || [];\n  },\n  //Use getTTsDefaultEngine only in Android\n  getTtsDefaultEngine() {\n    if (!isAndroid()) {\n      return;\n    }\n    if (!synth) {\n      synth = window.speechSynthesis;\n    }\n    const ttsDefaultEng = (synth && synth.getDefaultEngine()) || {};\n    return ttsDefaultEng;\n  },\n```",
+      "title": "`getTtsDefaultEngine` omits `synth === undefined` check added to `getTtsEngines`, and both methods crash if `window.speechSynthesis` is still undefined",
+      "_source": "sibling_hunt",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "This is a functional bug (runtime TypeError on undefined dereference in TTS engine lookup). It is introduced_by_pr because the PR modified both getTtsEngines() and getTtsDefaultEngine() in the same hunk to handle `synth` being `undefined` and to fall back to `{}`, but omitted the `if (synth === undefined)` re-initialization in the parallel getTtsDefaultEngine() branch and added `|| {}` after dereferencing `synth` (`synth.getEngines() || {}` and `synth.getDefaultEngine() || {}`) in the new `+` lines, which still throws a TypeError if `synth` or `window.speechSynthesis` is undefined/null."
+    }
+  ],
+  "usage": {
+    "llm_calls": 5,
+    "est_input_tokens_flash": 42987,
+    "est_output_tokens_flash": 2568,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg2b_posthoc_nits",
+    "sibling_candidate_count": 1,
+    "sibling_verified_count": 1
+  }
+}

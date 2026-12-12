@@ -1,0 +1,29 @@
+{
+  "case_id": "INC-48",
+  "pr_number": 1880,
+  "kind": "incident",
+  "severity": "minor",
+  "config_id": "cfg7_base_callers",
+  "findings": [
+    {
+      "explanation": "`src/components/FixedGrid/Grid.js` adds an unconditional `console.log('pages', pages);` inside the `Grid` component body, so it logs the paginated items array to the console on every render.",
+      "file": "src/components/FixedGrid/Grid.js",
+      "line_hint": "line 45 (inside Grid)",
+      "severity": "minor",
+      "suggested_fix": "Remove `console.log('pages', pages);` from `Grid`.",
+      "title": "Leftover debug console.log in Grid render body",
+      "category": "nit",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The diff adds `+  console.log('pages', pages);` in `src/components/FixedGrid/Grid.js`, which is a leftover debug `console.log` introduced by this PR."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 9423,
+    "est_output_tokens_flash": 177,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

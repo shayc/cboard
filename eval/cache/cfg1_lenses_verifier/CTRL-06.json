@@ -1,0 +1,20 @@
+{
+  "case_id": "CTRL-06",
+  "pr_number": 2347,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [],
+  "usage": {
+    "llm_calls": 3,
+    "est_input_tokens_flash": 11968,
+    "est_output_tokens_flash": 12,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 0,
+    "post_verifier_count": 0
+  }
+}

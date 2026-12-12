@@ -1,0 +1,29 @@
+{
+  "case_id": "CTRL-23",
+  "pr_number": 1634,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "`writeFile` wires `resolve` and `reject` from `writeCvaFile`'s outer `Promise` into `fileWriter.onwriteend` and `fileWriter.onerror`, but `fileEntry.createWriter(function(fileWriter) { ... })` is still called without its second argument (`errorCallback`), and `fileWriter.write(dataObj)` inside that asynchronous callback is not wrapped in `try/catch`. In `cordova-plugin-file`, `fileEntry.createWriter(successCallback, errorCallback)` invokes `errorCallback` when creating the writer fails (e.g., due to permission or I/O errors). Without an `errorCallback` calling `reject` or a `try/catch` around `fileWriter.write(dataObj)` (and `Blob` creation), neither `resolve` nor `reject` is invoked on those failure paths, leaving the `Promise` returned by `writeCvaFile` permanently pending and hanging callers awaiting the file write.",
+      "file": "src/cordova-util.js",
+      "line_hint": "writeFile (L213-L229)",
+      "severity": "major",
+      "suggested_fix": "Pass an error callback as the second argument to `fileEntry.createWriter` that logs and calls `reject(err)`, and wrap `Blob` creation / `fileWriter.write(dataObj)` in a `try/catch` that calls `reject(err)`:\n\n```js\nconst writeFile = (fileEntry, dataObj, resolve, reject) => {\n  fileEntry.createWriter(\n    function(fileWriter) {\n      fileWriter.onwriteend = function() {\n        console.log('File write success');\n        resolve(fileEntry);\n      };\n      fileWriter.onerror = function(e) {\n        console.log('Failed file write: ' + e.toString());\n        reject(e);\n      };\n      try {\n        // If data object is not passed in, create a new Blob instead.\n        if (!dataObj) {\n          dataObj = new Blob(['some file data'], { type: 'text/plain' });\n        }\n        fileWriter.write(dataObj);\n      } catch (err) {\n        console.log(err);\n        reject(err);\n      }\n    },\n    function(err) {\n      console.log(err);\n      reject(err);\n    }\n  );\n};\n```",
+      "title": "Missing error callback in fileEntry.createWriter leaves writeCvaFile Promise hanging on failure"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 12935,
+    "est_output_tokens_flash": 1286,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 2,
+    "post_verifier_count": 1
+  }
+}

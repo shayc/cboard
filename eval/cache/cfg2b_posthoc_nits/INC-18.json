@@ -1,0 +1,53 @@
+{
+  "case_id": "INC-18",
+  "pr_number": 1542,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg2b_posthoc_nits",
+  "findings": [
+    {
+      "explanation": "In `AppContainer.componentDidMount()`, `initCVAGa4()` is called synchronously whenever `isCordova()` is true, and it directly invokes `window.FirebasePlugin.setUserId(userId)` and `window.FirebasePlugin.logEvent('page_view')` without checking whether `window.FirebasePlugin` exists, waiting for `deviceready` (`onCordovaReady`), or wrapping the calls in `try/catch` (unlike `initCordovaPlugins` and `cvaTrackEvent` in `src/cordova-util.js`). If `window.FirebasePlugin` is undefined (for example, before `deviceready`, in a Cordova build/test environment without `cordova-plugin-firebasex`, or when `window.cordova` is mocked), `componentDidMount()` throws an uncaught `TypeError`, crashing the root `AppContainer` to a blank screen.",
+      "file": "src/components/App/App.container.js",
+      "line_hint": "componentDidMount / initCVAGa4 (lines 65-83)",
+      "severity": "critical",
+      "suggested_fix": "Guard on `window.FirebasePlugin` (or run via `onCordovaReady` / a helper in `src/cordova-util.js`) and wrap the Firebase Analytics calls in `try/catch` so telemetry initialization failures cannot crash `AppContainer.componentDidMount()`.",
+      "title": "Uncaught TypeError in AppContainer.componentDidMount when window.FirebasePlugin is unavailable",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Calling `initCVAGa4()` synchronously in `AppContainer.componentDidMount()` without checking `window.FirebasePlugin`, waiting for `deviceready`, or catching errors causes an uncaught `TypeError` that crashes the root component when `window.FirebasePlugin` is unavailable. Both `initCVAGa4` and its call site were added by this PR."
+    },
+    {
+      "explanation": "Both `loginSuccess` and `logout` call `window.FirebasePlugin.setUserId(...)` without checking that `window.FirebasePlugin` is defined or wrapping the call in `try/catch`:\n1. In `loginSuccess()`, `dispatch(loginSuccess(loginData))` runs inside `login()`'s `try/catch` block before `setAVoice(...)`. If `window.FirebasePlugin` is undefined or throws, `LOGIN_SUCCESS` has already been dispatched, `setAVoice` is skipped (leaving the user without a configured speech voice), and `login()`'s `catch` block catches the `TypeError` and rejects with `'Unable to contact server. Try in a moment'`.\n2. In `logout()`, `window.FirebasePlugin.setUserId(undefined)` is invoked synchronously in the action creator before returning the thunk. If `window.FirebasePlugin` is undefined or throws, `logout()` throws immediately and never dispatches `logoutSuccess()` or clears user location. Calling it inside the thunk and passing `null` (or guarding/catching errors) avoids breaking logout when the plugin is absent.",
+      "file": "src/components/Account/Login/Login.actions.js",
+      "line_hint": "loginSuccess (lines 17-27) and logout (lines 34-41)",
+      "severity": "major",
+      "suggested_fix": "Move the `logout` call inside the returned thunk, check `window.FirebasePlugin?.setUserId` (passing `null` rather than `undefined` to clear the user ID if supported by the plugin), and wrap both `loginSuccess` and `logout` Firebase calls in `try/catch` (or a safe helper in `src/cordova-util.js`).",
+      "title": "Unguarded window.FirebasePlugin.setUserId calls break login and logout when plugin is unavailable",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Calling `window.FirebasePlugin.setUserId(...)` without a plugin guard or `try/catch` breaks `login()` (skipping `setAVoice` and rejecting with a server-contact error after `LOGIN_SUCCESS`) and breaks `logout()` (throwing synchronously before dispatching `logoutSuccess()`). Both calls were added by this PR."
+    },
+    {
+      "explanation": "`cvaTrackEvent` checks `if (!isElectron())` rather than `if (isCordova() && !isElectron())` and does not check `window.FirebasePlugin` before calling `logEvent`. Although wrapped in `try/catch`, calling `cvaTrackEvent` on web or without the plugin logs a `TypeError` message to the console. Additionally, `convertEventToNewNomenclature` only replaces whitespace (`/\\s/g`) with `_`, leaving other characters disallowed in Firebase Analytics event names (e.g., `-`, `/`, `.`) intact, which can cause Firebase to drop those events.",
+      "file": "src/cordova-util.js",
+      "line_hint": "cvaTrackEvent (lines 106-127)",
+      "severity": "minor",
+      "suggested_fix": "Check `if (isCordova() && !isElectron() && window.FirebasePlugin)` before calling `logEvent`, and sanitize `event_name` to match Firebase Analytics rules (e.g., replacing non-`[a-z0-9_]` characters with `_` and enforcing length/prefix constraints).",
+      "title": "cvaTrackEvent lacks isCordova/plugin guard and only strips whitespace from event names",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "`convertEventToNewNomenclature` and the `if (!isElectron()) window.FirebasePlugin.logEvent(...)` call were added by this PR; only replacing whitespace leaves disallowed characters (such as `-`, `/`, `.`) that cause Firebase Analytics to drop events, and checking `!isElectron()` without `isCordova()` or a `window.FirebasePlugin` guard triggers a caught `TypeError` on web/missing-plugin environments."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 11786,
+    "est_output_tokens_flash": 1295,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg0_baseline"
+  }
+}

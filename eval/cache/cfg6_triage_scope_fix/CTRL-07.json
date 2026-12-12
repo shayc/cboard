@@ -1,0 +1,31 @@
+{
+  "case_id": "CTRL-07",
+  "pr_number": 2308,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg6_triage_scope_fix",
+  "findings": [
+    {
+      "explanation": "In `updateIsSubscribed`, line 223 was updated from `status.toLowerCase()` to `normalizeStatus(status)` (which safely handles `null`/`undefined`/non-string values and status aliases), but the earlier calls on the exact same `status` variable at lines 193\u2013196 (`isSubscribed` check) and line 215 (`paypalFixPaymentUrl` check) still call `status.toLowerCase()` directly. If `status` is missing (`undefined` or `null`, e.g., a missing PayPal subscription status) or otherwise not a string, line 193 throws a `TypeError` before execution ever reaches `normalizeStatus(status)` on line 223. The `try/catch` block catches that `TypeError`, aborts the update before `dispatch(updateSubscription(...))`, and falls through to the offline/error path with `isSubscriberNotFound === false`, leaving subscription state un-updated.",
+      "file": "src/providers/SubscriptionProvider/SubscriptionProvider.actions.js",
+      "line_hint": "L192-L220 (updateIsSubscribed)",
+      "severity": "major",
+      "suggested_fix": "Normalize `status` once before using it in `updateIsSubscribed` (e.g. `const normalizedStatus = normalizeStatus(status);`) and use `normalizedStatus` for the `isSubscribed` check (comparing against `ACTIVE`, `CANCELED`, `IN_GRACE_PERIOD`), the `paypalFixPaymentUrl` check (`normalizedStatus === SUSPENDED`), and the dispatched `status` field.",
+      "title": "`status.toLowerCase()` in `updateIsSubscribed` throws before reaching `normalizeStatus(status)` when status is missing",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Calling `status.toLowerCase()` on missing or non-string `status` throws a `TypeError` that aborts `updateIsSubscribed` before updating subscription state, making this a functional runtime bug. Although the base commit already called `status.toLowerCase()` at lines 193\u2013196 and 215, this PR introduces `normalizeStatus(status)` specifically to handle missing/alias statuses and applies it only to line 223 while omitting the sibling `status.toLowerCase()` calls earlier in `updateIsSubscribed`\u2014an incomplete new sanitizer/guard introduced by the PR."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 11264,
+    "est_output_tokens_flash": 539,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg5_review_md"
+  }
+}

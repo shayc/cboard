@@ -1,0 +1,50 @@
+{
+  "case_id": "INC-21",
+  "pr_number": 1106,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg0_baseline_anon",
+  "findings": [
+    {
+      "explanation": "In `setAVoice`, the check `uris.include(browserVoiceUri)` calls a non-existent `Array.prototype.include` method instead of `includes`. Whenever `browserVoiceUri` is defined and `browserVoiceLanguage === appLanguage`, this throws `TypeError: uris.include is not a function`. Because `setAVoice` runs inside `login`'s `try/catch` after `addBoards` and `loginSuccess` have already been dispatched, the `TypeError` is caught and causes `login()` to reject with the generic `'Unable to contact server. Try in a moment'` error while leaving voice/speech settings unapplied.",
+      "file": "src/components/Account/Login/Login.actions.js",
+      "line_hint": "setAVoice (browserVoiceUri check, uris.include)",
+      "severity": "major",
+      "suggested_fix": "Replace `uris.include(browserVoiceUri)` with `uris.includes(browserVoiceUri)`.",
+      "title": "Typo `uris.include` throws TypeError and breaks login"
+    },
+    {
+      "explanation": "When resolving the API-stored voice in `setAVoice`, the code extracts `[0]?.voiceURI` instead of `.lang`, and then calls `.substring(0, 2)` without optional chaining:\n```js\nconst userVoiceLang = voices.filter(\n  voice => voice.voiceURI === userVoiceUri\n)[0]?.voiceURI;\n\nconst userVoiceLanguage = userVoiceLang.substring(0, 2);\n```\n1. Because `.voiceURI` is read instead of `.lang`, `userVoiceLanguage` becomes the first two characters of the voice URI rather than the language code, causing `appLanguage === userVoiceLanguage` to fail even when the saved voice matches the user's language.\n2. When `userVoiceUri` is missing or not installed in `voices` on the current device, `userVoiceLang` is `undefined`, so `userVoiceLang.substring(0, 2)` throws a `TypeError` instead of falling through to the `getVoiceURI(loginLanguage, voices)` fallback. This is caught by `login`'s `catch` block and rejects login with `'Unable to contact server. Try in a moment'`.",
+      "file": "src/components/Account/Login/Login.actions.js",
+      "line_hint": "setAVoice (userVoiceLang / userVoiceLanguage)",
+      "severity": "major",
+      "suggested_fix": "Read `.lang` safely with optional chaining:\n```js\nconst userVoiceLang = voices.find(\n  voice => voice.voiceURI === userVoiceUri\n)?.lang;\nconst userVoiceLanguage = userVoiceLang?.substring(0, 2);\n```",
+      "title": "API-stored voice lookup reads `.voiceURI` instead of `.lang` and crashes when voice is unavailable"
+    },
+    {
+      "explanation": "Previously, `login` always dispatched `changePitch` and `changeRate` whenever `loginData.settings.speech` had `pitch` or `rate`. In the refactored `setAVoice`, `changePitch` and `changeRate` were moved inside the API-stored voice `if` block. As a result, a user's saved pitch and rate preferences are silently ignored whenever `setAVoice` takes the `browserVoiceUri` branch, falls back to `getVoiceURI(loginLanguage, voices)`, or runs when `voices` is falsy.",
+      "file": "src/components/Account/Login/Login.actions.js",
+      "line_hint": "setAVoice (changePitch / changeRate)",
+      "severity": "major",
+      "suggested_fix": "Dispatch `changePitch` and `changeRate` from `loginData.settings?.speech` outside the voice-selection branches so they are applied regardless of which voice is selected.",
+      "title": "Saved speech pitch and rate are skipped on browser-voice and fallback-voice branches"
+    },
+    {
+      "explanation": "`voices` was added to `LanguageContainer.propTypes` and `mapStateToProps` (`voices: state.speech.voices`), but it is never used anywhere in `LanguageContainer`.",
+      "file": "src/components/Settings/Language/Language.container.js",
+      "line_hint": "LanguageContainer.propTypes / mapStateToProps",
+      "severity": "minor",
+      "suggested_fix": "Remove the unused `voices` propType and `mapStateToProps` entry, or complete the intended voice-handling logic if part of the change was omitted.",
+      "title": "Unused `voices` prop and Redux mapping in LanguageContainer"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 4913,
+    "est_output_tokens_flash": 959,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

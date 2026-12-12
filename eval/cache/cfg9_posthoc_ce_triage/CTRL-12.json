@@ -1,0 +1,57 @@
+{
+  "case_id": "CTRL-12",
+  "pr_number": 2133,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg9_posthoc_ce_triage",
+  "findings": [
+    {
+      "explanation": "In `BoardContainer.handleLockClick`, the guard `if (pinLockEnabled && this.state.isLocked)` opens `PinDialog` even when `hasValidPinCode` (`typeof pinCode === 'string' && /^\\d{4}$/.test(pinCode)`) is `false`, setting `pinError: !hasValidPinCode`. However, `PinDialog` strips non-digits and disables submission (`disabled={value.length !== 4}` and `handleKeyPress` requires `value.length === 4`), while `handlePinSubmit` checks `this.state.pinAttempt === pinCode`. If `pinLockEnabled` is `true` while `pinCode` is empty, `undefined`, shorter than 4 chars, or contains non-digits (e.g., from synced/legacy/corrupted `navigationSettings`), no input can ever satisfy `pinAttempt === pinCode`, permanently locking the user out of unlocking the board and accessing settings. Additionally, `handleLockNotify` uses `pinLockEnabled && pinCode && pinCode.length === 4` instead of `/^\\d{4}$/.test(pinCode)`, which accepts 4 non-digit characters (unenterable in `PinDialog`) and, for shorter/empty `pinCode`, lets the user complete the 4-click countdown only to get trapped in `handleLockClick`.",
+      "file": "src/components/Board/Board.container.js",
+      "line_hint": "handleLockClick (lines ~792-808) and handleLockNotify (lines ~935-954)",
+      "severity": "major",
+      "suggested_fix": "Use the same `hasValidPinCode` check (`typeof pinCode === 'string' && /^\\d{4}$/.test(pinCode)`) in both `handleLockClick` and `handleLockNotify`, and only gate unlocking behind `PinDialog` when `pinLockEnabled && hasValidPinCode && this.state.isLocked` (otherwise fall through to the normal unlock path so users cannot be permanently locked out).",
+      "title": "Invalid or missing PIN with pinLockEnabled traps user in permanent lockout",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "navigationSettings has pinLockEnabled: true and an invalid/missing pinCode (e.g. '', undefined, '12', or 'abcd') -> BoardContainer.handleLockClick (lines 795-807) checks `if (pinLockEnabled && this.state.isLocked)` without requiring `hasValidPinCode` and opens PinDialog with `pinError: !hasValidPinCode` -> PinDialog (lines 75-84, 141) strips non-digits and disables submission unless `value.length === 4`, while handlePinSubmit (line 994) checks `this.state.pinAttempt === pinCode` -> no enterable 4-digit PIN can match `pinCode`, permanently trapping the user from unlocking the board or opening Settings. Additionally, handleLockNotify (line 944) uses `pinCode.length === 4` instead of `/^\\d{4}$/.test(pinCode)`, accepting non-digit 4-char strings and letting invalid shorter/empty PINs fall through to handleLockClick after countdown.",
+      "_triage_reason": "Verified concrete lockout defect in Board.container.js and PinDialog.js: handleLockClick opens PinDialog even when hasValidPinCode is false, making it impossible to ever match pinAttempt === pinCode in handlePinSubmit, and handleLockNotify inconsistently checks pinCode.length === 4 instead of /^\\d{4}$/."
+    },
+    {
+      "explanation": "`Navigation.component.js` disables the `pinLock` switch and `pinCode` input when `this.state.quickUnlockActive` is `true`, treating Quick Unlock and PIN lock as mutually exclusive, but leaves the `quickUnlock` switch enabled when `this.state.pinLockEnabled` is `true` and never clears `pinLockEnabled` in `toggleQuickUnlock` or `onSubmit`. If a user enables PIN lock and subsequently enables Quick Unlock, both `quickUnlockActive: true` and `pinLockEnabled: true` are saved to Redux. On the board, `handleLockNotify` handles `quickUnlockActive` by calling `this.handleLockClick()`, where `pinLockEnabled` takes precedence and opens `PinDialog` instead of unlocking\u2014breaking Quick Unlock while the PIN lock controls appear disabled in Navigation settings.",
+      "file": "src/components/Settings/Navigation/Navigation.component.js",
+      "line_hint": "toggleQuickUnlock (lines ~66-70), onSubmit (lines ~121-130), and quickUnlock Switch (lines ~275-293)",
+      "severity": "major",
+      "suggested_fix": "Make the two unlock modes consistently mutually exclusive: either disable the `quickUnlock` switch when `this.state.pinLockEnabled` is `true` (or clear `pinLockEnabled: false` in `toggleQuickUnlock` when enabling Quick Unlock), and enforce `pinLockEnabled: !navigationSettings.quickUnlockActive && navigationSettings.pinLockEnabled && hasValidPinCode` in `onSubmit` (and/or let `quickUnlockActive` bypass the PIN gate or vice versa consistently).",
+      "title": "Quick Unlock and PIN Lock can both remain enabled, breaking Quick Unlock",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "User opens Navigation settings with pinLockEnabled: false, enables PIN lock and enters a 4-digit PIN, then enables Quick Unlock (Navigation.component.js lines 258-264 leave Switch disabled={false}, and toggleQuickUnlock at lines 66-70 does not clear pinLockEnabled) -> pinLock UI becomes disabled while remaining checked (lines 296-315) -> onSubmit (lines 124-130) saves both quickUnlockActive: true and pinLockEnabled: true -> on the board, handleLockNotify (lines 938-942) sees quickUnlockActive and calls handleLockClick(), which checks `if (pinLockEnabled && this.state.isLocked)` first (line 798) and opens PinDialog instead of unlocking with a single click.",
+      "_triage_reason": "Verified state inconsistency and broken Quick Unlock in Navigation.component.js and Board.container.js: Quick Unlock switch is never disabled nor clears pinLockEnabled, allowing both flags to be saved simultaneously, after which pinLockEnabled overrides quickUnlockActive in handleLockClick."
+    },
+    {
+      "explanation": "In `Navigation.component.js`, when `this.state.pinLockEnabled` is `true` and the user leaves `pinCode` empty (`''`) or enters fewer than 4 digits, `onSubmit` silently sets `pinLockEnabled` back to `false` (`navigationSettings.pinLockEnabled && hasValidPinCode`) and closes `FullScreenDialog` without alerting the user or preventing submission. In particular, when `pinCode` is empty, `error` and `helperText` are not shown at all because they check `this.state.pinCode?.length > 0`, so a user who toggles \"Enable PIN lock\" and clicks Save may believe PIN protection is active when it was silently disabled.",
+      "file": "src/components/Settings/Navigation/Navigation.component.js",
+      "line_hint": "onSubmit (lines ~124-130) and TextField error/helperText (lines ~362-377)",
+      "severity": "minor",
+      "suggested_fix": "Show the validation error whenever `this.state.pinLockEnabled` is `true` and `!/^\\d{4}$/.test(this.state.pinCode || '')` (including empty input), or keep the dialog open / prevent saving until a 4-digit PIN is entered or PIN lock is toggled off.",
+      "title": "Enabling PIN lock without a 4-digit PIN silently disables it on save without warning",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "User enables PIN lock in Navigation settings (togglePinLock sets pinLockEnabled: true) and leaves pinCode empty ('') -> TextField error/helperText (Navigation.component.js lines 362-375) require `this.state.pinCode?.length > 0`, so no validation error is shown -> user clicks Save -> onSubmit (lines 124-130) evaluates `hasValidPinCode = /^\\d{4}$/.test('')` (false) and calls updateNavigationSettings with `pinLockEnabled: false`, silently disabling PIN lock and closing the dialog without warning or blocking save.",
+      "_triage_reason": "Verified silent setting discard in Navigation.component.js: enabling PIN lock without entering a 4-digit PIN shows no error when empty and silently overwrites pinLockEnabled to false on submit while closing the dialog."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 33885,
+    "est_output_tokens_flash": 1913,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg5_review_md",
+    "posthoc_dropped_fps": 0
+  }
+}

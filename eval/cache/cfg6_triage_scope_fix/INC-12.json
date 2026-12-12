@@ -1,0 +1,42 @@
+{
+  "case_id": "INC-12",
+  "pr_number": 1948,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg6_triage_scope_fix",
+  "findings": [
+    {
+      "explanation": "The base component guarded against a `null` value with `dialogWithKeyboardStyle ?? {}`. In the refactored function component, `dialogWithKeyboardStyle = {}` only applies when the prop is `undefined`, not `null`. Removing `?? {}` from `const { dialogStyle, dialogContentStyle } = dialogWithKeyboardStyle;` will throw a `TypeError` during render if any caller passes `dialogWithKeyboardStyle={null}`.",
+      "file": "src/components/Account/Login/Login.component.js",
+      "line_hint": "line 58 (destructuring dialogWithKeyboardStyle)",
+      "severity": "major",
+      "suggested_fix": "Restore the nullish fallback when destructuring:\n`const { dialogStyle, dialogContentStyle } = dialogWithKeyboardStyle ?? {};`",
+      "title": "Destructuring `dialogWithKeyboardStyle` without nullish fallback crashes if prop is `null`",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR removed the `?? {}` nullish fallback when destructuring `dialogWithKeyboardStyle` (`const { dialogStyle, dialogContentStyle } = dialogWithKeyboardStyle;`), while the default parameter `= {}` only guards against `undefined`. Passing `null` causes a runtime `TypeError` during render, which was previously prevented by `dialogWithKeyboardStyle ?? {}` in the base commit."
+    },
+    {
+      "explanation": "The base implementation cleared `isLogging` in `.finally(() => this.setState({ isLogging: false }))`. In the refactored `handleSubmit`, `setIsLogging(false)` is only called inside the `catch` block. If `login(values)` resolves without immediately closing or unmounting the dialog, `isLogging` remains `true`, keeping `<LoadingIcon />` spinning and `isButtonDisabled` (`Cancel`, `Login`, and `Forgot password`) stuck disabled until `isDialogOpen` transitions back to `true`.",
+      "file": "src/components/Account/Login/Login.component.js",
+      "line_hint": "lines 46-54 (handleSubmit)",
+      "severity": "minor",
+      "suggested_fix": "Move `setIsLogging(false)` into a `finally` block (matching the base behavior), or guard it with a mounted ref if `login(values)` can unmount `Login` before resolving.",
+      "title": "`isLogging` is not reset when `login(values)` resolves",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR replaced `.finally(() => this.setState({ isLogging: false }))` with a `try/catch` block where `setIsLogging(false)` is only invoked in `catch`. When `login(values)` resolves without closing/reopening the dialog, `isLogging` remains `true`, leaving `<LoadingIcon />` spinning and dialog action buttons disabled."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 10171,
+    "est_output_tokens_flash": 644,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg5_review_md"
+  }
+}

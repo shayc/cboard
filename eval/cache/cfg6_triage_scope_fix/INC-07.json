@@ -1,0 +1,53 @@
+{
+  "case_id": "INC-07",
+  "pr_number": 2108,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg6_triage_scope_fix",
+  "findings": [
+    {
+      "explanation": "In `AppContainer`, `lastSyncTime` is stored as a component instance property (`lastSyncTime = null`), and `componentDidMount()` unconditionally calls `this.handleDataRefresh('App started')`. Because `LanguageProvider` can remount `AppContainer` when locale/language updates, remounting resets `this.lastSyncTime` to `null`. This bypasses the 2-minute cooldown check in `isSyncRecentlyExecuted()` and triggers a fresh `getApiObjects()` sync on every remount, potentially racing with an earlier sync.",
+      "file": "src/components/App/App.container.js",
+      "line_hint": "AppContainer.lastSyncTime / componentDidMount / isSyncRecentlyExecuted",
+      "severity": "major",
+      "suggested_fix": "Move `lastSyncTime` (and any single-flight sync state) to module scope or Redux state instead of an instance property on `AppContainer` so the throttle timestamp persists across component remounts.",
+      "title": "Sync throttle timestamp `lastSyncTime` is stored on the `AppContainer` instance and resets on remount",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Storing `lastSyncTime = null` on the `AppContainer` instance causes the 2-minute sync throttle to reset on remount, triggering redundant `getApiObjects()` calls and potential sync races. Both `lastSyncTime` and the `handleDataRefresh` call in `componentDidMount()` are newly added in this PR."
+    },
+    {
+      "explanation": "Previously, `BoardContainer.componentDidMount()` called `getApiObjects()` for logged-in users when entering the board. This PR removes `getApiObjects()` from `BoardContainer` and moves sync into `AppContainer.handleDataRefresh`, which is only invoked in `componentDidMount`, `handleOnline`, `handleWebVisibilityChange`, and `handleCvaResume`. Because `AppContainer` remains mounted across login while `isLogged` transitions from `false` to `true` and has no `componentDidUpdate` handling `isLogged`, logging in no longer triggers `getApiObjects()` synchronization until an unrelated tab focus, app resume, or reconnect event occurs.",
+      "file": "src/components/App/App.container.js",
+      "line_hint": "AppContainer (missing componentDidUpdate) and Board.container.js componentDidMount",
+      "severity": "major",
+      "suggested_fix": "Add `componentDidUpdate(prevProps)` to `AppContainer` and call `this.handleDataRefresh('User logged in')` when `!prevProps.isLogged && this.props.isLogged`.",
+      "title": "Login no longer triggers `getApiObjects()` synchronization",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Removing `getApiObjects()` from `BoardContainer.componentDidMount()` without adding a `componentDidUpdate` check in `AppContainer` for `isLogged` transitioning to `true` breaks synchronization upon login, which is a functional sync defect introduced by this PR's refactor."
+    },
+    {
+      "explanation": "In `handleDataRefresh`, the check `if (this.isSyncRecentlyExecuted() && !hasPendingSyncBoards)` completely bypasses the throttle whenever `hasPendingSyncBoards` is `true`, and there is no in-flight lock guarding `this.props.getApiObjects()`. When multiple events fire in quick succession (such as `resume` and `visibilitychange` on Cordova/mobile, or `online` and `visibilitychange`) while boards are pending sync, `getApiObjects()` will be dispatched multiple times concurrently.",
+      "file": "src/components/App/App.container.js",
+      "line_hint": "handleDataRefresh",
+      "severity": "major",
+      "suggested_fix": "Track an in-flight sync flag (at module scope or in Redux) while the promise returned by `this.props.getApiObjects()` is pending, return early in `handleDataRefresh` if a sync is already in flight, and clear the flag in a `.finally()` handler.",
+      "title": "Missing in-flight guard in `handleDataRefresh` allows concurrent `getApiObjects()` calls when `hasPendingSyncBoards` is true",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "`handleDataRefresh` bypasses throttling whenever `hasPendingSyncBoards` is true and lacks an in-flight guard around `this.props.getApiObjects()`, allowing concurrent sync races when multiple lifecycle/connectivity events fire in succession. This logic was newly added by this PR."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 23506,
+    "est_output_tokens_flash": 1052,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg5_review_md"
+  }
+}

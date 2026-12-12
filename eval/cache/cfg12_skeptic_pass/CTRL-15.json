@@ -1,0 +1,45 @@
+{
+  "case_id": "CTRL-15",
+  "pr_number": 2082,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg12_skeptic_pass",
+  "findings": [
+    {
+      "explanation": "At top-level module evaluation, `tts.js` initializes `let synth = window.speechSynthesis;` before Cordova bridges/plugins may have attached `window.speechSynthesis`. The PR acknowledges this by adding `if (synth === undefined) { synth = window.speechSynthesis; }` in `setTtsEngine` (matching `getTtsEngines`), and `_getPlatformVoices` tries to refresh `synth` inside its `catch` block, but `getPlatformVoicesAsync` still evaluates `'onvoiceschanged' in synth` before calling `this._getPlatformVoices()` and without refreshing `synth`. On non-Android Cordova (e.g., iOS, where `SpeechProvider.componentDidMount` skips `getTtsEngines` and `setTtsEngine`) or any call to `getVoices()` before `getTtsEngines()`, `synth` remains `undefined`, causing `'onvoiceschanged' in synth` to throw a `TypeError`. Because `Promise.allSettled` in `getVoices()` catches the rejection and falls back to `[]`, all platform/device voices are lost; additionally, even if `_getPlatformVoices()` ran first, its `catch` block refreshes `synth` and immediately returns `[]` without retrying `getVoices()`, and `getTtsDefaultEngine()` likewise accesses `synth.getDefaultEngine()` without refreshing `synth`.",
+      "file": "src/providers/SpeechProvider/tts.js",
+      "line_hint": "getPlatformVoicesAsync (line 209), _getPlatformVoices (lines 151-161), getTtsDefaultEngine (lines 295-302)",
+      "severity": "major",
+      "suggested_fix": "Refresh `synth` before reading `'onvoiceschanged' in synth` or calling `synth` methods in `getPlatformVoicesAsync()`, `_getPlatformVoices()`, and `getTtsDefaultEngine()`:\n```js\nif (!synth) {\n  synth = window.speechSynthesis;\n}\n```\nIn `getPlatformVoicesAsync()`, if `!synth` after refreshing, resolve immediately with `[]` (`platformVoices = []; resolve([]); return;`) instead of throwing on `'onvoiceschanged' in synth`. Also in `_getPlatformVoices()`, check `if (!synth) { synth = window.speechSynthesis; }` before calling `synth.getVoices()` so the first call after initialization retrieves voices instead of returning `[]` from the `catch` block.",
+      "title": "getPlatformVoicesAsync crashes before refreshing undefined synth, dropping platform voices",
+      "category": "bug",
+      "scope": "pre_existing",
+      "failure_trace": "Module load of src/providers/SpeechProvider/tts.js sets `let synth = window.speechSynthesis;` before Cordova plugins attach `window.speechSynthesis` -> on non-Android Cordova (e.g., iOS), `SpeechProvider.componentDidMount` skips `getTtsEngines()` and `setTtsEngine()` -> `getVoices()` calls `getPlatformVoicesAsync()` -> line 209 evaluates `'onvoiceschanged' in synth` with `synth === undefined` -> throws `TypeError` rejecting the promise -> `Promise.allSettled` in `getVoices()` falls back to `[]`, losing all platform voices. Additionally, `_getPlatformVoices()` (lines 151-161) only refreshes `synth` inside `catch` and immediately returns `[]`, and `getTtsDefaultEngine()` (lines 295-302) calls `synth.getDefaultEngine()` without refreshing `synth`.",
+      "_triage_reason": "Verified genuine defect: `synth` is captured at module import time in `tts.js`, and `getPlatformVoicesAsync` accesses `'onvoiceschanged' in synth` without refreshing `synth` first (unlike `getTtsEngines` and the PR's new check in `setTtsEngine`), causing platform voice retrieval to reject and drop all platform voices whenever `window.speechSynthesis` is attached after module evaluation and `getTtsEngines`/`setTtsEngine` haven't run. Also `_getPlatformVoices` and `getTtsDefaultEngine` do not refresh `synth` before accessing it. Marked `pre_existing` because the exact unguarded `'onvoiceschanged' in synth`, `_getPlatformVoices`, and `getTtsDefaultEngine` paths already executed unconditionally in the base commit."
+    },
+    {
+      "explanation": "In `SpeechProvider.container.js`, the PR adds `defaultEngine && defaultEngine.name` to the guard around `await setTtsEngine(ttsEngine.name)`. However, `tts.getTtsDefaultEngine()` explicitly falls back to `{}` when `synth.getDefaultEngine()` returns null/undefined (`const ttsDefaultEng = synth.getDefaultEngine() || {};`). When `defaultEngine` has no `.name`, the new condition evaluates to falsy and skips calling `setTtsEngine(ttsEngine.name)` even when the user has a saved `ttsEngine.name` (and even though `SpeechProvider.actions.js` only needs `defaultEngine.name` if `ttsEngine.name` is missing from `tts.getTtsEngines()`). Compared to the base code, this silently prevents applying the user's selected Android TTS engine on startup whenever `getDefaultEngine()` returns empty.",
+      "file": "src/providers/SpeechProvider/SpeechProvider.container.js",
+      "line_hint": "componentDidMount (lines 43-57)",
+      "severity": "major",
+      "suggested_fix": "Only skip `setTtsEngine(ttsEngine.name)` when `defaultEngine` actually has a `.name` that matches `ttsEngine.name`:\n```js\nconst defaultEngineName = defaultEngine && defaultEngine.name;\nif (ttsEngine && ttsEngine.name && ttsEngine.name !== defaultEngineName) {\n  try {\n    await setTtsEngine(ttsEngine.name);\n  } catch (err) {\n    console.error('Error setting TTS engine:', err.message);\n  }\n}\n```",
+      "title": "Saved Android TTS engine is skipped on startup if defaultEngine.name is missing",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "On Android startup in `SpeechProvider.container.js` (`componentDidMount`), `tts.getTtsDefaultEngine()` returns `synth.getDefaultEngine() || {}` (`tts.js` line 299) -> when `synth.getDefaultEngine()` returns null/undefined, `defaultEngine` is `{}` so `defaultEngine.name` is `undefined` -> the PR's new guard `ttsEngine && ttsEngine.name && defaultEngine && defaultEngine.name && ttsEngine.name !== defaultEngine.name` evaluates to falsy -> `await setTtsEngine(ttsEngine.name)` is skipped even though the user has a saved `ttsEngine.name` and `SpeechProvider.actions.js` `setTtsEngine` does not need `defaultEngine.name` when `selectedTtsEngineName` is available in `tts.getTtsEngines()`.",
+      "_triage_reason": "Verified genuine regression introduced by this PR: requiring `defaultEngine && defaultEngine.name` to be truthy before calling `setTtsEngine(ttsEngine.name)` silently skips applying the user's saved Android TTS engine on startup whenever `synth.getDefaultEngine()` returns null/undefined (which `tts.getTtsDefaultEngine()` explicitly handles by falling back to `{}`)."
+    }
+  ],
+  "usage": {
+    "llm_calls": 3,
+    "est_input_tokens_flash": 16761,
+    "est_output_tokens_flash": 885,
+    "est_input_tokens_pro": 8511,
+    "est_output_tokens_pro": 911,
+    "high_risk_escalated": true
+  },
+  "trace": {
+    "seeded_from": "cfg10_core_pro",
+    "skeptic_dropped": 0
+  }
+}

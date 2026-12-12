@@ -1,0 +1,61 @@
+{
+  "case_id": "CTRL-21",
+  "pr_number": 1803,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "In `getFormattedName`, `lang` is first sliced and lowercased (`const locale = lang.slice(0, 2).toLowerCase()`), so `locale` is always a 2-character lowercase string and `locale === 'sr-ME'` can never be true (`'sr-ME'` becomes `'sr'`). Furthermore, `Language[formattedLocale]` is spread directly into `<FormattedMessage {...Language[formattedLocale]} />` without checking whether the key exists in `Language` (`Settings/Language/Language.messages`), and `board.locale` falls back to `navigator.language`, which misattributes the user's browser locale to boards lacking a saved `locale` and can fail if `lang` is falsy/non-string. When `board.locale` (or `navigator.language`) is `'sr-ME'` or any locale whose 2-letter prefix is missing from `Language`, `Language[formattedLocale]` is `undefined`, rendering `<FormattedMessage>` without an `id` prop and throwing a `react-intl` error during render that crashes `CommunicatorDialogBoardItem` and the Communicator dialog.",
+      "file": "src/components/Communicator/CommunicatorDialog/CommunicatorDialogBoardItem.component.js",
+      "line_hint": "L56-L65 (getFormattedName), L430, L704",
+      "severity": "major",
+      "suggested_fix": "Return `null` (or omit the language UI) when `board.locale` is missing/non-string rather than falling back to `navigator.language`, check `lang.toLowerCase() === 'sr-me'` before slicing to 2 characters, and verify `Language[formattedLocale]` is defined before spreading it into `<FormattedMessage>` (falling back to the raw locale string or `null` if unknown).",
+      "title": "Unreachable 'sr-ME' check and unguarded Language lookup in getFormattedName crash render"
+    },
+    {
+      "explanation": "`CommunicatorDialog.messages.js` defines `boardInfoLocale` with `id: 'cboard.components.CommunicatorDialog.boardInfoLanguage'`, whereas `src/translations/src/cboard.json` adds `\"cboard.components.CommunicatorDialog.boardInfoLocale\": \"Language\"`. Because the message IDs do not match, `cboard.components.CommunicatorDialog.boardInfoLanguage` is missing from `cboard.json` and will not be extracted for translations, leaving the label untranslated in non-English locales while leaving an unused key in `cboard.json`.",
+      "file": "src/components/Communicator/CommunicatorDialog/CommunicatorDialog.messages.js",
+      "line_hint": "L351-L354 (CommunicatorDialog.messages.js) / L319 (src/translations/src/cboard.json)",
+      "severity": "major",
+      "suggested_fix": "Use the exact same message ID in both `CommunicatorDialog.messages.js` and `src/translations/src/cboard.json` (for example, `cboard.components.CommunicatorDialog.boardInfoLocale` in both files).",
+      "title": "Message ID mismatch between CommunicatorDialog.messages.js and cboard.json"
+    },
+    {
+      "explanation": "`PublicBoardInfo` is defined as an arrow component inside `CommunicatorDialogBoardItem.render()` and mounted as `<PublicBoardInfo />`. Because a new function reference is created on every render of `CommunicatorDialogBoardItem`, React sees a new component type on every update and unmounts and remounts the Material-UI `<Dialog>` subtree instead of updating it in place, breaking Dialog open/close transitions and accessibility focus management/restoration.",
+      "file": "src/components/Communicator/CommunicatorDialog/CommunicatorDialogBoardItem.component.js",
+      "line_hint": "L402-L463, L865",
+      "severity": "minor",
+      "suggested_fix": "Move `PublicBoardInfo` outside `render()` (passing `board`, `boardUrl`, `open`, `onClose`, and `intl` as props) or render it as a plain helper call `{PublicBoardInfo()}` consistent with `ReportBoardDialog`.",
+      "title": "Defining and mounting <PublicBoardInfo /> inside render() remounts Dialog on every render"
+    },
+    {
+      "explanation": "Material-UI's `ListItemText` wraps its `secondary` prop in a `<Typography component=\"p\">` element by default. Rendering `<div className=\"CommunicatorDialog__boards__item__data__title__secondary\">` inside `secondary` produces invalid HTML (`<div>` nested inside `<p>`) and triggers React `validateDOMNesting` console warnings.",
+      "file": "src/components/Communicator/CommunicatorDialog/CommunicatorDialogBoardItem.component.js",
+      "line_hint": "L696-L706",
+      "severity": "minor",
+      "suggested_fix": "Use a `<span>` element instead of `<div>` inside `secondary` (or pass `secondaryTypographyProps={{ component: 'div' }}` to `ListItemText`).",
+      "title": "Invalid <div> inside <p> nesting in ListItemText secondary prop"
+    },
+    {
+      "explanation": "A debug `console.log(lang);` statement was left inside `getFormattedName`, logging to the console on every render of every board item (both in the list row and inside `PublicBoardInfo`).",
+      "file": "src/components/Communicator/CommunicatorDialog/CommunicatorDialogBoardItem.component.js",
+      "line_hint": "L58",
+      "severity": "minor",
+      "suggested_fix": "Remove `console.log(lang);` from `getFormattedName`.",
+      "title": "Leftover console.log debug statement in getFormattedName"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 40638,
+    "est_output_tokens_flash": 3605,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 9,
+    "post_verifier_count": 5
+  }
+}

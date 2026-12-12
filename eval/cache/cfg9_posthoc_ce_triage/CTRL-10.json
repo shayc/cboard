@@ -1,0 +1,19 @@
+{
+  "case_id": "CTRL-10",
+  "pr_number": 2216,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg9_posthoc_ce_triage",
+  "findings": [],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 8093,
+    "est_output_tokens_flash": 4,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg5_review_md"
+  }
+}

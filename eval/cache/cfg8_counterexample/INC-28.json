@@ -1,0 +1,30 @@
+{
+  "case_id": "INC-28",
+  "pr_number": 2086,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg8_counterexample",
+  "findings": [
+    {
+      "explanation": "In `src/components/PremiumFeature/PremiumRequiredModal.js`, the typo-fixed property names `messages.tryPeriodFinishTitle` and `messages.featureBlockedTitle` are referenced when building `dialogText.title`. However, `src/components/PremiumFeature/PremiumFeature.messages.js` still exports `tryPeriodFinishTittle` and `featureBlockedTittle` (with double `t`). Consequently, both `messages.tryPeriodFinishTitle` and `messages.featureBlockedTitle` evaluate to `undefined`, passing no `id` or `defaultMessage` to `<FormattedMessage>`, which causes `react-intl` to throw an invariant error when the modal renders.",
+      "failure_trace": "1. A user with `isSubscriptionRequired === true` clicks the lock button (`BoardContainer.handleLockClick` in `src/components/Board/Board.container.js:788-803`), which dispatches `showPremiumRequired({ showTryPeriodFinishedMessages: true })` and sets `premiumRequiredModalState.open` to `true`.\n2. `PremiumRequiredModal` (`src/components/PremiumFeature/PremiumRequiredModal.js:25-29`) evaluates `<FormattedMessage {...messages.tryPeriodFinishTitle} />` (or `<FormattedMessage {...messages.featureBlockedTitle} />` when `showTryPeriodFinishedMessages` is false).\n3. In `src/components/PremiumFeature/PremiumFeature.messages.js:4-11`, the exported keys are still `tryPeriodFinishTittle` and `featureBlockedTittle`, so `messages.tryPeriodFinishTitle` and `messages.featureBlockedTitle` are `undefined`.\n4. When `<Dialog open={open}>` renders `<Typography variant=\"h3\">{dialogText.title}</Typography>` (`src/components/PremiumFeature/PremiumRequiredModal.js:42`), `<FormattedMessage />` has `id === undefined` and `react-intl` throws `[React Intl] An id must be provided to format a message`, crashing the React tree to a blank screen and cutting off communication.",
+      "file": "src/components/PremiumFeature/PremiumRequiredModal.js",
+      "line_hint": "25-31",
+      "severity": "critical",
+      "suggested_fix": "Update `src/components/PremiumFeature/PremiumRequiredModal.js` to reference `messages.tryPeriodFinishTittle` and `messages.featureBlockedTittle` (which also preserves the existing Crowdin translation IDs), or rename the JS keys in `src/components/PremiumFeature/PremiumFeature.messages.js` to `tryPeriodFinishTitle` and `featureBlockedTitle` while keeping their `id` values unchanged.",
+      "title": "Undefined message descriptors in PremiumRequiredModal crash the app when the modal opens",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Changing `messages.tryPeriodFinishTittle` and `messages.featureBlockedTittle` to `messages.tryPeriodFinishTitle` and `messages.featureBlockedTitle` in `PremiumRequiredModal.js` without updating the exported keys in `PremiumFeature.messages.js` passes undefined props (`id === undefined`) to `<FormattedMessage>`, causing `react-intl` to throw an invariant error and crash the app when the modal renders. This mismatch was directly introduced by this PR's diff in `PremiumRequiredModal.js`."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 22974,
+    "est_output_tokens_flash": 759,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

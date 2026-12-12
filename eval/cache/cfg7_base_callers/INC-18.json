@@ -1,0 +1,40 @@
+{
+  "case_id": "INC-18",
+  "pr_number": 1542,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg7_base_callers",
+  "findings": [
+    {
+      "explanation": "`AppContainer.componentDidMount` invokes `initCVAGa4()` when `isCordova()` is true, which calls `window.FirebasePlugin.setUserId(userId)` and `window.FirebasePlugin.logEvent('page_view')` directly when `!isElectron()` without checking if `window.FirebasePlugin` exists or wrapping the calls in `try/catch` (unlike `src/cordova-util.js`, which wraps plugin calls such as `cvaTrackEvent` in `try/catch`). If `window.FirebasePlugin` is `undefined` or fails (e.g., on a Cordova build/platform without the Firebase plugin initialized, before plugin readiness, or in tests), `componentDidMount` throws an uncaught `TypeError` and crashes the root `AppContainer` to a blank screen.",
+      "file": "src/components/App/App.container.js",
+      "line_hint": "componentDidMount / initCVAGa4 (lines 65-83)",
+      "severity": "critical",
+      "suggested_fix": "Move Firebase Analytics calls into a helper in `src/cordova-util.js` (or guard `window.FirebasePlugin` existence and wrap the calls in `try/catch` inside `initCVAGa4`).",
+      "title": "Unguarded window.FirebasePlugin calls in AppContainer.componentDidMount can crash app startup",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Uncaught TypeError from unguarded window.FirebasePlugin accesses in componentDidMount can crash AppContainer on startup; both initCVAGa4 and its invocation were newly added in this PR."
+    },
+    {
+      "explanation": "Both `loginSuccess` and `logout` call `window.FirebasePlugin.setUserId(...)` when `isCordova() && !isElectron()` without verifying `window.FirebasePlugin` is defined or catching errors. Additionally, in `logout()`, `window.FirebasePlugin.setUserId(undefined)` runs synchronously outside the returned `async dispatch => ...` thunk. If `window.FirebasePlugin` is missing or throws: (1) `logout()` throws synchronously before dispatching `logoutSuccess()`, breaking manual logout and automatic 401 logout in `src/api/api.js`; (2) `dispatch(loginSuccess(loginData))` inside `login()` throws after `LOGIN_SUCCESS` is dispatched, causing `login()`'s `catch` block to reject with `'Unable to contact server. Try in a moment'` and skip `setAVoice(...)` configuration.",
+      "file": "src/components/Account/Login/Login.actions.js",
+      "line_hint": "loginSuccess (lines 18-28) and logout (lines 35-43)",
+      "severity": "major",
+      "suggested_fix": "Move the `setUserId` call in `logout()` inside the returned thunk, and guard all `window.FirebasePlugin` accesses with an existence check and `try/catch` (for example via a shared `cvaSetUserId` helper in `src/cordova-util.js`).",
+      "title": "Unguarded window.FirebasePlugin.setUserId calls and eager side effect in logout break auth flows when plugin is unavailable",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Unguarded window.FirebasePlugin.setUserId calls and eager execution outside the returned thunk in logout() can throw and break login and logout auth flows; both lines were newly added in this PR."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 16443,
+    "est_output_tokens_flash": 753,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

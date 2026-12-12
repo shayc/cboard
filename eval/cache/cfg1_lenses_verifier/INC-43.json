@@ -1,0 +1,29 @@
+{
+  "case_id": "INC-43",
+  "pr_number": 910,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "`handleCopyClick` was changed to `async`, but `await` was placed on `showNotification(...)` inside the `catch` block instead of on `navigator.clipboard.writeText(labels.join(' '))` in the `try` block. Because `navigator.clipboard.writeText` returns a Promise, not awaiting it means: (1) `showNotification(intl.formatMessage(messages.copyMessage))` runs immediately before the clipboard write resolves, falsely reporting success even when copying fails; (2) asynchronous rejections from `writeText` (such as denied clipboard permission or an unfocused document) bypass the `try/catch` block entirely, causing an unhandled promise rejection and never showing `messages.failedToCopy`; and (3) awaiting `showNotification` in the `catch` block has no effect because `showNotification` is a Redux action creator bound via `mapDispatchToProps`.",
+      "file": "src/components/Board/Output/Output.container.js",
+      "line_hint": "184-194 (handleCopyClick)",
+      "severity": "major",
+      "suggested_fix": "Move `await` onto `navigator.clipboard.writeText(labels.join(' '))` inside the `try` block and remove `await` from `showNotification` in the `catch` block:\n\n```js\n  handleCopyClick = async () => {\n    const { intl, showNotification } = this.props;\n    const labels = this.props.output.map(symbol => symbol.label);\n    try {\n      await navigator.clipboard.writeText(labels.join(' '));\n      showNotification(intl.formatMessage(messages.copyMessage));\n    } catch (err) {\n      showNotification(intl.formatMessage(messages.failedToCopy));\n      console.log(err.message);\n    }\n  };\n```",
+      "title": "`await` placed on `showNotification` in `catch` instead of `navigator.clipboard.writeText` in `try`"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 11718,
+    "est_output_tokens_flash": 1621,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 3,
+    "post_verifier_count": 1
+  }
+}

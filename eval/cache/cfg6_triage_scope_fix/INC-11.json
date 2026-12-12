@@ -1,0 +1,31 @@
+{
+  "case_id": "INC-11",
+  "pr_number": 1990,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg6_triage_scope_fix",
+  "findings": [
+    {
+      "explanation": "`updateApiBoardSuccess` reuses `UPDATE_BOARD` when `isLocalUpdateNeeded` is true, and `UPDATE_BOARD` sets `lastEdited` via `resolveLastEdited(oldBoard, action.boardData)`. Because `resolveLastEdited` only preserves `newBoard.lastEdited` when `!oldDate || oldDate.isBefore(newDate)`, any API response whose `lastEdited` is equal to `oldBoard.lastEdited` (or earlier due to client/server clock skew) fails `oldDate.isBefore(newDate)` and falls back to `moment().format()`. This advances `localBoard.lastEdited` past the server's timestamp right after an API update, causing `reconcileBoards` (lines 62-72) to treat the synced local board as newer than the remote board. Additionally, `resolveLastEdited` does not check `.isValid()` on the `moment(...)` instances, so a non-empty invalid `newBoard.lastEdited` string with no `oldBoard.lastEdited` produces `\"Invalid date\"`.",
+      "file": "src/components/Board/Board.reducer.js",
+      "line_hint": "resolveLastEdited and case UPDATE_BOARD (lines 73-81, 163-167)",
+      "severity": "major",
+      "suggested_fix": "Separate API-originated board updates from local user edits (e.g., handle the local board update in `UPDATE_API_BOARD_SUCCESS` or pass a flag/preserve `boardData.lastEdited` for server responses rather than falling back to `moment().format()`), and check `isValid()` on `oldDate` and `newDate` in `resolveLastEdited` before formatting or comparing.",
+      "title": "API-triggered UPDATE_BOARD can overwrite server lastEdited with current local time and lacks moment validity checks",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "This is a functional sync/timestamp bug introduced by the PR: `updateApiBoardSuccess` newly dispatches `UPDATE_BOARD` when `isLocalUpdateNeeded` is true, and the newly added `resolveLastEdited` helper falls back to `moment().format()` when `oldDate` is same or after `newDate` (advancing `localBoard.lastEdited` past the server timestamp for `reconcileBoards`) and does not validate `moment(...)` instances with `.isValid()`."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 11692,
+    "est_output_tokens_flash": 520,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg5_review_md"
+  }
+}

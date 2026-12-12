@@ -1,0 +1,26 @@
+{
+  "case_id": "CTRL-07",
+  "pr_number": 2308,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg0_baseline",
+  "findings": [
+    {
+      "explanation": "In `updateIsSubscribed`, `normalizeStatus(status)` is only applied when constructing the `updateSubscription` payload on line 223. Earlier in the same `try` block, `status.toLowerCase()` is still called directly at lines 193\u2013196 (to compute `isSubscribed`) and line 215 (to compute `paypalFixPaymentUrl`). Although `normalizeStatus` explicitly guards against missing or non-string values (`typeof status === 'string'`), a missing (`undefined` or `null`) or non-string `status` will throw a `TypeError` at line 193 before ever reaching `normalizeStatus(status)` at line 223. That exception jumps into the `catch` block (line 230), skipping the `updateSubscription` dispatch and falling back to stale `state.subscription` values instead of resetting `status` to `NOT_SUBSCRIBED`. Additionally, checking raw `status.toLowerCase()` instead of the normalized value means `isSubscribed` and `paypalFixPaymentUrl` would diverge from `normalizeStatus` for any alias in `STATUS_ALIASES`.",
+      "file": "src/providers/SubscriptionProvider/SubscriptionProvider.actions.js",
+      "line_hint": "updateIsSubscribed (lines 192-227)",
+      "severity": "major",
+      "suggested_fix": "Compute `const normalizedStatus = normalizeStatus(status);` once before line 192, and use `normalizedStatus` for the `isSubscribed` check (lines 193-196), the `paypalFixPaymentUrl` check (line 215), and the `updateSubscription` payload (line 223).",
+      "title": "`status.toLowerCase()` called before `normalizeStatus(status)` crashes on missing/non-string status"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 4235,
+    "est_output_tokens_flash": 387,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

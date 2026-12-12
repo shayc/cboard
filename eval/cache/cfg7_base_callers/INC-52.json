@@ -1,0 +1,40 @@
+{
+  "case_id": "INC-52",
+  "pr_number": 1092,
+  "kind": "incident",
+  "severity": "minor",
+  "config_id": "cfg7_base_callers",
+  "findings": [
+    {
+      "explanation": "In `src/components/Board/Symbol/Symbol.css`, the dark-mode border rules target `.is-dark .MuiOutlinedInput-root .MuiOutlinedInput-notchedOutline` and `.is-dark .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline` without scoping them to `.liveInput` or `.SymbolOutput`. Because `Symbol.css` is imported into the global stylesheet, this overrides the outline color of every Material-UI `OutlinedInput` / outlined `TextField` across the entire app to `black` (and `#78909c` on focus) when dark mode is enabled, degrading border contrast against dark backgrounds.",
+      "file": "src/components/Board/Symbol/Symbol.css",
+      "line_hint": "lines 25-33 (.is-dark .MuiOutlinedInput-root ...)",
+      "severity": "minor",
+      "suggested_fix": "Scope the dark-mode outline overrides to the live input or symbol output container, e.g. `.is-dark .liveInput.MuiOutlinedInput-root .MuiOutlinedInput-notchedOutline`, `.is-dark .liveInput.MuiOutlinedInput-root:hover .MuiOutlinedInput-notchedOutline`, and `.is-dark .liveInput.MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline`.",
+      "title": "Unscoped dark-mode CSS rules affect all MuiOutlinedInput components globally",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The newly added `.is-dark .MuiOutlinedInput-root ...` rules in Symbol.css are unscoped and globally override Material-UI OutlinedInput border colors to black in dark mode, causing a real UI and accessibility contrast defect across the app. These lines were added directly by this PR."
+    },
+    {
+      "explanation": "In `src/components/Board/Symbol/Symbol.js`, `intl` is declared as an optional prop (`intl: PropTypes.object`) and `Symbol` is not wrapped with `injectIntl`, yet when `props.type === 'live'` it unconditionally calls `intl.formatMessage(messages.writeAndSay)`. Any caller or test rendering `<Symbol type=\"live\" ... />` without passing `intl` will throw a `TypeError` at runtime.",
+      "file": "src/components/Board/Symbol/Symbol.js",
+      "line_hint": "Symbol (placeholder={intl.formatMessage(messages.writeAndSay)})",
+      "severity": "minor",
+      "suggested_fix": "Guard `intl` before calling `formatMessage` (e.g., `placeholder={intl ? intl.formatMessage(messages.writeAndSay) : ''}`) or wrap `Symbol` with `injectIntl` from `react-intl`.",
+      "title": "Unguarded optional intl prop in Symbol when type is 'live'",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Symbol.js declares `intl` as an optional prop and is not wrapped with `injectIntl`, yet unconditionally calls `intl.formatMessage(messages.writeAndSay)` when `type === 'live'`, causing an unhandled TypeError crash if `intl` is omitted. Both the prop and the unguarded call were introduced in this PR."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 19532,
+    "est_output_tokens_flash": 697,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

@@ -1,0 +1,29 @@
+{
+  "case_id": "INC-05",
+  "pr_number": 2214,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg7_base_callers",
+  "findings": [
+    {
+      "explanation": "`applyRemoteChangesToState` previously verified each board ID in `boardIdsToDelete` via `API.getBoard(boardId)` and only dispatched `deleteApiBoardSuccess({ id: boardId })` when the server confirmed `404` (while preserving boards on network/5xx errors or concurrent `PENDING` edits). This PR removes the per-ID confirmation and immediately dispatches `deleteApiBoardSuccess({ id: boardId })` for every board absent from the `API.getBoardsSync()` manifest, even before `API.getBoardsByIds()` is called. If the sync manifest is ever stale, partial, or empty (e.g., due to lagging reads, concurrent devices, or a degraded backend response), synced user boards will be immediately deleted from local Redux state without server 404 confirmation.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "applyRemoteChangesToState (lines 588-602)",
+      "severity": "critical",
+      "suggested_fix": "Restore per-ID deletion confirmation before dispatching `deleteApiBoardSuccess({ id: boardId })`\u2014for example, verify each ID in `boardIdsToDelete` with `API.getBoard(boardId)` (or a dedicated confirmation check / server tombstone) and only delete locally on an explicit `404` response, preserving the board on network or 5xx errors and skipping overwrites if `syncMeta[boardId]` transitioned to `PENDING` during verification.",
+      "title": "Synced local user boards are deleted on manifest absence alone without per-ID 404 confirmation",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Removing the per-ID API.getBoard(boardId) 404 verification and immediately dispatching deleteApiBoardSuccess for every board absent from the sync manifest can cause data loss if the manifest is stale, partial, or empty. This behavioral change was directly introduced in this PR's diff in src/components/Board/Board.actions.js."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 37290,
+    "est_output_tokens_flash": 473,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

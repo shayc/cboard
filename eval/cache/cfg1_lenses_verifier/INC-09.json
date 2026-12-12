@@ -1,0 +1,101 @@
+{
+  "case_id": "INC-09",
+  "pr_number": 2016,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "The PR removes `ensureElevenLabsInitialized()` from `tts.speak()`, and the `ELEVEN_LABS` branch calls `await elevenLabsSynthesizer.synthesizeSpeechElevenLabs(text, voiceURI)` without checking whether `elevenLabsSynthesizer` is non-null. If a user has an ElevenLabs voice selected while `elevenLabsSynthesizer` is `null`\u2014for instance, if `SpeechProvider` mounted before `elevenLabsApiKey` was populated, if `Login.actions.js` skipped initializing the instance, or after clearing the API key while an ElevenLabs `voiceURI` remains selected\u2014`speak()` throws a `TypeError` (`Cannot read properties of null`), hits the `catch` block, and invokes `onend({ error: true })`, causing speech output to fail.",
+      "file": "src/providers/SpeechProvider/tts.js",
+      "line_hint": "speak (lines 279-309)",
+      "severity": "critical",
+      "suggested_fix": "Restore lazy initialization from the Redux store (when a key is present in state) before checking `elevenLabsSynthesizer`, and guard `if (!elevenLabsSynthesizer || !elevenLabsSynthesizer.isInitialized())` before calling `synthesizeSpeechElevenLabs` so missing initialization is handled cleanly rather than throwing a null-dereference `TypeError`.",
+      "title": "tts.speak dereferences null elevenLabsSynthesizer after removing ensureElevenLabsInitialized()"
+    },
+    {
+      "explanation": "In `SpeechContainer.validateElevenLabsApiKey`, clearing the key calls `tts.initElevenLabsInstance(null)` before dispatching `changeElevenLabsApiKey(null)`. Inside `tts.js`, `initElevenLabsSynthesizer(apiKey)` computes `const elevenLabsApiKey = apiKey || getStoreApiKey()`, so passing `null` falls back to `store.getState().speech.elevenLabsApiKey`, which still holds the old key. As a result, `elevenLabsSynthesizer` is immediately re-instantiated with the deleted key, and the subsequent `getVoices()` call still sees `elevenLabsSynthesizer` as truthy and continues returning ElevenLabs voices.",
+      "file": "src/providers/SpeechProvider/tts.js",
+      "line_hint": "initElevenLabsSynthesizer / initElevenLabsInstance (lines 59-77, 120-123) and Speech.container.js validateElevenLabsApiKey (lines 71-85)",
+      "severity": "major",
+      "suggested_fix": "Only fall back to `getStoreApiKey()` when `apiKey === undefined` (so an explicit `null` or `''` clears `elevenLabsSynthesizer` to `null`), and dispatch `changeElevenLabsApiKey(null)` before calling `tts.initElevenLabsInstance(null)` and `getVoices()` in `Speech.container.js`.",
+      "title": "Clearing ElevenLabs API key does not clear elevenLabsSynthesizer or remove ElevenLabs voices"
+    },
+    {
+      "explanation": "In `login()`, the ElevenLabs initialization (`changeElevenLabsApiKey` and `tts.initElevenLabsInstance`) was placed inside `setAVoice` -> `if (voices.length)` -> after the early `return` for an existing `deviceVoiceUri` -> inside `if (userVoiceUri && appLanguageCode === userVoiceLanguageCode && uris.includes(userVoiceUri))`. Because of this placement: (1) if Redux already has a matching `deviceVoiceUri` for the current language before login, `setAVoice` returns early and never loads `elevenLabsApiKey`; (2) if the user's saved `voiceURI` is an ElevenLabs voice, `voices` does not yet contain ElevenLabs voices because `tts.initElevenLabsInstance` and `getVoices()` have not run, so `uris.includes(userVoiceUri)` is `false` \u2014 `elevenLabsApiKey` is never loaded and `setAVoice` falls through and overwrites their saved ElevenLabs voice with `defaultVoiceUri`; and (3) even when the branch runs, `getVoices()` is never dispatched afterward so ElevenLabs voices are missing from `state.speech.voices`.",
+      "file": "src/components/Account/Login/Login.actions.js",
+      "line_hint": "login / setAVoice (lines 93-135)",
+      "severity": "major",
+      "suggested_fix": "Move `elevenLabsApiKey` initialization out of `setAVoice` into `login()` before `setAVoice` runs: if `loginData?.settings?.speech?.elevenLabsApiKey` is present, dispatch `changeElevenLabsApiKey`, call `tts.initElevenLabsInstance`, and await `dispatch(getVoices())` (when `tts.isSupported()`) so `voices` includes ElevenLabs voices before `setAVoice` resolves `userVoiceUri`.",
+      "title": "ElevenLabs API key and voices fail to load on login and saved ElevenLabs voice is overwritten"
+    },
+    {
+      "explanation": "`validateElevenLabsApiKey` calls `tts.initElevenLabsInstance(apiKey)` before awaiting `tts.testElevenLabsConnection()`. If validation fails (`UNAUTHORIZED`, `HTTP_*`, or offline `CONNECTION_ERROR`), `changeElevenLabsApiKey` is not dispatched so Redux/server settings retain the previously saved valid key, but the global `elevenLabsSynthesizer` singleton in `tts.js` is left overwritten with the unvalidated/failing key, breaking subsequent ElevenLabs speech calls until reload. Additionally, there is no request sequence or staleness check across `await tts.testElevenLabsConnection()`: an older in-flight validation request resolving after the user edits or clears the input overwrites `elevenLabsConnected`, `elevenLabsConnectionError`, Redux state, and persisted settings.",
+      "file": "src/components/Settings/Speech/Speech.container.js",
+      "line_hint": "validateElevenLabsApiKey (lines 71-121)",
+      "severity": "major",
+      "suggested_fix": "Validate the candidate API key against a temporary `ElevenLabsEngine` instance inside `tts.testElevenLabsConnection(apiKey)` without mutating the global `elevenLabsSynthesizer` before validation succeeds (or restore `this.props.elevenLabsApiKey` on failure), and track a request ID or compare against `this.state.elevenLabsApiKeyInput` before applying async validation results.",
+      "title": "validateElevenLabsApiKey mutates global TTS singleton before validation and lacks stale-request guard"
+    },
+    {
+      "explanation": "`updateUserDataFromAPI` dispatches `changeElevenLabsApiKey` and calls `tts.initElevenLabsInstance` when `newUserData.settings?.speech?.elevenLabsApiKey` is truthy, but never dispatches `getVoices()`. When `SpeechProvider.componentDidMount` has already fetched voices before `updateUserDataFromAPI` completes, newly synced ElevenLabs voices will not appear in `state.speech.voices`. Additionally, the truthy check ignores explicit `null` or `''` values, so removing the key on another device will not clear the local Redux state or `elevenLabsSynthesizer`.",
+      "file": "src/components/App/App.actions.js",
+      "line_hint": "updateUserDataFromAPI (lines 115-127)",
+      "severity": "major",
+      "suggested_fix": "Dispatch `getVoices()` after initializing the ElevenLabs instance when the API key changes, and if `newUserData.settings?.speech` explicitly sets `elevenLabsApiKey` to `null` or `''`, dispatch `changeElevenLabsApiKey(null)` and clear `tts.initElevenLabsInstance(null)`.",
+      "title": "updateUserDataFromAPI does not refresh voices or clear removed ElevenLabs API keys"
+    },
+    {
+      "explanation": "`login()` initializes the module-level `elevenLabsSynthesizer` singleton in `src/providers/SpeechProvider/tts.js` with the user's API key, but `logout()` does not reset it via `tts.initElevenLabsInstance(null)` (or clear `elevenLabsApiKey` via `changeElevenLabsApiKey(null)`). On shared devices, after a user logs out, `tts.getVoices()` and `tts.speak()` retain access to the previous user's `elevenLabsSynthesizer` instance and private API key.",
+      "file": "src/components/Account/Login/Login.actions.js",
+      "line_hint": "logout (lines 48-66)",
+      "severity": "major",
+      "suggested_fix": "In `logout()`, dispatch `changeElevenLabsApiKey(null)`, call `tts.initElevenLabsInstance(null)`, and refresh voices if appropriate so the previous user's ElevenLabs credentials are cleared from memory and state on sign-out.",
+      "title": "ElevenLabs API key singleton in tts.js is not cleared on logout"
+    },
+    {
+      "explanation": "`ApiKeyTextField` passes `aria-label={label || name}` directly to Material-UI's `<TextField>`, which places `aria-label` on the outer `<div class=\"MuiFormControl-root\">` rather than on the underlying `<input>` (which requires `inputProps`). Because `Speech.component.js` passes `label=\"\"` (`<ApiKeyTextField label=\"\" name=\"elevenlabs-api-key\" ... />`), no `<label>` element is rendered either, leaving the text input without an accessible name for screen readers (and falling back to the unlocalized `name` string `\"elevenlabs-api-key\"` on the wrapper div).",
+      "file": "src/components/UI/FormItems/ApiKeyTextField.js",
+      "line_hint": "ApiKeyTextField (lines 44-60) and Speech.component.js (lines 183-192)",
+      "severity": "major",
+      "suggested_fix": "Forward an accessible name via `inputProps={{ 'aria-label': ariaLabel || label || name, ... }}` in `ApiKeyTextField` and pass a localized `label` or `ariaLabel` prop from `Speech.component.js` using `intl.formatMessage(messages.elevenLabsApiKeyDescription)`.",
+      "title": "ApiKeyTextField places aria-label on outer div instead of input, leaving API key field unlabeled"
+    },
+    {
+      "explanation": "The ElevenLabs section renders `<IconButton disabled>` around `<CircularProgress>` / `<CloudIcon>` without an `aria-label` or `aria-hidden`, exposing an unlabeled disabled button to assistive technologies while failing to convey connection status. In addition, the validation error and success messages (`elevenLabsConnectionError`, `elevenLabsTestSuccess`) are rendered in plain `<div>`s without `role=\"alert\"`, `aria-live=\"polite\"`, or `helperText`/`aria-describedby` association with the input, so asynchronous validation results after the 500ms debounce are not announced to screen readers.",
+      "file": "src/components/Settings/Speech/Speech.component.js",
+      "line_hint": "Speech (lines 194-229)",
+      "severity": "major",
+      "suggested_fix": "Replace the unlabeled `<IconButton disabled>` with a non-interactive status indicator (with `aria-label` / `role=\"status\"` or `aria-hidden=\"true\"` paired with live-region text), and render the validation feedback with `role=\"alert\"` / `aria-live=\"polite\"` or via `ApiKeyTextField`'s `helperText` prop so screen readers announce validation outcomes.",
+      "title": "ElevenLabs connection icon and async validation messages lack accessible semantics and live announcements"
+    },
+    {
+      "explanation": "`validateElevenLabsApiKey` is a 500ms `debounce` wrapping an async `tts.testElevenLabsConnection()` call, and `SpeechContainer` does not cancel the debounced function or guard `this.setState` on unmount. If the user edits the key and navigates back within 500ms or while the network request is in flight, `validateElevenLabsApiKey` calls `this.setState` on an unmounted component.",
+      "file": "src/components/Settings/Speech/Speech.container.js",
+      "line_hint": "validateElevenLabsApiKey (lines 71-125)",
+      "severity": "minor",
+      "suggested_fix": "Cancel `this.validateElevenLabsApiKey.cancel()` (and `this.speakSample.cancel()` / `this.updateSettingsTimeout`) in `componentWillUnmount()`, and guard against calling `this.setState` after unmount.",
+      "title": "Debounced async API key validation can call setState after SpeechContainer unmounts"
+    },
+    {
+      "explanation": "`Speech.component.js` hardcodes inline colors `#f44336` (errors) and `#1976d2` (success and `elevenLabsLink`, which also sets `textDecoration: 'none'`), and `Speech.css` hardcodes `#eee` and `#777` in `.Speech__HelpText` instead of using MUI theme palette values. In dark mode or high-contrast themes, `#1976d2` and `#777` against a dark `Paper` background reduce contrast, and removing link underlines makes the link rely solely on color to be distinguished.",
+      "file": "src/components/Settings/Speech/Speech.component.js",
+      "line_hint": "Speech (lines 206-243) and Speech.css (lines 5-11)",
+      "severity": "minor",
+      "suggested_fix": "Use MUI `Typography` (`color=\"error\"`, `color=\"primary\"`, `color=\"textSecondary\"`) or theme palette values (`theme.palette.error.main`, `theme.palette.primary.main`, `theme.palette.text.secondary`, `theme.palette.divider`) so contrast adapts to light/dark themes, and preserve underline or an explicit link indicator on the `elevenlabs.io` link.",
+      "title": "Hardcoded text/link colors and suppressed link underline reduce theme contrast and link distinguishability"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 78158,
+    "est_output_tokens_flash": 7992,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 17,
+    "post_verifier_count": 10
+  }
+}

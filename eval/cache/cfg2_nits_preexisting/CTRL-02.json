@@ -1,0 +1,38 @@
+{
+  "case_id": "CTRL-02",
+  "pr_number": 2444,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [
+    {
+      "category": "bug",
+      "explanation": "In `copyBoardTreeStep`, `dispatch(updateCopiedBoardReferences(board, newBoard, records))` runs before `if (isLogged)` calls `await dispatch(updateApiObjectsNoChild(newBoard, true))`. At that point, `newBoard.id` is still the temporary `shortid.generate()` value rather than the server-assigned `boardId` returned by `updateApiObjectsNoChild`. Although `copyBoardTreeStep` updates `records` (`records.find(({ prev }) => prev === board.id).next = boardId`) and reassigns the local `newBoard` variable so subsequent cross-links use `boardId`, any tiles already rewritten by `updateCopiedBoardReferences`\u2014including folder tiles on an already-copied parent board pointing to this child, self-links on `newBoard` itself, and existing visible boards pointing to `board.id`\u2014remain pointing to the temporary `shortid` and are never updated to `boardId`. In the prior `Board.container.js` code, `this.props.boards` was a stale snapshot that excluded newly created boards from the same run; switching to `getVisibleBoards(getState())` in this PR causes parent boards and `newBoard` itself to be rewritten to the temporary `shortid` before the API ID is returned, leaving broken `loadBoard` links.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "copyBoardTreeStep / updateCopiedBoardReferences (lines 1311-1404)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "After `const boardId = await dispatch(updateApiObjectsNoChild(newBoard, true))` resolves with a `boardId` different from the temporary `shortid`, update any tiles in `getVisibleBoards(getState())` (and on `newBoard`) whose `loadBoard` was rewritten to the temporary `shortid` so they point to `boardId` before recursing into child boards.",
+      "title": "Logged-in board references are rewritten to temporary shortids before API IDs are assigned"
+    },
+    {
+      "category": "bug",
+      "explanation": "`newBoard` is constructed with `{ ...board, ... }`, sharing the `tiles` array reference with `board`. Because `updateCopiedBoardReferences` now reads `getVisibleBoards(getState())` (which includes `newBoard` immediately after `dispatch(createBoard(newBoard))`) and mutates `b.tiles` in place with `splice`, `board.tiles` is mutated before `copyBoardTreeStep` executes `for (const tile of board.tiles)`. Any self-link (`loadBoard === board.id`), back-link to an ancestor (`prevBoardsRecords`), or link to an already-copied shared board is rewritten to the newly created board's ID before the loop runs, causing `API.getBoard` to be called with the newly generated copy ID instead of the original `tile.loadBoard` (requiring extra `API.getBoard` mock responses in `Board.copyBoardTree.test.js` for the back-link and self-link tests). Moreover, when `isLogged` is true on a self-linking board, `board.tiles` is rewritten to the temporary `shortid` while `records` is later updated to the API `boardId`, so the `records?.some(({ prev, next }) => ...)` guard will not match the `shortid` if the board is still found under that ID in `getVisibleBoards(getState())`.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "copyBoardTreeStep (lines 1358-1417)",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Clone the `tiles` array when constructing `newBoard` (and avoid mutating `b.tiles` in place in `updateCopiedBoardReferences`), and/or skip child recursion when `tile.loadBoard` is already present in `records` before calling `API.getBoard`.",
+      "title": "In-place tile rewrite mutates board.tiles before child recursion, fetching newly generated IDs from API"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 9981,
+    "est_output_tokens_flash": 904,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

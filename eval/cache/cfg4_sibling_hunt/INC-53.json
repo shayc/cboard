@@ -1,0 +1,112 @@
+{
+  "case_id": "INC-53",
+  "pr_number": 1045,
+  "kind": "incident",
+  "severity": "minor",
+  "config_id": "cfg4_sibling_hunt",
+  "findings": [
+    {
+      "explanation": "1) When Live mode is switched on in OutputContainer.handleSwitchLiveMode, addLiveOutputTile() appends an empty live tile to output. When the user subsequently clicks a board tile, BoardContainer executes `changeOutput([...this.props.output, tile, liveTile])`, leaving the previous empty live tile in the output bar and appending another empty live tile after `tile`. Repeated tile clicks accumulate empty editable text fields in the output bar.\n2) Switching Live mode off in handleSwitchLiveMode does not remove existing `type: 'live'` tiles from `output`, so text fields remain in the output bar. Conversely, clearing the output removes the live tile while `isLiveMode` stays `true`, leaving no text field to type into.\n3) BoardContainer checks `if (isLiveMode)` without checking `navigationSettings.liveMode`. If the user turns off \"Use the Live Mode\" in Navigation settings while `board.isLiveMode` is `true`, SymbolOutput hides the Live switch so `isLiveMode` can never be turned off, yet clicking board tiles continues appending `liveTile`s.",
+      "file": "src/components/Board/Board.container.js",
+      "line_hint": "BoardContainer tile click handler (L849-865) and OutputContainer.handleSwitchLiveMode / addLiveOutputTile",
+      "severity": "major",
+      "suggested_fix": "Guard live-tile insertion with `navigationSettings.liveMode && isLiveMode`, avoid adding a duplicate `liveTile` if the last item in `output` is already an empty `live` tile (or replace/move the trailing empty `live` tile after `tile`), and clean up empty `live` tiles when toggling Live mode off (or reset `isLiveMode` when `navigationSettings.liveMode` is disabled).",
+      "title": "Live mode state desynchronization and duplicate empty live tiles on board tile clicks",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR introduces BoardContainer's live-tile insertion, OutputContainer.handleSwitchLiveMode, and board.isLiveMode without checking navigationSettings.liveMode, without preventing duplicate trailing live tiles, and without cleaning up live tiles when toggling Live mode off, causing functional state desynchronization and duplicate empty text fields in the output bar."
+    },
+    {
+      "explanation": "SymbolOutput maps `symbols` using `key={index}`, while Symbol renders `<TextField defaultValue={label} ... />` as an uncontrolled input. When any symbol before a live tile is removed (e.g., via the per-symbol delete button), array indices shift and React reuses the TextField instance at that index without updating its value, leaving stale/wrong text on screen that disagrees with Redux `output`.\nAdditionally, every `type === 'live'` Symbol renders with hardcoded `id=\"outlined-multiline-static\"` (creating duplicate DOM IDs when multiple live tiles exist, breaking HTML/a11y invariants) and `autoFocus={true}` (stealing keyboard/scanner focus from the board grid to the output bar whenever a board tile is clicked in live mode).",
+      "file": "src/components/Board/Symbol/Symbol.js",
+      "line_hint": "Symbol (L35-48) and SymbolOutput.js (L92-101)",
+      "severity": "major",
+      "suggested_fix": "Use a stable `key` (such as `id` with fallback) in SymbolOutput, make the live `TextField` controlled (`value={label}` instead of `defaultValue={label}`), generate unique `id`s per tile (or omit the static `id`), and avoid unconditional `autoFocus={true}` on every board-tile click.",
+      "title": "Uncontrolled TextField with key={index} causes stale text on delete, duplicate DOM IDs, and focus stealing",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR adds an uncontrolled Material-UI TextField (using defaultValue={label}, static id=\"outlined-multiline-static\", and autoFocus={true}) inside Symbol for type === 'live' while SymbolOutput continues using key={index}, causing stale text on symbol deletion, duplicate DOM IDs, and unintended focus stealing on tile clicks."
+    },
+    {
+      "explanation": "In OutputContainer.handleOutputKeyDown:\n1) Pressing Enter inside the multiline `<textarea>` does not call `event.preventDefault()`, so a newline (`\\n`) is inserted into the TextField value.\n2) Pressing Enter when the textarea is empty (`event.target.value === ''`) calls `this.play('')`, where `if (liveText)` evaluates to false and falls back to speaking all previous symbols in the output bar while still adding another empty live tile via `this.addLiveOutputTile()`.\n3) `addLiveOutputTile()` dispatches `changeOutput([...this.state.translatedOutput, tile])`, reading `this.state.translatedOutput` instead of `this.props.output`. That overwrites Redux `board.output` with already-translated tiles (which may also lag behind `this.props.output`).",
+      "file": "src/components/Board/Output/Output.container.js",
+      "line_hint": "play (L152-177), handleOutputKeyDown (L227-237), addLiveOutputTile (L239-250)",
+      "severity": "major",
+      "suggested_fix": "Call `event.preventDefault()` on Enter in `handleOutputKeyDown`, return early without speaking all output when `liveText` is empty (or guard `event.target.value.trim()` before calling `play` and `addLiveOutputTile`), and build the updated array from `this.props.output` instead of `this.state.translatedOutput` in `addLiveOutputTile()`.",
+      "title": "Enter key in live textarea inserts newlines, speaks wrong text when empty, and overwrites output with translatedOutput",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR adds the textarea branch in OutputContainer.handleOutputKeyDown, the liveText parameter in play(), and addLiveOutputTile(), which fail to call event.preventDefault(), fall back to speaking all previous symbols when the textarea is empty, and overwrite Redux board.output with this.state.translatedOutput."
+    },
+    {
+      "explanation": "`onWrite` was added to `Symbol.propTypes` as `PropTypes.func.isRequired`, even though `onWrite` is only used when `props.type === 'live'`. Every non-live `Symbol` rendered without an `onWrite` prop (e.g., regular board tiles) will emit React PropTypes console warnings.",
+      "file": "src/components/Board/Symbol/Symbol.js",
+      "line_hint": "propTypes (L18-21)",
+      "severity": "minor",
+      "suggested_fix": "Change `onWrite: PropTypes.func.isRequired` to `onWrite: PropTypes.func`.",
+      "title": "Required onWrite PropType triggers warnings on regular Symbol instances",
+      "category": "nit",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR adds onWrite: PropTypes.func.isRequired to Symbol.propTypes even though onWrite is only used when type === 'live', which only causes React PropTypes console warnings on non-live Symbol instances without causing a functional defect."
+    },
+    {
+      "explanation": "Existing users with persisted Redux `board` state will not have `isLiveMode` initialized, so `board.isLiveMode` is `undefined`. Unlike `Navigation.component.js` (which uses `this.state.liveMode || false`), `SymbolOutput` passes `checked={isLiveMode}` directly to Material-UI `<Switch>`, causing it to mount as uncontrolled and log a React controlled/uncontrolled input warning when toggled.",
+      "file": "src/components/Board/Output/SymbolOutput/SymbolOutput.js",
+      "line_hint": "Switch checked prop (L143-147)",
+      "severity": "minor",
+      "suggested_fix": "Pass `checked={Boolean(isLiveMode)}` (or `checked={isLiveMode || false}`) to `<Switch>`.",
+      "title": "Switch receives undefined checked prop for existing users without persisted isLiveMode",
+      "category": "nit",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR passes checked={isLiveMode} directly to Material-UI Switch in SymbolOutput without defaulting undefined (for existing users' persisted Redux board state) to false, causing a React controlled/uncontrolled input console warning when toggled."
+    },
+    {
+      "explanation": "Three new `defineMessages` entries (`cboard.components.Board.live`, `cboard.components.Settings.Navigation.showLiveMode`, `cboard.components.Settings.Navigation.showLiveModeSecondary`) were added to `Board.messages.js` and `Navigation.messages.js`, but `src/translations/src/cboard.json` was not updated in the PR. Without updating `src/translations/src/cboard.json`, Crowdin will not receive these source strings for translation.",
+      "file": "src/components/Board/Board.messages.js",
+      "line_hint": "messages.live (L189-192) and Navigation.messages.js (L48-56)",
+      "severity": "minor",
+      "suggested_fix": "Add the three new message entries to `src/translations/src/cboard.json` and verify with `node scripts/check-messages.js`.",
+      "title": "New UI message keys missing from src/translations/src/cboard.json",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR adds three new defineMessages entries in Board.messages.js and Navigation.messages.js without adding them to src/translations/src/cboard.json, breaking the i18n source extraction pipeline so Crowdin will not receive these strings for translation."
+    },
+    {
+      "explanation": "In `src/components/Board/Symbol/Symbol.js`, `onWrite` is declared as `PropTypes.func.isRequired`, even though `onWrite` is only used when `props.type === 'live'`. `Symbol` is the shared component rendered by regular board tiles and other non-live callers that do not pass an `onWrite` prop, so marking `onWrite` as required triggers React PropTypes validation errors/warnings on every non-live `Symbol` render.",
+      "file": "src/components/Board/Symbol/Symbol.js",
+      "line_hint": "propTypes (L18-21)",
+      "severity": "minor",
+      "suggested_fix": "Change `onWrite: PropTypes.func.isRequired` to `onWrite: PropTypes.func` in `Symbol.propTypes`.",
+      "title": "Symbol.propTypes marks onWrite as required even for non-live symbols",
+      "_source": "sibling_hunt",
+      "category": "nit",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Marking `onWrite` as `PropTypes.func.isRequired` in `Symbol.propTypes` (added by this PR in `src/components/Board/Symbol/Symbol.js`) only triggers a PropTypes validation warning on non-live `Symbol` renders without causing a runtime failure, since `onWrite` is only passed to `TextField` when `props.type === 'live'`."
+    },
+    {
+      "explanation": "While `Navigation.component.js` guards the new `liveMode` setting against `undefined` (`checked={this.state.liveMode || false}`), `SymbolOutput.js` passes `checked={isLiveMode}` directly to Material-UI's `<Switch>` without a boolean fallback or a Redux migration for `board.isLiveMode`. For existing users with persisted Redux state (who lack `board.isLiveMode`), `isLiveMode` is `undefined` when `navigationSettings.liveMode` is enabled, making `<Switch>` uncontrolled initially and causing an uncontrolled-to-controlled warning when toggled via `CHANGE_LIVE_MODE` (`!undefined` -> `true`). `SymbolOutput.test.js` also omits `isLiveMode` from its default `props`.",
+      "file": "src/components/Board/Output/SymbolOutput/SymbolOutput.js",
+      "line_hint": "SymbolOutput render Switch (L142-147)",
+      "severity": "minor",
+      "suggested_fix": "Use `checked={Boolean(isLiveMode)}` (or `checked={isLiveMode || false}`) on `<Switch>` in `SymbolOutput.js`, and pass `isLiveMode: false` in `SymbolOutput.test.js` default props (and/or default `isLiveMode` in `SymbolOutput` `defaultProps` or a Redux migration).",
+      "title": "Unchecked undefined isLiveMode in SymbolOutput Switch causes uncontrolled-to-controlled input warning",
+      "_source": "sibling_hunt",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Introduced by this PR in `SymbolOutput.js` and `Board.reducer.js`: passing unguarded `isLiveMode` (`undefined` for existing users with persisted Redux state) to Material-UI's `<Switch checked={isLiveMode}>` makes the switch initialize as uncontrolled (ignoring subsequent controlled prop changes in MUI and triggering an uncontrolled-to-controlled React warning when toggled)."
+    }
+  ],
+  "usage": {
+    "llm_calls": 5,
+    "est_input_tokens_flash": 80957,
+    "est_output_tokens_flash": 3432,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg2b_posthoc_nits",
+    "sibling_candidate_count": 2,
+    "sibling_verified_count": 2
+  }
+}

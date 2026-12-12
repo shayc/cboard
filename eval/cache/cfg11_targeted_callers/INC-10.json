@@ -1,0 +1,104 @@
+{
+  "case_id": "INC-10",
+  "pr_number": 2015,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg11_targeted_callers",
+  "findings": [
+    {
+      "explanation": "`tts.js` calls `initElevenLabsEngine()` at top-level module evaluation (line 85), which immediately invokes `getStore()` and destructures `store.getState().speech.elevenLabsApiKey`. Because `tts.js` is imported during module loading (via `SpeechProvider.actions.js` and containers), this violates Cboard's startup rule against runtime store reads and TTS engine initialization at import time. If `tts.js` is evaluated before `configureStore()` creates the store singleton (or in unit tests/environments where `state.speech` is not yet initialized), `store` or `store.getState().speech` is `undefined`, throwing an uncaught `TypeError` at import time and crashing the app to a blank screen. Additionally, even when a store exists at import time, `redux-persist` has not rehydrated persisted state yet (leaving `elevenLabsApiKey` as `''`), and both `SpeechContainer.componentDidMount()` (still empty despite the PR description) and `LOGIN_SUCCESS` fail to initialize `elevenLabsEngine`, so stored or account-synced API keys are never loaded into the engine on boot or login.",
+      "file": "src/providers/SpeechProvider/tts.js",
+      "line_hint": "initElevenLabsEngine (lines 53-62) and top-level call (line 85); Speech.container.js componentDidMount (line 50)",
+      "severity": "critical",
+      "suggested_fix": "Remove the top-level `initElevenLabsEngine()` call from `src/providers/SpeechProvider/tts.js`. Guard `const speech = store?.getState()?.speech;` inside `initElevenLabsEngine()` (and reset when empty), and invoke initialization after Redux store rehydration/login (e.g., in `SpeechContainer.componentDidMount()`, on `LOGIN_SUCCESS` / rehydration, or lazily inside ElevenLabs `tts` methods before making API calls).",
+      "title": "Top-level `initElevenLabsEngine()` reads Redux store at module import time and misses persisted/synced API keys",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "Importing src/providers/SpeechProvider/tts.js executes top-level initElevenLabsEngine() (line 85) -> calls getStore().getState() and destructures speech.elevenLabsApiKey (lines 54-57) before configureStore() or redux-persist rehydration -> throws TypeError if store/speech is uninitialized at import time, or reads '' instead of persisted/synced keys while SpeechContainer.componentDidMount() (line 50) and LOGIN_SUCCESS never reinitialize elevenLabsEngine.",
+      "_triage_reason": "Directly violates Cboard's startup rule against runtime store reads and TTS initialization at module import time, and fails to load persisted or login-synced API keys into elevenLabsEngine."
+    },
+    {
+      "explanation": "`synthesizeSpeechElevenLabs()` defaults `model_id` to `'elevenlabs_multilingual_v2'`. ElevenLabs' multilingual v2 model ID is `'eleven_multilingual_v2'` (all ElevenLabs TTS model IDs use the `eleven_` prefix). Any call to `synthesizeSpeechElevenLabs()` that does not explicitly override `settings.model_id` sends a nonexistent model ID and fails with an HTTP 400/422 error from the ElevenLabs API.",
+      "file": "src/providers/SpeechProvider/engine/elevenlabs.js",
+      "line_hint": "synthesizeSpeechElevenLabs (line 68)",
+      "severity": "major",
+      "suggested_fix": "Change the default `model_id` from `'elevenlabs_multilingual_v2'` to `'eleven_multilingual_v2'`.",
+      "title": "Invalid default ElevenLabs `model_id` (`elevenlabs_multilingual_v2` instead of `eleven_multilingual_v2`)",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "Calling synthesizeSpeechElevenLabs(text, voiceId) with default settings={} -> src/providers/SpeechProvider/engine/elevenlabs.js line 68 sets model_id to 'elevenlabs_multilingual_v2' -> ElevenLabs TTS API rejects the nonexistent model ID (valid ID is 'eleven_multilingual_v2') with a 400/422 error.",
+      "_triage_reason": "Verified in elevenlabs.js line 68; ElevenLabs multilingual v2 model ID is 'eleven_multilingual_v2', not 'elevenlabs_multilingual_v2'."
+    },
+    {
+      "explanation": "In `Speech.container.js`, `handleUpdateElevenLabsApiKey` allows clearing the API key (skipping `validateApiKeyFormat` when `apiKey` is falsy), dispatches `changeElevenLabsApiKey(apiKey)`, and calls `tts.reinitializeElevenLabs()`. However, `initElevenLabsEngine()` in `tts.js` only runs `if (elevenLabsApiKey) { elevenLabsEngine.initialize(elevenLabsApiKey); }` and has no `else` branch calling `elevenLabsEngine.reset()`. Consequently, clearing the key leaves the old API key stored on the `elevenLabsEngine` singleton, so `isInitialized()` remains `true` and subsequent requests keep sending the removed `xi-api-key`. In addition, `ElevenLabsEngine.isInitialized()` only checks `this.apiKey !== null`, so calling `initialize('')` or `initialize(undefined)` treats the engine as initialized and sends requests with an empty/undefined `xi-api-key` header.",
+      "file": "src/providers/SpeechProvider/tts.js",
+      "line_hint": "initElevenLabsEngine (lines 53-62); elevenlabs.js initialize / isInitialized (lines 8-14)",
+      "severity": "major",
+      "suggested_fix": "In `initElevenLabsEngine()`, add an `else { elevenLabsEngine.reset(); }` branch when `elevenLabsApiKey` is falsy. In `src/providers/SpeechProvider/engine/elevenlabs.js`, normalize falsy keys in `initialize(apiKey)` (`this.apiKey = apiKey || null;`) and change `isInitialized()` to `return Boolean(this.apiKey);`.",
+      "title": "Clearing the ElevenLabs API key does not reset `elevenLabsEngine`, and `isInitialized()` accepts empty strings",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "User clears key via handleUpdateElevenLabsApiKey('') in Speech.container.js (lines 51-59) -> dispatches changeElevenLabsApiKey('') and calls tts.reinitializeElevenLabs() -> initElevenLabsEngine() in tts.js (lines 59-61) skips initialize when elevenLabsApiKey is falsy and has no else branch calling elevenLabsEngine.reset(), leaving the old key active; additionally initialize('') / initialize(undefined) passes ElevenLabsEngine.isInitialized() (line 13: this.apiKey !== null).",
+      "_triage_reason": "Verified in Speech.container.js, tts.js, and elevenlabs.js: clearing the key never resets the engine singleton, and isInitialized() treats empty/undefined keys as initialized."
+    },
+    {
+      "explanation": "In `SpeechProvider.reducer.js`, `LOGIN_SUCCESS` computes `const elevenLabsApiKey = speech && speech.elevenLabsApiKey ? speech.elevenLabsApiKey : state.elevenLabsApiKey;`. Using a truthiness check instead of checking whether the property is defined means an explicitly cleared key (`''`) synced from user settings on the server is ignored, keeping any previous local or prior-user `elevenLabsApiKey` in Redux state. Furthermore, for upgrading users whose persisted `speech` slice has `elevenLabsApiKey: undefined`, logging in with settings that omit `elevenLabsApiKey` preserves `undefined` rather than defaulting to `''`.",
+      "file": "src/providers/SpeechProvider/SpeechProvider.reducer.js",
+      "line_hint": "LOGIN_SUCCESS case (lines 50-54)",
+      "severity": "major",
+      "suggested_fix": "Check explicitly for a string value instead of truthiness: `const elevenLabsApiKey = speech && typeof speech.elevenLabsApiKey === 'string' ? speech.elevenLabsApiKey : state.elevenLabsApiKey || '';`, and ensure `elevenLabsEngine` is reinitialized (or reset) after `LOGIN_SUCCESS`.",
+      "title": "`LOGIN_SUCCESS` ignores empty string `elevenLabsApiKey` and retains stale local/previous-user keys",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "User logs in after clearing elevenLabsApiKey remotely (settings.speech.elevenLabsApiKey === '') or as an upgrading user with persisted state.elevenLabsApiKey === undefined -> SpeechProvider.reducer.js LOGIN_SUCCESS (lines 50-53) checks truthiness (speech && speech.elevenLabsApiKey) -> keeps stale local/prior-user key instead of '', or leaves state.elevenLabsApiKey as undefined when omitted.",
+      "_triage_reason": "Verified in SpeechProvider.reducer.js lines 50-53; truthiness check ignores empty string '' and fails to normalize undefined for upgrading users."
+    },
+    {
+      "explanation": "`ELEVENLABS_DEFAULT_TIMEOUT` (`10000`) was added to `src/constants.js` and imported (alongside `ELEVENLABS_API_BASE_URL`) into `src/api/api.js` where neither constant is used, while `src/providers/SpeechProvider/engine/elevenlabs.js` executes `fetch()` in both `getElevenLabsVoices()` and `synthesizeSpeechElevenLabs()` without any timeout/abort handling. On stalled or flaky mobile/web connections, ElevenLabs requests can hang indefinitely until the platform TCP timeout expires.",
+      "file": "src/providers/SpeechProvider/engine/elevenlabs.js",
+      "line_hint": "getElevenLabsVoices (lines 27-33), synthesizeSpeechElevenLabs (lines 53-71); src/api/api.js (lines 10-11)",
+      "severity": "minor",
+      "suggested_fix": "Remove the unused `ELEVENLABS_API_BASE_URL` and `ELEVENLABS_DEFAULT_TIMEOUT` imports from `src/api/api.js`. Import `ELEVENLABS_DEFAULT_TIMEOUT` in `src/providers/SpeechProvider/engine/elevenlabs.js` and wrap both `fetch()` calls with an `AbortController` and `setTimeout` (avoiding `AbortSignal.timeout`, which is unsupported on Chromium 93 / Windows Electron), clearing the timer in a `finally` block.",
+      "title": "`ELEVENLABS_DEFAULT_TIMEOUT` is unused in `elevenlabs.js` (and dead imports added in `api.js`)",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "ELEVENLABS_DEFAULT_TIMEOUT (10000) is exported in src/constants.js and imported unused in src/api/api.js (lines 10-11), while getElevenLabsVoices() (lines 27-33) and synthesizeSpeechElevenLabs() (lines 53-71) in elevenlabs.js call fetch() with no AbortController/timeout -> stalled ElevenLabs requests hang until the platform TCP timeout instead of aborting after 10s.",
+      "_triage_reason": "Verified across constants.js, api.js, and elevenlabs.js: timeout constant was defined and mis-imported in api.js, leaving ElevenLabs network calls without request timeouts."
+    },
+    {
+      "explanation": "In `Speech.container.js`, `render()` destructures `elevenLabsApiKey` from `speech.options` (`options: { voiceURI, pitch, rate, elevenLabsApiKey }`), whereas `SpeechProvider.reducer.js`, `mapStateToProps`, and `updateSettings` store it directly on `state.speech.elevenLabsApiKey` (not inside `speech.options`). As a result, the destructured `elevenLabsApiKey` in `render()` is always `undefined` (and currently unused).",
+      "file": "src/components/Settings/Speech/Speech.container.js",
+      "line_hint": "render (line 133)",
+      "severity": "minor",
+      "suggested_fix": "Remove `elevenLabsApiKey` from the `speech.options` destructuring in `render()` and read it from `this.props.elevenLabsApiKey` (or `this.props.speech.elevenLabsApiKey`) when passing it to `<Speech />`.",
+      "title": "`elevenLabsApiKey` is destructured from `speech.options` instead of `speech` in `SpeechContainer.render`",
+      "category": "nit",
+      "scope": "introduced_by_pr",
+      "failure_trace": "SpeechContainer.render() in src/components/Settings/Speech/Speech.container.js (line 133) destructures elevenLabsApiKey from speech.options ({ voiceURI, pitch, rate, elevenLabsApiKey }), whereas SpeechProvider.reducer.js and mapStateToProps store it on speech.elevenLabsApiKey -> local variable elevenLabsApiKey is always undefined (and currently unused).",
+      "_triage_reason": "Verified in Speech.container.js line 133; harmless today only because the destructured variable is unused, so classified as a nit."
+    },
+    {
+      "explanation": "ElevenLabs' `GET /v2/voices` endpoint is paginated (`{ voices, has_more, next_page_token }` with a default page size of 10). `getElevenLabsVoices()` requests `/v2/voices` without a `page_size` parameter and does not follow `has_more` / `next_page_token`, so users with more than 10 available voices (standard premade voices plus custom/cloned voices) will receive a truncated voice list.",
+      "file": "src/providers/SpeechProvider/engine/elevenlabs.js",
+      "line_hint": "getElevenLabsVoices (lines 27-40)",
+      "severity": "minor",
+      "suggested_fix": "Request a larger page size (e.g., `?page_size=100`) and iterate through `next_page_token` while `data.has_more` is true (with a reasonable page cap) so all voices are returned.",
+      "title": "`getElevenLabsVoices()` only fetches the first page of `/v2/voices`",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "User with >10 ElevenLabs voices calls getElevenLabsVoices() -> src/providers/SpeechProvider/engine/elevenlabs.js line 27 fetches `${ELEVENLABS_API_BASE_URL}/v2/voices` with no page_size query param and ignores data.has_more / data.next_page_token (lines 39-40) -> returns only the first page (default 10 voices) and truncates the rest.",
+      "_triage_reason": "Verified in elevenlabs.js lines 27-40; ElevenLabs /v2/voices is paginated with a default page size of 10 and requires page_size / next_page_token handling."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 17015,
+    "est_output_tokens_flash": 1157,
+    "est_input_tokens_pro": 14516,
+    "est_output_tokens_pro": 2073,
+    "high_risk_escalated": true
+  },
+  "trace": {
+    "posthoc_dropped_fps": 0
+  }
+}

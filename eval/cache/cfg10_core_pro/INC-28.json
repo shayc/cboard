@@ -1,0 +1,33 @@
+{
+  "case_id": "INC-28",
+  "pr_number": 2086,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg10_core_pro",
+  "findings": [
+    {
+      "explanation": "In `src/components/PremiumFeature/PremiumRequiredModal.js`, `dialogText.title` references `messages.tryPeriodFinishTitle` and `messages.featureBlockedTitle`, whereas `src/components/PremiumFeature/PremiumFeature.messages.js` defines those keys as `tryPeriodFinishTittle` and `featureBlockedTittle`. Both `messages.tryPeriodFinishTitle` and `messages.featureBlockedTitle` evaluate to `undefined`, so `<FormattedMessage {...undefined} />` is rendered without an `id` or `defaultMessage`. When `PremiumRequiredModal` opens (which now happens whenever a non-subscribed user in a paid region unlocks the board via `BoardContainer.handleLockClick` or triggers a premium feature), `react-intl` throws an uncaught render error (`An id must be provided to format a message`), crashing the app to a blank screen.",
+      "file": "src/components/PremiumFeature/PremiumRequiredModal.js",
+      "line_hint": "L25-L29 (PremiumRequiredModal)",
+      "severity": "critical",
+      "suggested_fix": "Reference the existing message keys `messages.tryPeriodFinishTittle` and `messages.featureBlockedTittle` in `PremiumRequiredModal.js` (preserving the existing translation IDs in `PremiumFeature.messages.js`):\n\n```js\n  const dialogText = {\n    title: showTryPeriodFinishedMessages ? (\n      <FormattedMessage {...messages.tryPeriodFinishTittle} />\n    ) : (\n      <FormattedMessage {...messages.featureBlockedTittle} />\n    ),\n    body: <FormattedMessage {...messages.unlockBoardText} />\n  };\n```",
+      "title": "Misspelled message keys in PremiumRequiredModal crash the app when opened",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "Non-subscribed user in a paid region clicks lock/unlock in BoardContainer.handleLockClick (src/components/Board/Board.container.js) -> showPremiumRequired({ showTryPeriodFinishedMessages: true }) opens PremiumRequiredModal -> src/components/PremiumFeature/PremiumRequiredModal.js L25-L29 evaluates <FormattedMessage {...messages.tryPeriodFinishTitle} /> (or messages.featureBlockedTitle when false), where both properties are undefined because src/components/PremiumFeature/PremiumFeature.messages.js L4-L11 defines tryPeriodFinishTittle and featureBlockedTittle -> react-intl throws during render because FormattedMessage has no id/defaultMessage, crashing the app.",
+      "_triage_reason": "Confirmed directly in the diff: PremiumRequiredModal.js was modified to reference messages.tryPeriodFinishTitle and messages.featureBlockedTitle, whereas PremiumFeature.messages.js still defines tryPeriodFinishTittle and featureBlockedTittle. Spreading undefined into <FormattedMessage> crashes react-intl when the modal renders."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 24926,
+    "est_output_tokens_flash": 678,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg5_review_md",
+    "posthoc_dropped_fps": 0
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "case_id": "INC-10",
+  "pr_number": 2015,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg0_baseline_anon",
+  "findings": [
+    {
+      "explanation": "`initElevenLabsEngine()` calls `getStore().getState()` synchronously at module import time when `tts.js` is evaluated (unlike `getStateVoices()` and `getConnectionStatus()`, which only call `getStore()` inside runtime methods). If `tts.js` is imported before `configureStore()` initializes the store (e.g., via `SpeechProvider.actions.js` -> `tts.js` during initial module loading), `getStore()` returns `undefined`, throwing a `TypeError` and crashing the app to a blank screen on startup. Furthermore, even if the store exists at module load time, `redux-persist` rehydration and `LOGIN_SUCCESS` have not run yet, and `SpeechContainer.componentDidMount()` in `src/components/Settings/Speech/Speech.container.js` was left empty despite the PR description, so a stored `elevenLabsApiKey` is never loaded into `elevenLabsEngine` on startup or login.",
+      "file": "src/providers/SpeechProvider/tts.js",
+      "line_hint": "initElevenLabsEngine (lines 53-62, 85)",
+      "severity": "critical",
+      "suggested_fix": "Remove the top-level `initElevenLabsEngine()` call from `tts.js`. Guard `getStore()` inside `initElevenLabsEngine()` and invoke initialization after store rehydration / `LOGIN_SUCCESS` (or in `Speech.container.js` `componentDidMount` and app/auth initialization) once `state.speech.elevenLabsApiKey` has been populated.",
+      "title": "Top-level getStore() call at module load risks startup crash and misses persisted/logged-in API key"
+    },
+    {
+      "explanation": "Two issues in the request payload cause `POST /v1/text-to-speech/${voiceId}` requests to fail: (1) `model_id` defaults to `'elevenlabs_multilingual_v2'`, which is not a valid ElevenLabs model ID (ElevenLabs model IDs use the `eleven_` prefix, i.e., `'eleven_multilingual_v2'`); (2) `voice_settings` unconditionally sends `{ stability: settings.stability, similarity_boost: settings.similarity_boost, style: settings.style }`. When `settings` is `{}` (the default), `JSON.stringify` strips all `undefined` fields and sends `\"voice_settings\": {}`, which fails ElevenLabs request validation because `stability` and `similarity_boost` are required whenever `voice_settings` is present.",
+      "file": "src/providers/SpeechProvider/engine/elevenlabs.js",
+      "line_hint": "ElevenLabsEngine.synthesizeSpeechElevenLabs (lines 61-69)",
+      "severity": "major",
+      "suggested_fix": "Change the default `model_id` to `'eleven_multilingual_v2'`, and only include `voice_settings` in the JSON payload when valid voice settings (such as `stability` and `similarity_boost`) are provided.",
+      "title": "Invalid default model_id and empty voice_settings break ElevenLabs TTS synthesis"
+    },
+    {
+      "explanation": "When a user clears their API key (`handleUpdateElevenLabsApiKey('')` in `Speech.container.js`), `changeElevenLabsApiKey('')` updates Redux state to `''` and `tts.reinitializeElevenLabs()` calls `initElevenLabsEngine()`. Because `if (elevenLabsApiKey)` is falsy for `''`, `initElevenLabsEngine()` returns without calling `elevenLabsEngine.reset()`, leaving the previous API key cached in `elevenLabsEngine.apiKey` in memory and still sent on subsequent API calls. Additionally, `isInitialized()` in `elevenlabs.js` only checks `this.apiKey !== null` (returning `true` for `''` or `undefined`), and `LOGIN_SUCCESS` in `SpeechProvider.reducer.js` uses truthiness (`speech && speech.elevenLabsApiKey ? ... : state.elevenLabsApiKey`), so an empty string saved on the server will not clear a locally stored key.",
+      "file": "src/providers/SpeechProvider/tts.js",
+      "line_hint": "initElevenLabsEngine (lines 53-62); also src/providers/SpeechProvider/engine/elevenlabs.js isInitialized (lines 12-14) and src/providers/SpeechProvider/SpeechProvider.reducer.js LOGIN_SUCCESS (lines 50-53)",
+      "severity": "major",
+      "suggested_fix": "In `initElevenLabsEngine()`, call `elevenLabsEngine.reset()` when `!elevenLabsApiKey`. Update `ElevenLabsEngine.isInitialized()` to return `Boolean(this.apiKey)`, and in `SpeechProvider.reducer.js` `LOGIN_SUCCESS` check `speech && speech.elevenLabsApiKey !== undefined` instead of truthiness.",
+      "title": "Clearing ElevenLabs API key does not reset elevenLabsEngine in memory"
+    },
+    {
+      "explanation": "`src/api/api.js` imports `ELEVENLABS_API_BASE_URL` and `ELEVENLABS_DEFAULT_TIMEOUT` from `../constants`, neither of which is referenced in `api.js` (nor is `ELEVENLABS_DEFAULT_TIMEOUT` used in `elevenlabs.js` to enforce a request timeout). Additionally, in `SpeechContainer.render()`, `elevenLabsApiKey` is destructured from `this.props.speech.options`, whereas the reducer stores it at `state.speech.elevenLabsApiKey` (not inside `options`), and `mapStateToProps` also maps `elevenLabsApiKey` directly onto props without using it or declaring it in `propTypes`.",
+      "file": "src/api/api.js",
+      "line_hint": "lines 10-11; also src/components/Settings/Speech/Speech.container.js render (lines 130-136) and mapStateToProps (line 179)",
+      "severity": "minor",
+      "suggested_fix": "Remove the unused `ELEVENLABS_API_BASE_URL` and `ELEVENLABS_DEFAULT_TIMEOUT` imports from `src/api/api.js` (and wire `ELEVENLABS_DEFAULT_TIMEOUT` into `elevenlabs.js` with `AbortController` if timeouts are intended). Remove the incorrect `elevenLabsApiKey` destructuring from `speech.options` in `SpeechContainer.render()` and clean up `mapStateToProps`/`propTypes`.",
+      "title": "Unused ElevenLabs imports in api.js and wrong destructuring path in SpeechContainer.render"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 12324,
+    "est_output_tokens_flash": 1351,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

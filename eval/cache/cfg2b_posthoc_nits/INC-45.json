@@ -1,0 +1,64 @@
+{
+  "case_id": "INC-45",
+  "pr_number": 2244,
+  "kind": "incident",
+  "severity": "minor",
+  "config_id": "cfg2b_posthoc_nits",
+  "findings": [
+    {
+      "explanation": "`storeRemoteImage` records every URL it processes in a module-level `handled` `Set` and returns early on future calls whenever `handled.has(url)` is true. However, `logout()` calls `clearCachedMedia()` (which deletes everything from the `cached` store in IndexedDB) without clearing `handled`, and `evict()` in `imageCache.ts` likewise deletes LRU entries from IndexedDB without removing their URLs from `handled`. In a single-page app session where a user logs out and logs back in without a full page reload, or revisits a board after an image was evicted, `storeRemoteImage` skips re-caching those URLs, leaving them missing from IndexedDB when the device later goes offline.",
+      "file": "src/idb/media/remoteImageLoader.ts",
+      "line_hint": "handled / storeRemoteImage (and clearCachedMedia / evict in src/idb/media/imageCache.ts)",
+      "severity": "major",
+      "suggested_fix": "Clear `handled` when `clearCachedMedia()` runs and remove evicted URLs from `handled` in `evict()`, or limit `handled` to in-flight URLs and permanent non-retryable failures (since `storeRemoteImage` already checks `await getCachedImage(url)` before fetching) and clear it on logout.",
+      "title": "In-memory `handled` set is never cleared on logout or eviction, breaking subsequent offline caching",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "`remoteImageLoader.ts` tracks processed URLs in a module-level `handled` Set that is never cleared by `clearCachedMedia()` on logout or by `evict()` in `imageCache.ts`. After logging out and back in without a reload or after LRU eviction, `storeRemoteImage` skips re-caching those URLs, breaking offline image rendering. Both files and the `logout()` call were introduced by this PR."
+    },
+    {
+      "explanation": "`putCachedImage` runs `evict()` and `store()` in two separate IndexedDB transactions (`await evict(...); await store(...);`). When a board with multiple uncached remote symbols loads, `SymbolImage` triggers `putCachedImage` concurrently for each symbol. Multiple `evict` transactions can execute before the preceding `store` transactions commit, reading a `meta.totalBytes` value that excludes the pending `store` writes, skipping necessary evictions, and pushing the cache past `budget`. Similarly, `clearCachedMedia()` (or an in-flight `fetch()` in `storeRemoteImage`) can interleave with `putCachedImage` on logout and leave stale entries or an inaccurate `totalBytes` count.",
+      "file": "src/idb/media/imageCache.ts",
+      "line_hint": "putCachedImage / evict / store / clearCachedMedia",
+      "severity": "minor",
+      "suggested_fix": "Serialize `putCachedImage` and `clearCachedMedia` through a module-level promise queue (while keeping `evict` and `store` as separate transactions), and track a clear/logout counter so an in-flight `storeRemoteImage` fetch does not write to the cache after `clearCachedMedia()` has been called.",
+      "title": "Concurrent `putCachedImage` calls interleave `evict` and `store` transactions and can exceed the budget",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "In `src/idb/media/imageCache.ts` (added in this PR), `putCachedImage` runs `evict()` and `store()` in separate unserialized transactions. Concurrent calls read stale `meta.totalBytes` before prior `store()` commits, exceeding the storage budget and corrupting `totalBytes`, and `clearCachedMedia()` can similarly race with in-flight writes."
+    },
+    {
+      "explanation": "`db.ts` exports a single module-level `dbPromise` created at import time, while its `blocking()` and `terminated()` handlers set `openedDB = null` (and close `openedDB` on `blocking()`). If another tab triggers a schema upgrade or the browser terminates the IndexedDB connection, `dbPromise` remains resolved to the closed `IDBPDatabase` instance. Every subsequent `await dbPromise` in `imageCache.ts` will fail with `InvalidStateError` for the rest of the session.",
+      "file": "src/idb/media/db.ts",
+      "line_hint": "dbPromise / blocking / terminated",
+      "severity": "minor",
+      "suggested_fix": "Replace the static `dbPromise` export with a `getMediaDB()` helper that caches the open promise, resets it to `null` inside `blocking()` and `terminated()` (and on open failure if appropriate), and reopens the database on the next call.",
+      "title": "`dbPromise` is never reopened after `blocking()` or `terminated()` closes the database connection",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "In `src/idb/media/db.ts` (added in this PR), `blocking()` and `terminated()` close/clear `openedDB`, but the exported `dbPromise` remains resolved to the closed `IDBPDatabase` instance, causing subsequent IndexedDB operations in `imageCache.ts` to fail with `InvalidStateError`."
+    },
+    {
+      "explanation": "Previously, `Symbol` checked `getArasaacDB().getImageById(keyPath)` before falling back to `image`, so users who downloaded the offline ARASAAC pack served those images from IndexedDB without network requests. In `SymbolImage`, `showStoredImage` is now only called on mount when `!image && keyPath`, and otherwise only on `<img>` `onError`. For tiles that have both a remote `image` URL and a `keyPath` stored in `arasaacDB`, online renders now fetch from the network first (stalling until timeout on captive/dead networks) and `handleLoad` calls `storeRemoteImage(image)` without checking `arasaacDB`, duplicating already-stored ARASAAC images into `cboard-media`.",
+      "file": "src/components/Board/Symbol/Symbol.js",
+      "line_hint": "SymbolImage / showStoredImage / handleLoad",
+      "severity": "minor",
+      "suggested_fix": "When `keyPath` is present, check `getArasaacDB().getImageById(keyPath)` proactively (or before calling `storeRemoteImage(image)` in `handleLoad`) so installed offline ARASAAC pack assets are used directly and not duplicated in `cboard-media`.",
+      "title": "`SymbolImage` bypasses installed offline ARASAAC DB when `image` is set and duplicates those images into `cboard-media`",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "In `src/components/Board/Symbol/Symbol.js`, the base commit proactively checked `getArasaacDB().getImageById(keyPath)` before falling back to `image`. This PR changed `SymbolImage` to only check stored images on mount when `!image && keyPath` (and otherwise only on `onError`), causing tiles with both `image` and `keyPath` to fetch over the network first and duplicate installed offline ARASAAC assets into `cboard-media`."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 33786,
+    "est_output_tokens_flash": 1625,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg0_baseline"
+  }
+}

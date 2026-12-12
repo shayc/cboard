@@ -1,0 +1,74 @@
+{
+  "case_id": "INC-42",
+  "pr_number": 952,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg0_baseline",
+  "findings": [
+    {
+      "explanation": "In Speech.container.js, `const voice = voices.find(v => voiceURI === v.voiceURI)` returns `undefined` when `voices` is empty (e.g., `EMPTY_VOICES`) or the saved `voiceURI` is not present (e.g., offline with a previously selected cloud voice). Although `getVoiceLabel(voice)` in Speech.component.js guards against `!voice`, the Pitch and Rate `ListItem` and `Slider` components unconditionally read `voice.voiceSource === 'cloud'`, which throws `TypeError: Cannot read property 'voiceSource' of undefined` and crashes the Speech settings view. `Speech.component.js` also declares `voice: PropTypes.object.isRequired`.",
+      "file": "src/components/Settings/Speech/Speech.component.js",
+      "line_hint": "propTypes / Speech component (Pitch & Rate ListItem and Slider disabled props)",
+      "severity": "major",
+      "suggested_fix": "Change `voice: PropTypes.object` (optional) and guard all accesses to `voice.voiceSource`, e.g. `disabled={Boolean(voice && voice.voiceSource === 'cloud')}`.",
+      "title": "Speech settings crashes when selected voice is undefined"
+    },
+    {
+      "explanation": "In `updateLangSpeechStatus`, `voiceURI` is initialized to `''` before checking `if (uris.includes(voiceURI))`. Because `uris` contains non-empty voice URIs, `uris.includes('')` is false, so `getState().speech.options.voiceURI` is never read and the user's saved voice preference is always overwritten by `getVoiceURI(lang, voices)` on mount (`SpeechProvider.container.js`) and when switching TTS engines.",
+      "file": "src/providers/SpeechProvider/SpeechProvider.actions.js",
+      "line_hint": "updateLangSpeechStatus",
+      "severity": "major",
+      "suggested_fix": "Initialize `let voiceURI = getState().speech.options.voiceURI;` and fall back only when it is missing from `uris`: `if (!uris.includes(voiceURI)) { voiceURI = getVoiceURI(lang, voices); }`.",
+      "title": "Saved voiceURI is always overwritten in updateLangSpeechStatus"
+    },
+    {
+      "explanation": "In `src/i18n.js`, `getVoiceURI` replaced exact matching (`voice.lang === language`) with a 2-letter prefix match (`voice.lang.substring(0, 2) === language.substring(0, 2)`). When multiple regional voices exist for a language (e.g., `en-AU`, `en-GB`, `en-US` or `es-AR`, `es-ES`), it always selects the first matching prefix even when an exact locale voice exists. In addition, `SpeechProvider.reducer.js` (`CHANGE_LANG`) only updates `voiceURI` when `state.options.lang.substring(0, 2) !== action.lang.substring(0, 2)`, so switching between regional variants (such as `en-US` to `en-GB`) keeps the previous regional voice.",
+      "file": "src/i18n.js",
+      "line_hint": "getVoiceURI (and CHANGE_LANG in src/providers/SpeechProvider/SpeechProvider.reducer.js)",
+      "severity": "major",
+      "suggested_fix": "In `getVoiceURI`, attempt an exact match `nVoices.find(voice => voice.lang === language)` first and only fall back to the 2-letter prefix match if no exact match is found. In `CHANGE_LANG`, update `voiceURI` whenever `state.options.lang !== action.lang`.",
+      "title": "Voice selection ignores exact regional locale matches when switching languages"
+    },
+    {
+      "explanation": "Three issues break TTS engine error recovery: (1) `Language.component.js` removed `await` from `onSetTtsEngine(...)` inside `handleTtsEngineChange` and `handleTtsErrorDialogClose`, so `try/catch` cannot catch async failures; (2) `Language.container.js` (`handleSetTtsEngine`) catches errors and only logs `console.error(err.message)` without rethrowing, making the error dialog (`openTtsEngineError`) and loading reset in `Language.component.js` unreachable; (3) `SpeechProvider.actions.js` (`setTtsEngine`) dispatches `receiveTtsEngine(ttsEngineName)` before checking `if (!voices.length)`, persisting an invalid engine in Redux state even when it throws.",
+      "file": "src/components/Settings/Language/Language.component.js",
+      "line_hint": "handleTtsEngineChange / handleTtsErrorDialogClose (and Language.container.js handleSetTtsEngine, SpeechProvider.actions.js setTtsEngine)",
+      "severity": "major",
+      "suggested_fix": "Dispatch `receiveTtsEngine(ttsEngineName)` in `setTtsEngine` only after validating `voices.length > 0`, rethrow errors in `LanguageContainer.handleSetTtsEngine`, and `await onSetTtsEngine(...)` in `Language.component.js`.",
+      "title": "TTS engine switch errors are swallowed and leave UI/state inconsistent"
+    },
+    {
+      "explanation": "`AZURE_SPEECH_SUBSCR_KEY` has a hardcoded Azure Cognitive Services subscription key fallback (`'[REDACTED_AZURE_SPEECH_KEY]'`) directly in client-side source code and sends it in the `Ocp-Apim-Subscription-Key` header from `src/api/api.js`. Because this is shipped in the public frontend bundle, anyone can extract the key and use the Azure Speech quota.",
+      "file": "src/constants.js",
+      "line_hint": "AZURE_SPEECH_SUBSCR_KEY (and src/api/api.js getAzureVoices)",
+      "severity": "major",
+      "suggested_fix": "Remove the hardcoded subscription key literal from client code and obtain short-lived Azure Speech authorization tokens via the backend API instead of exposing the subscription key in the frontend bundle.",
+      "title": "Hardcoded Azure Speech subscription key exposed in client bundle"
+    },
+    {
+      "explanation": "In `Board.container.js` (`mapStateToProps`), `offlineVoiceAlert` uses `speech.voices.length` directly in a `&&` chain (`!isConnected && speech.voices.length && currentVoice && currentVoice.voiceSource === 'cloud'`). When offline with `speech.voices.length === 0`, `offlineVoiceAlert` evaluates to `0`, which fails `PropTypes.bool` in `Board.component.js` and renders a stray `\"0\"` text node in `{offlineVoiceAlert && (<Alert ... />)}`. Similarly, `{langVoices.length && (<Menu ... />)}` in `Speech.component.js` renders `\"0\"` when `langVoices` is empty.",
+      "file": "src/components/Board/Board.container.js",
+      "line_hint": "mapStateToProps offlineVoiceAlert (and Speech.component.js langVoices.length)",
+      "severity": "minor",
+      "suggested_fix": "Convert both conditions to booleans: `Boolean(!isConnected && speech.voices.length && currentVoice && currentVoice.voiceSource === 'cloud')` in `Board.container.js` and `langVoices.length > 0` in `Speech.component.js`.",
+      "title": "Numeric 0 rendered in JSX when voices list is empty"
+    },
+    {
+      "explanation": "`getVoices` creates `new RegExp('^[a-zA-Z]{2,}-$', 'g')` and calls `regex.test(voice.lang)` inside `pvoices.filter(...)`. With the global `'g'` flag, each match advances `regex.lastIndex` past index 0, causing the subsequent `regex.test(...)` call on the next consecutive invalid voice to fail to match `^` and reset `lastIndex` to 0, allowing every second consecutive invalid voice through.",
+      "file": "src/providers/SpeechProvider/SpeechProvider.actions.js",
+      "line_hint": "getVoices",
+      "severity": "minor",
+      "suggested_fix": "Remove the `'g'` flag (`const regex = /^[a-zA-Z]{2,}-$/`) and ensure `voice.lang` is checked safely (e.g., `!(voice.lang && regex.test(voice.lang))`).",
+      "title": "Global regex flag causes alternating invalid voices to bypass filter in getVoices"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 19750,
+    "est_output_tokens_flash": 1738,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

@@ -1,0 +1,29 @@
+{
+  "case_id": "INC-28",
+  "pr_number": 2086,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "In `src/components/PremiumFeature/PremiumRequiredModal.js`, `dialogText.title` was changed to reference `messages.tryPeriodFinishTitle` and `messages.featureBlockedTitle`, but in `src/components/PremiumFeature/PremiumFeature.messages.js` those message keys are still spelled `tryPeriodFinishTittle` and `featureBlockedTittle` (with two `t`s). Both property lookups evaluate to `undefined`, so `<FormattedMessage {...messages.tryPeriodFinishTitle} />` and `<FormattedMessage {...messages.featureBlockedTitle} />` render without an `id` or `defaultMessage`. When `PremiumRequiredModal` opens (such as when unlocking a board in `BoardContainer.handleLockClick` while `isSubscriptionRequired` is true, or when activating a gated feature), `react-intl` throws an error for the missing message `id`, crashing the React tree to a blank screen.",
+      "file": "src/components/PremiumFeature/PremiumRequiredModal.js",
+      "line_hint": "dialogText (lines 25-29)",
+      "severity": "critical",
+      "suggested_fix": "Reference `messages.tryPeriodFinishTittle` and `messages.featureBlockedTittle` in `src/components/PremiumFeature/PremiumRequiredModal.js`, or rename the JS object keys in `src/components/PremiumFeature/PremiumFeature.messages.js` to `tryPeriodFinishTitle` and `featureBlockedTitle` while preserving the existing translation `id` strings (`cboard.components.PremiumFeature.tryPeriodFinishTittle` and `cboard.components.PremiumFeature.featureBlockedTittle`) so existing translations are not broken.",
+      "title": "Undefined message descriptors passed to FormattedMessage in PremiumRequiredModal crash modal rendering"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 41085,
+    "est_output_tokens_flash": 1121,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 2,
+    "post_verifier_count": 1
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "case_id": "INC-51",
+  "pr_number": 1672,
+  "kind": "incident",
+  "severity": "minor",
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [
+    {
+      "category": "bug",
+      "explanation": "In Navigation.component.js, the Quiet Builder mode <Switch> binds `checked={this.state.enableQuietBuilderMode}`, whereas `Navigation` initializes `this.state` from `props.navigationSettings` (which uses `quietBuilderMode`), `App.reducer.js` stores `quietBuilderMode`, and `toggleQuietBuilderMode` toggles `this.state.quietBuilderMode`. Because `this.state.enableQuietBuilderMode` is always `undefined`, the switch never reflects the persisted `quietBuilderMode` setting and does not visually toggle in sync with `this.state.quietBuilderMode` (remaining an uncontrolled component). Additionally, existing users with persisted Redux state will not have `quietBuilderMode` defined, so falling back with `|| false` (as done for `liveMode` and `improvePhraseActive`) avoids transitioning `checked` from `undefined` to a boolean.",
+      "file": "src/components/Settings/Navigation/Navigation.component.js",
+      "line_hint": "render() around lines 285-303 (Switch checked prop)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Change `checked={this.state.enableQuietBuilderMode}` to `checked={this.state.quietBuilderMode || false}`.",
+      "title": "Quiet Builder mode Switch binds to wrong state property `enableQuietBuilderMode`"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 8727,
+    "est_output_tokens_flash": 321,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

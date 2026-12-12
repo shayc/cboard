@@ -1,0 +1,118 @@
+{
+  "case_id": "INC-42",
+  "pr_number": 952,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [
+    {
+      "category": "bug",
+      "explanation": "In `updateLangSpeechStatus`, `let voiceURI = '';` is initialized to an empty string before evaluating `if (uris.includes(voiceURI))`. Because `uris` contains non-empty voice URIs, `uris.includes('')` is false, so `getVoiceURI(lang, voices)` always runs and overwrites the user's saved/selected `getState().speech.options.voiceURI` on mount and TTS engine changes even when that voice is available. Conversely, if `uris` ever contained `''`, the `if` branch would assign `getState().speech.options.voiceURI` without checking whether it exists in `uris`.",
+      "file": "src/providers/SpeechProvider/SpeechProvider.actions.js",
+      "line_hint": "updateLangSpeechStatus (let voiceURI = ''; if (uris.includes(voiceURI)))",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Read the current voiceURI from state before checking `uris.includes`:\n```js\nconst currentVoiceURI = getState().speech.options.voiceURI;\nconst voiceURI = uris.includes(currentVoiceURI)\n  ? currentVoiceURI\n  : getVoiceURI(lang, voices);\ndispatch(changeVoice(voiceURI, lang));\n```",
+      "title": "updateLangSpeechStatus resets selected voiceURI because it checks uris.includes('')"
+    },
+    {
+      "category": "bug",
+      "explanation": "In `Speech.container.js`, `const voice = voices.find(v => voiceURI === v.voiceURI);` evaluates to `undefined` when `voices` is empty, `voiceURI` is `EMPTY_VOICES`, or the saved voice is unavailable. Although `getVoiceLabel(voice)` in `Speech.component.js` guards against `!voice`, the four `disabled={voice.voiceSource === 'cloud' ? true : false}` props added to the Pitch and Rate `ListItem` and `Slider` components access `voice.voiceSource` unconditionally, throwing a `TypeError` and crashing the Speech settings screen. Additionally, `voice: PropTypes.object.isRequired` logs a PropTypes warning when `voice` is `undefined`.",
+      "file": "src/components/Settings/Speech/Speech.component.js",
+      "line_hint": "Speech (ListItem/Slider disabled={voice.voiceSource === 'cloud' ? true : false}, propTypes.voice)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Guard `voice` before reading `voiceSource`: `disabled={Boolean(voice && voice.voiceSource === 'cloud')}` and change `voice: PropTypes.object.isRequired` to `voice: PropTypes.object`.",
+      "title": "Speech settings crashes when voice is undefined due to unguarded voice.voiceSource access"
+    },
+    {
+      "category": "bug",
+      "explanation": "In `Language.component.js`, `await` was removed from `onSetTtsEngine(event.target.value)` inside `handleTtsEngineChange`'s `try/catch` block, so rejections from the async `onSetTtsEngine` callback are never caught to revert `this.state.ttsEngine`, clear `loading`, or open the error dialog. At the same time, `handleSetTtsEngine` in `Language.container.js` catches errors from `setTtsEngine`/`getVoices`/`updateLangSpeechStatus` and only calls `console.error(err.message)` without rethrowing, leaving the UI stuck in a loading state on failure. `handleTtsErrorDialogClose` also removed `await` before `onSetTtsEngine(this.props.ttsEngine.name)`.",
+      "file": "src/components/Settings/Language/Language.component.js",
+      "line_hint": "handleTtsEngineChange, handleTtsErrorDialogClose (and Language.container.js handleSetTtsEngine)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Rethrow errors in `handleSetTtsEngine` in `Language.container.js` (`catch (err) { console.error(err.message); throw err; }`) and restore `await onSetTtsEngine(...)` in both `handleTtsEngineChange` and `handleTtsErrorDialogClose` in `Language.component.js`.",
+      "title": "Missing await and swallowed errors break TTS engine failure handling and leave loading state stuck"
+    },
+    {
+      "category": "bug",
+      "explanation": "`AZURE_SPEECH_SUBSCR_KEY` has a hardcoded fallback subscription key (`'[REDACTED_AZURE_SPEECH_KEY]'`) bundled into client-side code and sent directly in `Ocp-Apim-Subscription-Key` headers. Anyone inspecting the client bundle or network traffic can extract this Cognitive Services subscription key and consume billable/rate-limited Azure Speech quota.",
+      "file": "src/constants.js",
+      "line_hint": "AZURE_SPEECH_SUBSCR_KEY",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Remove the hardcoded fallback subscription key from `src/constants.js`. Mint short-lived Azure Speech authorization tokens on the backend API (`cboard-api`) for clients, or require `REACT_APP_AZURE_SPEECH_KEY` via environment configuration without committing a live key in source control.",
+      "title": "Hardcoded Azure Speech subscription key exposed in client-side source code"
+    },
+    {
+      "category": "bug",
+      "explanation": "Replacing `voice.lang === language` with `voice.lang.substring(0, 2) === language.substring(0, 2)` in `getVoiceURI` drops exact locale preference and always picks the first voice sharing the 2-letter language prefix. With Azure voices (or any multi-region voice list where e.g. `en-AU` precedes `en-GB`/`en-US`, `fr-CA` precedes `fr-FR`, `es-AR` precedes `es-ES`, or `pt-PT` precedes `pt-BR`), selecting a regional language can choose the wrong dialect or script even when an exact locale match is present.",
+      "file": "src/i18n.js",
+      "line_hint": "getVoiceURI (nVoices.find)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Prefer an exact locale match first and fall back to the 2-letter prefix match only when no exact match exists:\n```js\nconst nVoice =\n  nVoices.find(voice => voice.lang === language) ||\n  nVoices.find(\n    voice => voice.lang.substring(0, 2) === language.substring(0, 2)\n  );\n```",
+      "title": "getVoiceURI drops exact locale matching in favor of first 2-letter prefix match"
+    },
+    {
+      "category": "bug",
+      "explanation": "In `Board.container.js`, `offlineVoiceAlert` is assigned `!isConnected && speech.voices.length && currentVoice && currentVoice.voiceSource === 'cloud'`. When offline (`!isConnected`) and `speech.voices.length === 0`, the expression evaluates to the number `0` (and `undefined` when `currentVoice` is missing). In `Board.component.js`, `{offlineVoiceAlert && (<Alert ... />)}` renders the literal text `\"0\"` above `CommunicatorToolbar` and triggers a `PropTypes.bool` warning.",
+      "file": "src/components/Board/Board.container.js",
+      "line_hint": "mapStateToProps (offlineVoiceAlert) and Board.component.js render",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Coerce `offlineVoiceAlert` to a boolean in `Board.container.js`:\n```js\nconst offlineVoiceAlert = Boolean(\n  !isConnected &&\n    speech.voices.length > 0 &&\n    currentVoice &&\n    currentVoice.voiceSource === 'cloud'\n);\n```",
+      "title": "offlineVoiceAlert can evaluate to 0 and render '0' in Board UI"
+    },
+    {
+      "category": "bug",
+      "explanation": "In `getVoices()`, `const regex = new RegExp('^[a-zA-Z]{2,}-$', 'g');` is tested against each voice with `regex.test(voice.lang)` inside `.filter()`. Because the global (`g`) flag mutates `regex.lastIndex` on every match, matching one invalid voice leaves `lastIndex > 0` so the next consecutive invalid voice in `pvoices` fails `regex.test(...)` and slips through the filter.",
+      "file": "src/providers/SpeechProvider/SpeechProvider.actions.js",
+      "line_hint": "getVoices (const regex = new RegExp('^[a-zA-Z]{2,}-$', 'g'))",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Remove the `'g'` flag (e.g. `const regex = /^[a-zA-Z]{2,}-$/;` or `new RegExp('^[a-zA-Z]{2,}-$')`) and guard against undefined `voice.lang`.",
+      "title": "Stateful global RegExp in getVoices filter allows consecutive invalid voices through"
+    },
+    {
+      "category": "bug",
+      "explanation": "In `Speech.component.js`, `{langVoices.length && (<Menu ... />)}` renders the literal number `0` into the DOM when `langVoices` is empty. Additionally, `<Chip label=\"online\" size=\"small\" color=\"secondary\" />` uses a hardcoded English string `\"online\"` instead of a localized message.",
+      "file": "src/components/Settings/Speech/Speech.component.js",
+      "line_hint": "Speech ({langVoices.length && ...} and <Chip label=\"online\" ... />)",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Use `{langVoices.length > 0 && (<Menu ... />)}` and localize the `\"online\"` chip label via `Speech.messages.js` and `intl.formatMessage`.",
+      "title": "Speech renders '0' when langVoices is empty and hardcodes 'online' label"
+    },
+    {
+      "category": "nit",
+      "explanation": "An empty `async componentDidMount() {}` lifecycle method was added to `SpeechContainer`.",
+      "file": "src/components/Settings/Speech/Speech.container.js",
+      "line_hint": "async componentDidMount() {}",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Remove the empty `async componentDidMount() {}` method.",
+      "title": "Empty async componentDidMount left in SpeechContainer"
+    },
+    {
+      "category": "nit",
+      "explanation": "`SpeechProvider.messages.js` defines `male` and `female` translation messages, but it is never imported or used; `getVoices()` in `SpeechProvider.actions.js` instead formats Azure voice names using the raw untranslated `Gender` string from the API (`${DisplayName} (${voice.lang}) - ${Gender}`).",
+      "file": "src/providers/SpeechProvider/SpeechProvider.messages.js",
+      "line_hint": "defineMessages({ male, female })",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Either localize the gender label using `SpeechProvider.messages.js` in the UI/provider or remove the unused `SpeechProvider.messages.js` file.",
+      "title": "Unused SpeechProvider.messages.js while Azure voice Gender remains untranslated"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 19908,
+    "est_output_tokens_flash": 2383,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

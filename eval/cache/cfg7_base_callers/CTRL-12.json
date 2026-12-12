@@ -1,0 +1,51 @@
+{
+  "case_id": "CTRL-12",
+  "pr_number": 2133,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg7_base_callers",
+  "findings": [
+    {
+      "explanation": "In `BoardContainer.handleLockNotify`, the PIN dialog is only triggered when `pinLockEnabled && pinCode && pinCode.length === 4`. If `pinLockEnabled` is `true` while `pinCode` is missing or not 4 digits (e.g., from persisted/synced state or server settings), `handleLockNotify` falls back to the multi-click countdown, which then calls `handleLockClick`. However, `handleLockClick` enters the PIN branch on `if (pinLockEnabled && this.state.isLocked)` without checking `hasValidPinCode`, opening `PinDialog` with `pinError: true`. Because `PinDialog` disables submission unless `value.length === 4` and `handlePinSubmit` checks `this.state.pinAttempt === pinCode`, no 4-digit input can ever match a non-4-digit `pinCode`, leaving the user unable to unlock settings.",
+      "file": "src/components/Board/Board.container.js",
+      "line_hint": "handleLockClick (lines 793-808) and handleLockNotify (lines 935-955)",
+      "severity": "major",
+      "suggested_fix": "Check `hasValidPinCode` in `handleLockClick` (`if (pinLockEnabled && hasValidPinCode && this.state.isLocked)`) and use the same `/^\\d{4}$/` check in `handleLockNotify`, falling back to normal unlock if no valid 4-digit PIN is configured.",
+      "title": "Invalid or missing pinCode locks user out of unlocking when pinLockEnabled is true",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Real functional defect where an invalid or missing pinCode with pinLockEnabled=true permanently prevents the user from unlocking settings in PinDialog. Entirely introduced by the new PIN lock logic added in Board.container.js by this PR."
+    },
+    {
+      "explanation": "In `Navigation.component.js`, enabling `quickUnlockActive` disables the PIN lock switch and PIN input field in the UI (`disabled={this.state.quickUnlockActive}`), making it appear inactive and preventing the user from toggling it off while Quick Unlock is enabled. However, `toggleQuickUnlock` and `onSubmit` leave `pinLockEnabled: true` if a 4-digit PIN was previously saved. Back on the board, `handleLockNotify` handles `if (quickUnlockActive)` by calling `this.handleLockClick()`, which still checks `if (pinLockEnabled && this.state.isLocked)` without checking `!quickUnlockActive`, opening `PinDialog` instead of quick-unlocking.",
+      "file": "src/components/Settings/Navigation/Navigation.component.js",
+      "line_hint": "toggleQuickUnlock (lines 65-70) and onSubmit (lines 124-130); also Board.container.js handleLockClick/handleLockNotify",
+      "severity": "major",
+      "suggested_fix": "Skip PIN locking when `quickUnlockActive` is enabled in `BoardContainer.handleLockClick` (`if (pinLockEnabled && !quickUnlockActive && hasValidPinCode && this.state.isLocked)`), and/or clear `pinLockEnabled` when `quickUnlockActive` is saved in `Navigation.component.js`.",
+      "title": "Quick Unlock fails to bypass PIN lock when PIN lock was previously enabled",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Behavioral defect where enabling Quick Unlock leaves a previously saved pinLockEnabled=true intact and BoardContainer.handleLockClick still intercepts the unlock flow with PinDialog instead of quick-unlocking. Introduced by the new PIN lock UI and handleLockClick/handleLockNotify logic in this PR."
+    },
+    {
+      "explanation": "In `Navigation.component.js`, when the user turns on the PIN lock switch (`pinLockEnabled: true`) and leaves the PIN field empty or enters fewer than 4 digits, clicking Save runs `onSubmit`, which silently overrides `pinLockEnabled` to `false` (`navigationSettings.pinLockEnabled && hasValidPinCode`) and closes the dialog without warning or preventing submission. Additionally, the `TextField` `error` and `helperText` props only display when `pinCode?.length > 0`, so leaving the PIN blank gives no indication before or after saving that PIN lock was not enabled.",
+      "file": "src/components/Settings/Navigation/Navigation.component.js",
+      "line_hint": "onSubmit (lines 124-130) and TextField error/helperText (lines 360-375)",
+      "severity": "minor",
+      "suggested_fix": "Validate that a 4-digit PIN is entered before allowing `onSubmit` to close the dialog when `pinLockEnabled` is `true` (or show an error state for empty PINs and keep the dialog open until a valid 4-digit PIN is provided or PIN lock is turned off).",
+      "title": "Saving PIN lock without a 4-digit PIN silently disables PIN lock without user feedback",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Behavioral defect where saving Navigation settings with pinLockEnabled=true and an empty or incomplete PIN silently resets pinLockEnabled to false and closes the dialog without validation or user feedback. Introduced by the new PIN lock settings UI and onSubmit logic in Navigation.component.js in this PR."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 35413,
+    "est_output_tokens_flash": 1203,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

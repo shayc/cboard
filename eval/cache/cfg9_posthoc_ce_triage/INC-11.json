@@ -1,0 +1,33 @@
+{
+  "case_id": "INC-11",
+  "pr_number": 1990,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg9_posthoc_ce_triage",
+  "findings": [
+    {
+      "explanation": "`updateApiBoardSuccess` reuses `UPDATE_BOARD` when `isLocalUpdateNeeded` is true, and `UPDATE_BOARD` sets `lastEdited` via `resolveLastEdited(oldBoard, action.boardData)`. Because `resolveLastEdited` only preserves `newBoard.lastEdited` when `!oldDate || oldDate.isBefore(newDate)`, any API response whose `lastEdited` is equal to `oldBoard.lastEdited` (or earlier due to client/server clock skew) fails `oldDate.isBefore(newDate)` and falls back to `moment().format()`. This advances `localBoard.lastEdited` past the server's timestamp right after an API update, causing `reconcileBoards` (lines 62-72) to treat the synced local board as newer than the remote board. Additionally, `resolveLastEdited` does not check `.isValid()` on the `moment(...)` instances, so a non-empty invalid `newBoard.lastEdited` string with no `oldBoard.lastEdited` produces `\"Invalid date\"`.",
+      "file": "src/components/Board/Board.reducer.js",
+      "line_hint": "resolveLastEdited and case UPDATE_BOARD (lines 73-81, 163-167)",
+      "severity": "major",
+      "suggested_fix": "Separate API-originated board updates from local user edits (e.g., handle the local board update in `UPDATE_API_BOARD_SUCCESS` or pass a flag/preserve `boardData.lastEdited` for server responses rather than falling back to `moment().format()`), and check `isValid()` on `oldDate` and `newDate` in `resolveLastEdited` before formatting or comparing.",
+      "title": "API-triggered UPDATE_BOARD can overwrite server lastEdited with current local time and lacks moment validity checks",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "1. User edits a board locally (stamping oldBoard.lastEdited with client clock, or client clock is slightly ahead of server clock) and syncs via API, or API returns a board with isLocalUpdateNeeded: true and lastEdited <= oldBoard.lastEdited.\n2. updateApiBoardSuccess (src/components/Board/Board.actions.js:439-454) dispatches UPDATE_BOARD with boardData.\n3. Board.reducer.js case UPDATE_BOARD (line 166) calls resolveLastEdited(oldBoard, action.boardData) (lines 73-81).\n4. Because oldDate.isBefore(newDate) is false when newDate is equal to or earlier than oldDate, resolveLastEdited falls back to moment().format(), overwriting the server's lastEdited with the current local time.\n5. On subsequent sync, reconcileBoards (lines 62-72) evaluates moment(localBoard.lastEdited).isSameOrAfter(remoteBoard.lastEdited) as true and prefers the local board over newer/authoritative remote changes. Additionally, if oldBoard.lastEdited is absent and newBoard.lastEdited is a non-empty invalid date string, newDate.format() returns \"Invalid date\" because .isValid() is not checked.",
+      "_triage_reason": "Verified directly in the diff: the PR introduces both the UPDATE_BOARD dispatch in updateApiBoardSuccess when isLocalUpdateNeeded is true and resolveLastEdited in Board.reducer.js. Using oldDate.isBefore(newDate) with a moment().format() fallback causes equal or clock-skewed server timestamps from API updates to be overwritten with current local time, breaking reconcileBoards timestamp comparisons, and missing isValid() checks allow invalid date strings to produce \"Invalid date\"."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 14007,
+    "est_output_tokens_flash": 812,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg5_review_md",
+    "posthoc_dropped_fps": 0
+  }
+}

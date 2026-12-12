@@ -1,0 +1,45 @@
+{
+  "case_id": "INC-47",
+  "pr_number": 2221,
+  "kind": "incident",
+  "severity": "minor",
+  "config_id": "cfg12_skeptic_pass",
+  "findings": [
+    {
+      "explanation": "`<Dialog>` sets `aria-labelledby=\"dialog\"`, but neither the `<Typography variant=\"h3\">` title nor any other element inside `UnauthenticatedEditModal` defines `id=\"dialog\"`. As a result, assistive technologies cannot resolve an accessible name for the modal dialog (or could bind to an unrelated element if `id=\"dialog\"` exists elsewhere in the DOM).",
+      "file": "src/components/LoggedInFeature/UnauthenticatedEditModal.js",
+      "line_hint": "UnauthenticatedEditModal (lines 15-26)",
+      "severity": "minor",
+      "suggested_fix": "Add a unique `id` (e.g. `id=\"unauthenticated-edit-dialog-title\"`) to the `<Typography variant=\"h3\">` title element and update `<Dialog aria-labelledby=\"unauthenticated-edit-dialog-title\">` to match it.",
+      "title": "Dialog aria-labelledby references a non-existent id",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "Rendering UnauthenticatedEditModal (e.g., when a logged-out user clicks unlock in BoardContainer) renders `<Dialog aria-labelledby=\"dialog\">` (`src/components/LoggedInFeature/UnauthenticatedEditModal.js` lines 15-20), while the `<Typography variant=\"h3\">` title (lines 23-25) and every other element inside the modal lack `id=\"dialog\"`. Assistive technologies therefore fail to resolve the dialog's accessible name from its title.",
+      "_triage_reason": "Verified accessibility defect in the newly added UnauthenticatedEditModal component: aria-labelledby=\"dialog\" has no matching id on the Typography title or any child element."
+    },
+    {
+      "explanation": "In the `LOGIN_SUCCESS` case, the non-discard branch filters `remoteBoards.filter(b => b?.id && !existingIds.has(b.id))` (matching `ADD_BOARDS`), but the `discardLocalChanges` branch immediately above it maps `(action.payload.boards || []).map(b => deepCopy(b))` and accesses `b.id` in `remoteBoards.map(b => b.id)` and `allBoards.reduce(...)` without filtering out null/undefined entries or items missing `id`. If `action.payload.boards` contains a null/malformed item, `LOGIN_SUCCESS` will throw a `TypeError` and abort login.",
+      "file": "src/components/Board/Board.reducer.js",
+      "line_hint": "boardReducer LOGIN_SUCCESS discardLocalChanges branch (lines 133-155)",
+      "severity": "minor",
+      "suggested_fix": "Filter out null or id-less entries before mapping, e.g. `const remoteBoards = (action.payload.boards || []).filter(b => b?.id).map(b => deepCopy(b));`.",
+      "title": "Missing null/id guard on action.payload.boards in discardLocalChanges branch",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "Previously `Login.actions.js` dispatched `addBoards(apiBoards)`, which filtered `b != null && b.id` in `ADD_BOARDS` (`Board.reducer.js` line 150). In the PR's `LOGIN_SUCCESS` `discardLocalChanges` branch (`Board.reducer.js` lines 133-155), `remoteBoards` is created via `(action.payload.boards || []).map(b => deepCopy(b))` without filtering `b?.id` (unlike the sibling non-discard branch right below it), and then `remoteBoards.map(b => b.id)` and `allBoards.reduce((acc, b) => { acc[b.id] = ... })` dereference `b.id`. If `action.payload.boards` contains a `null` or `undefined` entry, `LOGIN_SUCCESS` throws a `TypeError` and aborts login.",
+      "_triage_reason": "Verified regression/missing guard in the new discardLocalChanges branch of LOGIN_SUCCESS compared to both ADD_BOARDS and the sibling non-discard branch right below it."
+    }
+  ],
+  "usage": {
+    "llm_calls": 3,
+    "est_input_tokens_flash": 29914,
+    "est_output_tokens_flash": 690,
+    "est_input_tokens_pro": 15214,
+    "est_output_tokens_pro": 448,
+    "high_risk_escalated": true
+  },
+  "trace": {
+    "seeded_from": "cfg10_core_pro",
+    "skeptic_dropped": 0
+  }
+}

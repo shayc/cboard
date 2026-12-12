@@ -1,0 +1,53 @@
+{
+  "case_id": "CTRL-22",
+  "pr_number": 1705,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg2b_posthoc_nits",
+  "findings": [
+    {
+      "explanation": "`<Dialog>` still passes `onClose={handleClose}` instead of `handleDialogClose`. When a user types `delete-account` and dismisses the dialog via Escape or a backdrop click, `handleClose` runs without calling `setConfirmationText('')`. Because `DeleteConfirmationDialog` remains mounted while `open` is `false`, `confirmationText` stays `'delete-account'`. Reopening the dialog mounts an empty `TextField`, yet `confirmationText !== DELETE_ACCOUNT` is already `false`, leaving the \"Delete this account\" button enabled without re-entering the confirmation text. Additionally, `TextField` does not pass `value={confirmationText}`, leaving the input uncontrolled and able to fall out of sync with React state.",
+      "file": "src/components/Settings/People/DeleteConfirmationDialog.js",
+      "line_hint": "DeleteConfirmationDialog (`handleDialogClose`, `<Dialog onClose={handleClose}>`, `<TextField>`)",
+      "severity": "major",
+      "suggested_fix": "Pass `onClose={handleDialogClose}` to `<Dialog>`, make `<TextField>` controlled with `value={confirmationText}`, and also reset `confirmationText` when `open` transitions to `false` (e.g., via `useEffect`) so state cannot persist across closes.",
+      "title": "Confirmation text state is not reset on backdrop/Escape close and TextField is uncontrolled",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR introduces `confirmationText` state, `handleDialogClose`, and the confirmation `TextField`, but leaves `<Dialog onClose={handleClose}>` unchanged and omits `value={confirmationText}` on `TextField`. Dismissing via Escape/backdrop bypasses resetting `confirmationText`, leaving the delete button enabled on reopen with an empty input."
+    },
+    {
+      "explanation": "The PR adds `autoFocus={true}` to the new `<TextField>` while keeping the existing `autoFocus` prop on the Cancel `<Button>` in `<DialogActions>`. Having two `autoFocus` elements in the dialog causes focus to land on the later element in DOM order (the Cancel button) instead of the `TextField`.",
+      "file": "src/components/Settings/People/DeleteConfirmationDialog.js",
+      "line_hint": "`<TextField autoFocus={true} ... />` and `<Button ... onClick={handleDialogClose} autoFocus>`",
+      "severity": "minor",
+      "suggested_fix": "Remove `autoFocus` from the Cancel `<Button>` (or remove `autoFocus={true}` from `<TextField>` if the Cancel button is meant to receive initial focus for safety).",
+      "title": "Conflicting autoFocus props on TextField and Cancel Button",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR adds `autoFocus={true}` to the new `<TextField>` while leaving `autoFocus` on the Cancel `<Button>`, causing conflicting autofocus behavior where initial focus lands on the Cancel button instead of the TextField."
+    },
+    {
+      "explanation": "`deleteAccountFinal` (`cboard.components.Settings.People.deleteAccountFinal`) was added to `People.messages.js`, but `src/translations/src/cboard.json` was not updated in this PR. Per project conventions (`AGENTS.md`), new strings in `*.messages.js` must also be added to `src/translations/src/cboard.json` (and verified with `node scripts/check-messages.js`) so Crowdin picks them up for translation.",
+      "file": "src/components/Settings/People/People.messages.js",
+      "line_hint": "deleteAccountFinal",
+      "severity": "minor",
+      "suggested_fix": "Add `cboard.components.Settings.People.deleteAccountFinal` to `src/translations/src/cboard.json` and run `node scripts/check-messages.js` to confirm 0 missing messages.",
+      "title": "New translation key missing from src/translations/src/cboard.json",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR adds the new `cboard.components.Settings.People.deleteAccountFinal` message to `People.messages.js` without adding it to `src/translations/src/cboard.json`, causing an i18n omission where Crowdin will not pick up the key for translation."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 5730,
+    "est_output_tokens_flash": 991,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg0_baseline"
+  }
+}

@@ -1,0 +1,57 @@
+{
+  "case_id": "INC-34",
+  "pr_number": 1626,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg10_core_pro",
+  "findings": [
+    {
+      "explanation": "`handleRepeatLastSpokenSentence` calls `output.findLast(...)`. `Array.prototype.findLast` was introduced after Chromium 93 (ES2023 / Chromium 97), so on the Windows Electron app (Chromium 93) and older mobile WebViews, pressing Ctrl+Shift+Z or Ctrl+Y throws `TypeError: output.findLast is not a function` and breaks the repeat shortcut.",
+      "file": "src/components/Board/Output/Output.container.js",
+      "line_hint": "handleRepeatLastSpokenSentence (L231-L245)",
+      "severity": "major",
+      "suggested_fix": "Replace `output.findLast(...)` with a Chromium 93-compatible backwards loop (e.g., `for (let i = output.length - 2; i >= 0; i -= 1) { if (output[i]?.label) { lastSpokenSymbol = output[i]; break; } }`).",
+      "title": "`Array.prototype.findLast` breaks Windows Electron (Chromium 93) compatibility",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "Press Ctrl+Shift+Z or Ctrl+Y -> document keydown listener invokes handleRepeatLastSpokenSentence (Output.container.js) -> calls output.findLast(...) -> throws TypeError: output.findLast is not a function on Windows Electron (Chromium 93), where Array.prototype.findLast is unsupported.",
+      "_triage_reason": "Array.prototype.findLast was introduced after Chromium 93 and violates Cboard's Windows Electron compatibility floor, causing a runtime TypeError when the repeat shortcut is triggered."
+    },
+    {
+      "explanation": "`handleRepeatLastSpokenSentence` is attached globally to `document` without checking `this.props.isLiveMode` and reads `this.props.output` with `index !== output.length - 1`. That logic assumes `output` is a list of live-mode sentence tiles ending in the current empty input tile. In normal (non-live) symbol mode, `output` holds the individual tiles of the current sentence, so pressing Ctrl+Y / Ctrl+Shift+Z skips the last tile and speaks only the single second-to-last symbol's untranslated `output` `label` (ignoring `this.state.translatedOutput`, `vocalization`, and the rest of the phrase).",
+      "file": "src/components/Board/Output/Output.container.js",
+      "line_hint": "handleRepeatLastSpokenSentence (L231-L245)",
+      "severity": "major",
+      "suggested_fix": "When `!this.props.isLiveMode`, either repeat the full sentence (e.g., via `this.play()`) or guard the live-tile lookup on `this.props.isLiveMode` and read from `this.state.translatedOutput` when localized labels are needed.",
+      "title": "Repeat shortcut speaks only the second-to-last untranslated symbol outside Live mode",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "In non-live symbol mode (isLiveMode === false) with output = [tileA, tileB], press Ctrl+Shift+Z or Ctrl+Y -> handleRepeatLastSpokenSentence runs without checking isLiveMode -> output.findLast((element, index) => element.label && index !== output.length - 1) skips tileB and selects only tileA -> speakOutput(tileA.label) speaks only the second-to-last symbol's raw label, ignoring translatedOutput, vocalization, and the full phrase.",
+      "_triage_reason": "handleRepeatLastSpokenSentence attaches a global keydown listener without guarding on isLiveMode and assumes a trailing empty live tile, causing wrong single-symbol untranslated speech in standard symbol mode."
+    },
+    {
+      "explanation": "When `output` is empty, has only one tile, or has no preceding symbol with a truthy `label`, `lastSpokenSymbol` is `undefined` and `text` defaults to `''`, yet `this.speakOutput(text)` is still called. `speakOutput` calls `this.props.clickOutput('')`, `cancelSpeech()`, and `speak('', onend)`, unnecessarily interrupting any currently playing TTS output and triggering speech/analytics calls with an empty string.",
+      "file": "src/components/Board/Output/Output.container.js",
+      "line_hint": "handleRepeatLastSpokenSentence (L239-L244)",
+      "severity": "minor",
+      "suggested_fix": "Guard the call so `this.speakOutput(lastSpokenSymbol.label)` is only invoked when `lastSpokenSymbol?.label` is non-empty.",
+      "title": "`speakOutput('')` is called even when no previous spoken symbol exists",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "When output is empty, has length 1 (e.g. initial live tile), or has no preceding tile with a truthy label, press Ctrl+Shift+Z or Ctrl+Y -> lastSpokenSymbol is undefined -> text defaults to '' -> this.speakOutput('') is called -> executes this.props.clickOutput(''), cancelSpeech() (interrupting any playing TTS), and speak('', onend).",
+      "_triage_reason": "speakOutput('') is unconditionally invoked when no previous spoken symbol exists, interrupting active TTS via cancelSpeech() and firing clickOutput('') / speak('', onend)."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 12514,
+    "est_output_tokens_flash": 1176,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg5_review_md",
+    "posthoc_dropped_fps": 0
+  }
+}

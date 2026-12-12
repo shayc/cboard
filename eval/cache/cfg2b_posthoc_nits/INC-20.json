@@ -1,0 +1,31 @@
+{
+  "case_id": "INC-20",
+  "pr_number": 1276,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg2b_posthoc_nits",
+  "findings": [
+    {
+      "explanation": "The `catch` block calls `console.err(error)`, which is not a valid method on the standard `console` object (unlike `console.error`, which is used on line 212 of the same file). Whenever `tts.cancel()` throws an error, the `catch` block immediately throws an uncaught `TypeError: console.err is not a function`, defeating the `try/catch` and still causing an unhandled exception / app crash during speech cancellation.",
+      "file": "src/providers/SpeechProvider/SpeechProvider.actions.js",
+      "line_hint": "cancelSpeech (lines 241-245)",
+      "severity": "critical",
+      "suggested_fix": "Replace `console.err(error);` with `console.error(error);`.",
+      "title": "`console.err` throws `TypeError` in `cancelSpeech` catch block",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Calling `console.err(error)` throws a `TypeError: console.err is not a function` at runtime when `tts.cancel()` throws, defeating the `try/catch` and causing an uncaught exception. The `try/catch` block containing `console.err(error)` was newly added in this PR's diff."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 5391,
+    "est_output_tokens_flash": 278,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg0_baseline"
+  }
+}

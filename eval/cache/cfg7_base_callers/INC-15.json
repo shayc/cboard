@@ -1,0 +1,62 @@
+{
+  "case_id": "INC-15",
+  "pr_number": 1797,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg7_base_callers",
+  "findings": [
+    {
+      "explanation": "Replacing `'build/static/**/!(*map*)'` with `'build/static/**/*.*'` includes `.js.map` and `.css.map` source map files in the service worker's precache list (`staticFileGlobs`). Any source maps under `maximumFileSizeToCacheInBytes` (4 MB) will be downloaded and stored in every user's offline CacheStorage during service worker installation\u2014bloating initial download size and risking storage quota failures on mobile devices\u2014while source maps over 4 MB will trigger size-limit warnings/skips during the build. Also, any files in `build/static/` without a dot in their filename would no longer match `*.*`.",
+      "file": "sw-precache-config.js",
+      "line_hint": "staticFileGlobs (line 31)",
+      "severity": "major",
+      "suggested_fix": "Restore the source map exclusion so only runtime assets are precached: `'build/static/**/!(*map*)'`.",
+      "title": "Service worker precaches source maps by removing `!(*map*)` exclusion",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Replacing 'build/static/**/!(*map*)' with 'build/static/**/*.*' in staticFileGlobs introduces a functional service worker defect by precaching large source map files (bloating CacheStorage and risking mobile quota failures) and omitting extensionless files. This line was directly modified in the PR diff."
+    },
+    {
+      "explanation": "Changing `dontCacheBustUrlsMatching` from `/\\.\\w{8}\\./` (files with an 8-character content hash in their name) to `/\\.(js|css|json|jpg|jpeg|png|svg|ico)$/` disables `sw-precache`'s `?_sw-precache=<hash>` cache-busting query parameter for ALL precached files with those extensions, including unhashed files such as `build/manifest.json` and all `boardImages` (`/symbols/.../*.svg`, `.png`, etc.). When a new version is deployed, the updated service worker will fetch unhashed files without a cache-buster and can precache stale copies from the browser's HTTP cache or CDN\u2014especially when paired with the 1-year `immutable` `Cache-Control` header added in `default.conf`.",
+      "file": "sw-precache-config.js",
+      "line_hint": "dontCacheBustUrlsMatching (line 76)",
+      "severity": "major",
+      "suggested_fix": "Keep `dontCacheBustUrlsMatching: /\\.\\w{8}\\./` so only content-hashed bundles skip cache-busting and unhashed precached files (`manifest.json`, symbol images) continue to be cache-busted on service worker updates.",
+      "title": "`dontCacheBustUrlsMatching` disables cache-busting for unhashed precached assets",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Changing dontCacheBustUrlsMatching from /\\\\.\\\\w{8}\\\\./ to match all common file extensions disables sw-precache cache-busting for unhashed precached files (such as manifest.json and symbol images), causing stale offline caches on updates. This line was directly changed in the PR diff."
+    },
+    {
+      "explanation": "The new `location` block sets `Cache-Control: public, max-age=31536000, immutable` on `/images`, `/symbols`, and `/ogv`, which are copied from `public/` without content-hashed filenames (unlike CRA's fingerprinted `/static/` bundles, which this block does not match). Marking unhashed assets as `immutable` for 1 year prevents browsers and CDNs from revalidating them if any image, symbol, or video asset is updated, leaving returning users with stale assets.",
+      "file": "rootfs/etc/nginx/conf.d/default.conf",
+      "line_hint": "location ~* ^/(images|symbols|ogv)... (lines 10-14)",
+      "severity": "major",
+      "suggested_fix": "Apply `max-age=31536000, immutable` to fingerprinted `/static/` assets (e.g., `location ~* ^/static/.*\\.(js|css|svg|png|jpe?g|gif|webp|woff2?)$`), and use a shorter cache lifetime or revalidation (e.g., `public, max-age=86400` or `must-revalidate`) for unhashed `/images`, `/symbols`, and `/ogv` assets.",
+      "title": "Nginx sets 1-year `immutable` caching on unhashed `/images`, `/symbols`, and `/ogv` assets",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Setting Cache-Control: public, max-age=31536000, immutable on unhashed /images, /symbols, and /ogv assets causes browsers and CDNs to serve stale assets for up to 1 year when files are updated. This location block was added by this PR."
+    },
+    {
+      "explanation": "In `location ~* ^/(images|symbols|ogv)(/.*)*\\.(svg|png|jpe?g|gif|webp|ico|js|css|woff2?)$`, the subpattern `(/.*)*` nests an unbounded `.*` inside a `*` quantifier. In PCRE, a request path starting with `/images/`, `/symbols/`, or `/ogv/` that does not end in one of the listed extensions (for example `/symbols/a/b/c/.../unknown`) triggers exponential backtracking, which can stall nginx worker CPU (ReDoS). Additionally, allowing zero repetitions lets `(/.*)*` match paths without a directory slash like `/images.png`.",
+      "file": "rootfs/etc/nginx/conf.d/default.conf",
+      "line_hint": "location ~* ^/(images|symbols|ogv)(/.*)*... (line 10)",
+      "severity": "major",
+      "suggested_fix": "Replace `(/.*)*` with `/.*` to eliminate nested quantifiers and require the trailing slash after the directory name: `location ~* ^/(images|symbols|ogv)/.*\\.(svg|png|jpe?g|gif|webp|ico|js|css|woff2?)$`.",
+      "title": "Nested quantifier `(/.*)*` in nginx regex location risks catastrophic backtracking (ReDoS)",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The regex location pattern ^/(images|symbols|ogv)(/.*)*\\\\.(...) contains a nested quantifier (/.*)* that causes catastrophic backtracking (ReDoS) in nginx PCRE and unintentionally matches paths without a directory slash. This location block was added by this PR."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 10793,
+    "est_output_tokens_flash": 1397,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

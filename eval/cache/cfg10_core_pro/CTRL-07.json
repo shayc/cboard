@@ -1,0 +1,33 @@
+{
+  "case_id": "CTRL-07",
+  "pr_number": 2308,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg10_core_pro",
+  "findings": [
+    {
+      "explanation": "In `updateIsSubscribed`, line 223 was updated from `status.toLowerCase()` to `normalizeStatus(status)` (which safely handles `null`/`undefined`/non-string values and status aliases), but the earlier calls on the exact same `status` variable at lines 193\u2013196 (`isSubscribed` check) and line 215 (`paypalFixPaymentUrl` check) still call `status.toLowerCase()` directly. If `status` is missing (`undefined` or `null`, e.g., a missing PayPal subscription status) or otherwise not a string, line 193 throws a `TypeError` before execution ever reaches `normalizeStatus(status)` on line 223. The `try/catch` block catches that `TypeError`, aborts the update before `dispatch(updateSubscription(...))`, and falls through to the offline/error path with `isSubscriberNotFound === false`, leaving subscription state un-updated.",
+      "file": "src/providers/SubscriptionProvider/SubscriptionProvider.actions.js",
+      "line_hint": "L192-L220 (updateIsSubscribed)",
+      "severity": "major",
+      "suggested_fix": "Normalize `status` once before using it in `updateIsSubscribed` (e.g. `const normalizedStatus = normalizeStatus(status);`) and use `normalizedStatus` for the `isSubscribed` check (comparing against `ACTIVE`, `CANCELED`, `IN_GRACE_PERIOD`), the `paypalFixPaymentUrl` check (`normalizedStatus === SUSPENDED`), and the dispatched `status` field.",
+      "title": "`status.toLowerCase()` in `updateIsSubscribed` throws before reaching `normalizeStatus(status)` when status is missing",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "In `updateIsSubscribed` (`src/providers/SubscriptionProvider/SubscriptionProvider.actions.js`), when `status` is `null`, `undefined`, or otherwise not a string (a missing subscription status), L193 (`status.toLowerCase() === ACTIVE`) throws a `TypeError` before execution reaches `normalizeStatus(status)` at L223 (and L215 also calls `status.toLowerCase()`). The `catch` block at L230 catches the `TypeError`, evaluates `isSubscriberNotFound` (L236-237) as `false`, skips dispatching `NOT_SUBSCRIBED`, and leaves subscription state un-updated.",
+      "_triage_reason": "The PR introduces `normalizeStatus(status)` at L223 of `SubscriptionProvider.actions.js` to safely handle missing/non-string and unknown statuses, but leaves direct `status.toLowerCase()` calls at L193-196 and L215 earlier in `updateIsSubscribed`, causing a `TypeError` before `normalizeStatus` is ever reached when `status` is missing."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 13580,
+    "est_output_tokens_flash": 627,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg5_review_md",
+    "posthoc_dropped_fps": 0
+  }
+}

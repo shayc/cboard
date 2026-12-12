@@ -1,0 +1,42 @@
+{
+  "case_id": "CTRL-22",
+  "pr_number": 1705,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg8_counterexample",
+  "findings": [
+    {
+      "explanation": "`handleDialogClose` was added to reset `confirmationText` to `''` before calling `handleClose`, and wired to the Cancel button, but `<Dialog>` still passes `onClose={handleClose}` instead of `onClose={handleDialogClose}`. Because `DeleteConfirmationDialog` stays mounted in its parent when `open` becomes `false`, closing via backdrop click or the Escape key leaves `confirmationText` set to `'delete-account'`. In addition, `<TextField>` has `onChange={handleConfirmationChange}` without `value={confirmationText}`, making it an uncontrolled input whose displayed value is decoupled from `confirmationText`.",
+      "failure_trace": "1. User opens DeleteConfirmationDialog (`open={true}`) and types `\"delete-account\"` into `<TextField>` (`confirmationText` state becomes `'delete-account'`).\n2. User dismisses the dialog by pressing Escape or clicking the backdrop, which invokes `<Dialog onClose={handleClose}>` instead of `handleDialogClose`.\n3. `confirmationText` is never reset to `''`. When the user reopens the dialog (`open={true}`), `<TextField>` (uncontrolled, no `value` prop) renders visually empty, yet `disabled={confirmationText !== DELETE_ACCOUNT}` on the \"Delete this account\" `<Button>` evaluates to `false`, leaving the destructive delete button immediately enabled without typing the confirmation phrase.",
+      "file": "src/components/Settings/People/DeleteConfirmationDialog.js",
+      "line_hint": "DeleteConfirmationDialog (Dialog onClose and TextField)",
+      "severity": "major",
+      "suggested_fix": "Pass `onClose={handleDialogClose}` to `<Dialog>` so backdrop clicks and Escape also reset state, and pass `value={confirmationText}` to `<TextField>` so the input stays controlled and in sync with `confirmationText`.",
+      "title": "Confirmation state is not reset on backdrop/Escape close and TextField is uncontrolled",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR introduces confirmation state (`confirmationText`), `handleDialogClose` to reset it, and `<TextField>`, but leaves `<Dialog onClose={handleClose}>` unwired to `handleDialogClose` and omits `value={confirmationText}` on `<TextField>`. Dismissing via backdrop/Escape leaves `confirmationText` set to `'delete-account'` when reopened, bypassing the newly added safety check. This is a functional/safety bug introduced by the PR."
+    },
+    {
+      "explanation": "The PR adds `autoFocus={true}` to the new `<TextField>`, while the Cancel `<Button>` later in the same dialog still has `autoFocus`. In React, `autoFocus` focuses elements in commit/tree order, so the Cancel button receives focus after `<TextField>`, defeating `autoFocus={true}` on the input.",
+      "failure_trace": "1. User opens DeleteConfirmationDialog (`open={true}`, `isDeletingAccount={false}`).\n2. React mounts `<TextField autoFocus={true} ... />` and then `<Button variant=\"outlined\" onClick={handleDialogClose} autoFocus>`.\n3. Focus moves to `<TextField>` and is immediately stolen by the Cancel `<Button>`, so the user cannot start typing `\"delete-account\"` without manually focusing the text field first.",
+      "file": "src/components/Settings/People/DeleteConfirmationDialog.js",
+      "line_hint": "DeleteConfirmationDialog (TextField autoFocus and Cancel Button autoFocus)",
+      "severity": "minor",
+      "suggested_fix": "Remove `autoFocus` from the Cancel `<Button>` if `<TextField>` should receive initial focus when the dialog opens (or remove `autoFocus={true}` from `<TextField>` if focusing Cancel by default is intended).",
+      "title": "Duplicate autoFocus on Cancel button steals focus from confirmation TextField",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR adds `autoFocus={true}` to the new `<TextField>` while leaving the existing `autoFocus` prop on the Cancel `<Button>` later in the DOM/render order, causing focus to be stolen from the text input on open. This is a behavioral/accessibility defect introduced by the PR's addition of `<TextField autoFocus={true}>` without updating the Cancel button."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 8190,
+    "est_output_tokens_flash": 1018,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

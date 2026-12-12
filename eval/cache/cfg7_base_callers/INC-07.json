@@ -1,0 +1,40 @@
+{
+  "case_id": "INC-07",
+  "pr_number": 2108,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg7_base_callers",
+  "findings": [
+    {
+      "explanation": "`AppContainer` stores `lastSyncTime = null` as a component instance field and checks `this.isSyncRecentlyExecuted()` in `handleDataRefresh` (called from `componentDidMount` and visibility/resume/online listeners). Because `LanguageProvider` can remount `AppContainer` when locale/language updates, any remount resets `this.lastSyncTime` to `null`, bypassing the 2-minute `THROTTLE_MS` cooldown and immediately triggering `getApiObjects()` again. In addition, there is no single-flight/in-flight lock: when `hasPendingSyncBoards` is `true`, `if (this.isSyncRecentlyExecuted() && !hasPendingSyncBoards)` bypasses throttling completely, so back-to-back events (such as Cordova `resume` firing alongside WebView `visibilitychange`, or `online` + `visibilitychange`) will dispatch concurrent overlapping `this.props.getApiObjects()` calls while `hasPendingSyncBoards` remains `true` in Redux.",
+      "file": "src/components/App/App.container.js",
+      "line_hint": "AppContainer.lastSyncTime / isSyncRecentlyExecuted / handleDataRefresh",
+      "severity": "major",
+      "suggested_fix": "Store the sync throttle timestamp (`lastSyncTime`) and an in-flight lock outside the `AppContainer` instance (e.g., at module scope or in Redux/a sync coordinator) so remounts preserve cooldown state, and return early in `handleDataRefresh` when a sync request is already in flight\u2014even if `hasPendingSyncBoards` is `true`.",
+      "title": "Instance-scoped sync throttle resets on remount and lacks an in-flight lock",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR newly introduces `lastSyncTime`, `isSyncRecentlyExecuted`, and `handleDataRefresh` in `AppContainer` to throttle and trigger `getApiObjects()` on mount and visibility/resume/online events. Storing `lastSyncTime` on the component instance resets cooldown on remount, and bypassing the throttle when `hasPendingSyncBoards` is true without an in-flight lock allows concurrent overlapping `getApiObjects()` sync dispatches on back-to-back events (e.g., Cordova `resume` + `visibilitychange` or `online`). This is a behavioral async/sync race defect introduced by the PR."
+    },
+    {
+      "explanation": "Previously, `BoardContainer.componentDidMount` called `getApiObjects()` whenever a logged-in user loaded a board, including immediately after logging in and navigating from `/login-signup` to `/`. This PR removes `getApiObjects()` from `BoardContainer.componentDidMount` and moves initial sync into `AppContainer.componentDidMount` (`this.handleDataRefresh('App started')`). However, `AppContainer` remains mounted across route changes when a user logs in (`isLogged` transitions from `false` to `true`), and `AppContainer` does not implement `componentDidUpdate` to trigger `handleDataRefresh` on login. Combined with `Login.actions.js` removing the `API.getBoard(id)` fetch loop for `currentCommunicator.boards`, logging in during an active session no longer triggers `getApiObjects()` until a later `visibilitychange`, `resume`, or `online` event occurs.",
+      "file": "src/components/App/App.container.js",
+      "line_hint": "AppContainer.componentDidMount (and BoardContainer.componentDidMount)",
+      "severity": "major",
+      "suggested_fix": "Add `componentDidUpdate(prevProps)` in `AppContainer` to call `this.handleDataRefresh('User logged in')` when `!prevProps.isLogged && this.props.isLogged` (or dispatch `getApiObjects()` on login completion).",
+      "title": "Sync via getApiObjects() is not triggered when a user logs in",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR removes `getApiObjects()` from `BoardContainer.componentDidMount` and the per-board `API.getBoard(id)` fetch loop from `Login.actions.js`, moving initial sync into `AppContainer.componentDidMount`. Because `AppContainer` stays mounted when `isLogged` transitions from `false` to `true` and does not handle login in `componentDidUpdate`, logging in during an active session no longer triggers `getApiObjects()` sync. This is a functional sync regression introduced by the PR."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 27138,
+    "est_output_tokens_flash": 1022,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

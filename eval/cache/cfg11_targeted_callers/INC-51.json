@@ -1,0 +1,33 @@
+{
+  "case_id": "INC-51",
+  "pr_number": 1672,
+  "kind": "incident",
+  "severity": "minor",
+  "config_id": "cfg11_targeted_callers",
+  "findings": [
+    {
+      "explanation": "In `Navigation.component.js`, the `<Switch>` for Quiet Builder mode binds `checked={this.state.enableQuietBuilderMode}`, whereas `navigationSettings` and `toggleQuietBuilderMode` use the state key `quietBuilderMode`. Because `this.state.enableQuietBuilderMode` is always `undefined`, the Material-UI `Switch` becomes an uncontrolled component and never reflects `this.state.quietBuilderMode`. When a user reopens Navigation settings with `quietBuilderMode: true`, the switch renders visually unchecked and toggling it flips `this.state.quietBuilderMode` to `false` while the switch UI turns on (desynchronizing the UI from the saved setting). Additionally, for upgrading users whose persisted `navigationSettings` lacks `quietBuilderMode`, `this.state.quietBuilderMode` will be `undefined`, so falling back with `|| false` (as done for `liveMode` and `improvePhraseActive`) is needed to keep the `Switch` controlled.",
+      "file": "src/components/Settings/Navigation/Navigation.component.js",
+      "line_hint": "render() Switch checked prop (around line 296)",
+      "severity": "major",
+      "suggested_fix": "Change `checked={this.state.enableQuietBuilderMode}` to `checked={this.state.quietBuilderMode || false}` so the `Switch` stays controlled and accurately reflects `this.state.quietBuilderMode`.",
+      "title": "Quiet Builder mode Switch binds wrong state key (`enableQuietBuilderMode` instead of `quietBuilderMode`)",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "User enables Quiet Builder mode (`navigationSettings.quietBuilderMode: true`) -> opens Navigation settings (`Navigation.component.js` L37 sets `this.state = { ...props.navigationSettings }`) -> `render()` renders `<Switch checked={this.state.enableQuietBuilderMode} onChange={this.toggleQuietBuilderMode} />` -> `this.state.enableQuietBuilderMode` is always `undefined`, making the `Switch` uncontrolled and visually unchecked even when `this.state.quietBuilderMode` is `true` -> clicking the switch triggers `toggleQuietBuilderMode` (setting `this.state.quietBuilderMode` to `false`) while the uncontrolled DOM switch flips to checked, desynchronizing the UI from saved state (and for upgrading users lacking `quietBuilderMode`, `this.state.quietBuilderMode` is also `undefined` without `|| false`).",
+      "_triage_reason": "Verified directly in the unified diff for `src/components/Settings/Navigation/Navigation.component.js`: the Switch binds `checked={this.state.enableQuietBuilderMode}` while the state key used by `App.reducer.js`, `Board.container.js`, and `toggleQuietBuilderMode` is `quietBuilderMode`. Because `enableQuietBuilderMode` is never defined, the Switch is uncontrolled and out of sync with `this.state.quietBuilderMode`, and `|| false` is also missing for upgrading users whose persisted `navigationSettings` lacks `quietBuilderMode`."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 22232,
+    "est_output_tokens_flash": 724,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg5_review_md",
+    "posthoc_dropped_fps": 0
+  }
+}

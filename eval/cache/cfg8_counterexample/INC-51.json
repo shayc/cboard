@@ -1,0 +1,30 @@
+{
+  "case_id": "INC-51",
+  "pr_number": 1672,
+  "kind": "incident",
+  "severity": "minor",
+  "config_id": "cfg8_counterexample",
+  "findings": [
+    {
+      "explanation": "In `Navigation.component.js`, the Quiet Builder mode `<Switch>` binds `checked={this.state.enableQuietBuilderMode}`, whereas the constructor spreads `props.navigationSettings` (`quietBuilderMode`) into `this.state` and `toggleQuietBuilderMode` toggles `this.state.quietBuilderMode`. Because `this.state.enableQuietBuilderMode` is always `undefined`, Material-UI treats the `<Switch>` as an uncontrolled component whose initial visual state is always `false` (unchecked), completely ignoring the persisted `quietBuilderMode` value and becoming inverted whenever `quietBuilderMode` is `true`. Additionally, using `this.state.quietBuilderMode || false` (matching `liveMode` and `improvePhraseActive` in the same file) ensures `checked` remains a boolean even for upgrading users whose persisted `navigationSettings` lacks `quietBuilderMode`.",
+      "failure_trace": "1. User enables Quiet Builder mode and saves (`navigationSettings.quietBuilderMode === true`), then reopens Settings -> Navigation.\n2. `Navigation` constructor initializes `this.state = { ...props.navigationSettings }` (`this.state.quietBuilderMode === true`, `this.state.enableQuietBuilderMode === undefined`).\n3. In `Navigation.component.js` render (`<Switch checked={this.state.enableQuietBuilderMode} onChange={this.toggleQuietBuilderMode} ... />`), `checked` receives `undefined`, so the MUI Switch initializes uncontrolled as `false` (visually OFF) despite Quiet Builder mode being ON.\n4. Clicking the switch to turn it ON flips the uncontrolled switch visually to ON while `toggleQuietBuilderMode` sets `this.state.quietBuilderMode = !true` (`false`); saving submits `quietBuilderMode: false` while displaying the toggle as ON.",
+      "file": "src/components/Settings/Navigation/Navigation.component.js",
+      "line_hint": "Navigation.render (Switch checked prop for Quiet Builder mode)",
+      "severity": "major",
+      "suggested_fix": "Change `checked={this.state.enableQuietBuilderMode}` to `checked={this.state.quietBuilderMode || false}` in `src/components/Settings/Navigation/Navigation.component.js`.",
+      "title": "Quiet Builder mode Switch binds nonexistent `enableQuietBuilderMode` state key instead of `quietBuilderMode`",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR introduces Quiet Builder mode in Navigation.component.js, binding the Switch's checked prop to the nonexistent `this.state.enableQuietBuilderMode` instead of `this.state.quietBuilderMode || false`. This makes the Switch uncontrolled/always initially unchecked and causes its visual state to invert relative to the persisted `quietBuilderMode` setting when toggled."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 20260,
+    "est_output_tokens_flash": 672,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

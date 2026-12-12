@@ -1,0 +1,33 @@
+{
+  "case_id": "INC-01",
+  "pr_number": 2334,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg9_posthoc_ce_triage",
+  "findings": [
+    {
+      "explanation": "`isCordova()` was changed from `() => !!window.cordova` to returning a module-load constant `IS_PACKAGED_APP` derived from `isPackagedApp()` (`window.location.protocol !== 'http:' && window.location.protocol !== 'https:'`).\n\nThis conflates packaged-origin detection with Cordova native bridge availability:\n1. `isCordova()` now returns `true` on any non-`http:`/`https:` origin even when `window.cordova` is `undefined` (for example, before `cordova.js` attaches `window.cordova`/`deviceready`, in non-Cordova `file://` or packaged contexts, or under schemes like `about:`/`chrome-extension:`). Callers that guard Cordova-only APIs with `isCordova()` (such as `initCordovaPlugins` accessing `window.StatusBar`/`window.AndroidFullScreen`, or login analytics accessing `window.FirebasePlugin` as tested in `Login.actions.test.js`) can take the Cordova branch before the bridge/plugins exist and skip web fallbacks.\n2. When `IS_PACKAGED_APP` is `true` and `window.cordova` is not yet defined, `isCordova()` returns `true` while `isAndroid()`, `isElectron()`, and `isIOS()` all return `false` (due to `window.cordova?.platformId`), leaving platform checks in an inconsistent state where `isCordova() && !isElectron()` misclassifies the environment as mobile Cordova (Android/iOS).",
+      "file": "src/cordova-util.js",
+      "line_hint": "isPackagedApp / IS_PACKAGED_APP / isCordova (lines 4-19)",
+      "severity": "major",
+      "suggested_fix": "Keep `isCordova` checking the Cordova runtime bridge (`export const isCordova = () => !!window.cordova;`) and leave `isPackagedApp()` for packaged-origin / module-load-time checks. Update callers that specifically need module-load-safe packaged-app detection (rather than Cordova bridge presence) to call `isPackagedApp()` directly.",
+      "title": "isCordova() conflates packaged URL schemes with Cordova native bridge availability",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "1. App runs under a non-http(s) origin (e.g., `file://` in Electron/Android, `app://localhost` in iOS, or a local `file://` browser session) before `window.cordova` is attached or without Cordova present.\n2. In `src/cordova-util.js` (lines 4-9), `IS_PACKAGED_APP` evaluates to `true` at module load, making `isCordova()` return `true` even though `window.cordova` is `undefined`.\n3. In `src/cordova-util.js` (lines 13-19), `isAndroid()`, `isElectron()`, and `isIOS()` all evaluate `window.cordova?.platformId` to `undefined` and return `false`.\n4. Callers guarding Cordova-only APIs or checking `isCordova() && !isElectron()` (such as the login analytics path exercised in `src/components/Account/Login/Login.actions.test.js` lines 395-408) enter the mobile Cordova branch (`window.FirebasePlugin`) while `window.cordova` is absent, misclassifying Electron pre-init or non-Cordova packaged contexts as mobile Cordova and skipping web/Electron fallbacks.",
+      "_triage_reason": "Valid regression introduced by the PR. Redefining `isCordova()` to return the module-load `IS_PACKAGED_APP` protocol check conflates packaged URL origins with Cordova native bridge availability (explicitly prohibited by Cboard's REVIEW.md guidelines) and creates an inconsistent platform state whenever `window.cordova` is not yet defined or absent."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 9267,
+    "est_output_tokens_flash": 831,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg5_review_md",
+    "posthoc_dropped_fps": 0
+  }
+}

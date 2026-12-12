@@ -1,0 +1,95 @@
+{
+  "case_id": "INC-42",
+  "pr_number": 952,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg7_base_callers",
+  "findings": [
+    {
+      "explanation": "In `updateLangSpeechStatus`, `voiceURI` is initialized to `''` before checking `uris.includes(voiceURI)`. Because `uris.includes('')` is almost always `false`, execution falls into the `else` branch and overwrites the user's saved `voiceURI` with `getVoiceURI(lang, voices)`. Since `SpeechProvider` calls `updateLangSpeechStatus(voices)` on mount and `LanguageContainer` calls it on TTS engine change, a user's selected voice (including Azure cloud voices or preferred local voices) is reset on every app reload or engine switch.",
+      "file": "src/providers/SpeechProvider/SpeechProvider.actions.js",
+      "line_hint": "updateLangSpeechStatus (lines 89-96)",
+      "severity": "major",
+      "suggested_fix": "Read the existing `voiceURI` from Redux state before checking `uris.includes(voiceURI)`:\n```js\nlet voiceURI = getState().speech.options.voiceURI;\nif (!uris.includes(voiceURI)) {\n  voiceURI = getVoiceURI(lang, voices);\n}\ndispatch(changeVoice(voiceURI, lang));\n```",
+      "title": "User's selected voiceURI is overwritten on startup/engine change due to checking uris.includes('')",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "`updateLangSpeechStatus` is newly added in this PR and initializes `voiceURI = ''` before checking `uris.includes(voiceURI)`, causing the user's saved voice selection to be overwritten with `getVoiceURI(lang, voices)` on app startup and TTS engine switches."
+    },
+    {
+      "explanation": "In `Speech.container.js`, `const voice = voices.find(v => voiceURI === v.voiceURI)` returns `undefined` when `voices` is empty, `voiceURI` is `EMPTY_VOICES`, or the stored voice is unavailable (e.g., offline before cloud voices load). While `getVoiceLabel` in `Speech.component.js` guards `if (!voice) return undefined;`, the component body unconditionally reads `voice.voiceSource` four times (on the pitch/rate `ListItem` and `Slider` `disabled` props) and declares `voice: PropTypes.object.isRequired`. Opening Speech settings when `voice` is `undefined` throws a `TypeError` and crashes the screen.",
+      "file": "src/components/Settings/Speech/Speech.component.js",
+      "line_hint": "Speech component (lines 38, 102, 118, 123, 139)",
+      "severity": "major",
+      "suggested_fix": "Guard against `voice` being `undefined` and relax the PropTypes requirement:\n```js\nconst isCloudVoice = Boolean(voice && voice.voiceSource === 'cloud');\n// use disabled={isCloudVoice} on ListItem and Slider\n// and change propTypes to: voice: PropTypes.object\n```",
+      "title": "Speech settings crashes with TypeError when voice is undefined",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR adds an incomplete guard (`if (!voice) return undefined;`) in `getVoiceLabel` while adding four unguarded `voice.voiceSource === 'cloud'` property accesses and `voice: PropTypes.object.isRequired` in `Speech.component.js`, causing a runtime `TypeError` crash when `voice` is `undefined`."
+    },
+    {
+      "explanation": "A live Azure Cognitive Services Speech subscription key (`'[REDACTED_AZURE_SPEECH_KEY]'`) is hardcoded directly in client source as the fallback for `REACT_APP_AZURE_SPEECH_KEY`. Because this key is shipped in the client bundle and public repository, anyone can extract and abuse the billable Azure Speech quota, potentially cutting off online TTS for Cboard users.",
+      "file": "src/constants.js",
+      "line_hint": "AZURE_SPEECH_SUBSCR_KEY (lines 17-18)",
+      "severity": "major",
+      "suggested_fix": "Remove the hardcoded subscription key fallback from client code (require `process.env.REACT_APP_AZURE_SPEECH_KEY` for local dev builds and/or proxy Azure TTS synthesis and voice listing through the Cboard backend API).",
+      "title": "Hardcoded Azure Speech subscription key committed in client constants",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR adds a hardcoded live Azure Cognitive Services Speech subscription key fallback (`'[REDACTED_AZURE_SPEECH_KEY]'`) in `src/constants.js`, exposing a billable credential in the public repo and client bundle."
+    },
+    {
+      "explanation": "In `Language.component.js`, `await` was removed from `onSetTtsEngine(event.target.value)` inside `handleTtsEngineChange`'s `try/catch` block (and from `handleTtsErrorDialogClose`). Additionally, `Language.container.js`'s `handleSetTtsEngine` catches any error from `setTtsEngine`, `getVoices`, or `updateLangSpeechStatus` and logs it with `console.error` without rethrowing. As a result, when selecting a TTS engine fails or has no supported languages, the `catch` block in `Language.component.js` never runs, leaving `loading: true` stuck and never displaying `openTtsEngineError` or reverting `ttsEngine`.",
+      "file": "src/components/Settings/Language/Language.component.js",
+      "line_hint": "handleTtsEngineChange, handleTtsErrorDialogClose (lines 142-171)",
+      "severity": "major",
+      "suggested_fix": "Restore `await onSetTtsEngine(...)` in both `handleTtsEngineChange` and `handleTtsErrorDialogClose` in `Language.component.js`, and rethrow caught errors in `handleSetTtsEngine` in `src/components/Settings/Language/Language.container.js`.",
+      "title": "TTS engine selection error handler is unreachable due to missing await and swallowed rejection",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR removes `await` from `onSetTtsEngine(...)` in `Language.component.js` and adds a `try/catch` in `Language.container.js`'s `handleSetTtsEngine` that swallows errors, making error handling unreachable and leaving `loading: true` stuck when engine selection fails."
+    },
+    {
+      "explanation": "`getVoiceURI` in `src/i18n.js` replaced exact locale matching (`voice.lang === language`) with a 2-letter prefix check (`voice.lang.substring(0, 2) === language.substring(0, 2)`). When multiple regional dialects exist (e.g., `en-AU`, `en-GB`, `en-US`), `find()` selects whichever dialect appears first in `voices` instead of preferring an exact locale match. Furthermore, `CHANGE_LANG` in `SpeechProvider.reducer.js` only updates `voiceURI` when `state.options.lang.substring(0, 2) !== action.lang.substring(0, 2)`, so switching between regional variants (such as `en-US` to `en-GB`) keeps the old dialect's voice.",
+      "file": "src/i18n.js",
+      "line_hint": "getVoiceURI (lines 120-122) & SpeechProvider.reducer.js CHANGE_LANG (lines 123-126)",
+      "severity": "major",
+      "suggested_fix": "In `getVoiceURI`, prefer an exact `voice.lang === language` match and fall back to the 2-letter prefix only if no exact match exists. In `SpeechProvider.reducer.js`, update `voiceURI` via `getVoiceURI(action.lang, state.voices)` whenever `state.options.lang !== action.lang`.",
+      "title": "Regional dialect voice selection regresses due to 2-letter prefix-only matching",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR changes `getVoiceURI` in `src/i18n.js` to 2-letter prefix matching and restricts `CHANGE_LANG` in `SpeechProvider.reducer.js` to only update `voiceURI` when the 2-letter prefix changes, regressing regional dialect voice selection and switching."
+    },
+    {
+      "explanation": "In `Board.container.js`, `offlineVoiceAlert` uses `speech.voices.length` without boolean coercion (`!isConnected && speech.voices.length && currentVoice && currentVoice.voiceSource === 'cloud'`). When offline with `speech.voices.length === 0`, `offlineVoiceAlert` evaluates to `0`, causing `{offlineVoiceAlert && <Alert ... />}` in `Board.component.js` to render the literal text `\"0\"` in the DOM and triggering a `PropTypes.bool` warning. The same pattern occurs in `src/components/Settings/Speech/Speech.component.js` with `{langVoices.length && (<Menu ... />)}`.",
+      "file": "src/components/Board/Board.container.js",
+      "line_hint": "mapStateToProps offlineVoiceAlert (lines 1482-1486) & Speech.component.js (line 145)",
+      "severity": "minor",
+      "suggested_fix": "Coerce the expression to a boolean in `Board.container.js` (`Boolean(!isConnected && speech.voices.length && currentVoice && currentVoice.voiceSource === 'cloud')`) and use `langVoices.length > 0` in `Speech.component.js`.",
+      "title": "Non-boolean offlineVoiceAlert and langVoices.length expressions render literal \"0\" in JSX",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR introduces `offlineVoiceAlert` in `Board.container.js` using `speech.voices.length` without boolean coercion and wraps `<Menu>` in `{langVoices.length && (...)}` in `Speech.component.js`, causing literal `\"0\"` text to be rendered in the DOM when `voices` or `langVoices` is empty."
+    },
+    {
+      "explanation": "In `getVoices`, `const regex = new RegExp('^[a-zA-Z]{2,}-$', 'g')` uses the global `'g'` flag together with `regex.test(voice.lang)` inside `pvoices.filter(...)`. Each matching invalid voice advances `regex.lastIndex` past the end of the string, causing the immediately following invalid voice to fail `regex.test()` and remain unfiltered.",
+      "file": "src/providers/SpeechProvider/SpeechProvider.actions.js",
+      "line_hint": "getVoices (lines 146-147)",
+      "severity": "minor",
+      "suggested_fix": "Remove the `'g'` flag from the RegExp (e.g., `const regex = /^[a-zA-Z]{2,}-$/;`) and guard against `voice.lang` being undefined.",
+      "title": "Stateful global RegExp in getVoices filter skips consecutive invalid voices",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR adds `new RegExp('^[a-zA-Z]{2,}-$', 'g')` inside `getVoices` in `SpeechProvider.actions.js`; using the global `'g'` flag with `.test()` inside `.filter()` advances `lastIndex` and fails to filter consecutive invalid voices."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 46287,
+    "est_output_tokens_flash": 2407,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

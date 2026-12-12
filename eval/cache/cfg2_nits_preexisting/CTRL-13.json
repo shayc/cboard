@@ -1,0 +1,48 @@
+{
+  "case_id": "CTRL-13",
+  "pr_number": 2102,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [
+    {
+      "category": "bug",
+      "explanation": "`removeItem(key)` only deletes the key from `newStorage` (`localForage`) and does not delete it from `oldStorage` (`localStorage`). If a prior migration write (`newStorage.setItem`) or cleanup (`oldStorage.removeItem`) failed, `oldStorage` still retains `'persist:root'` or `'persist:language'`. When `redux-persist` later purges state via `removeItem` (e.g., on reset/logout), `newStorage` is cleared while `oldStorage` keeps the old data; on the next app load, `getItem` sees `newStorage` is empty and restores the previously purged state from `oldStorage`.",
+      "file": "src/reducers.js",
+      "line_hint": "createMigratingStorage -> removeItem (lines 106-108 in diff)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Remove the key from `oldStorage` as well (wrapped in its own `try/catch` so a `localStorage` error does not prevent or mask `newStorage.removeItem`), e.g.:\n```js\nasync removeItem(key) {\n  await newStorage.removeItem(key);\n  try {\n    await oldStorage.removeItem(key);\n  } catch (err) {\n    console.warn('Cboard: localStorage cleanup failed', err);\n  }\n}\n```",
+      "title": "removeItem does not clean up legacy data in oldStorage, allowing purged state to resurrect"
+    },
+    {
+      "category": "bug",
+      "explanation": "`getItem` wraps `newStorage.getItem` and `newStorage.setItem` in `try/catch` blocks so the app can still load existing data from `oldStorage` (`localStorage`) when IndexedDB fails. However, `setItem` directly calls `newStorage.setItem(key, value)` with no `try/catch`, no `appInsights` error tracking, and no fallback to `oldStorage`. In an environment where IndexedDB is broken or rejecting writes at runtime, the user loads their boards from `localStorage` via `getItem`, makes edits without any saved state update, and loses all changes on reload while `getItem` keeps loading stale data from `oldStorage`. Additionally, if `localForage` falls back to its `localStorage` driver while `oldStorage` still holds a large `'persist:root'` (>2.5MB), writing the duplicate `'cboard/cboard_store/persist:root'` entry before removing `'persist:root'` will hit `QuotaExceededError` on migration and on every subsequent `setItem`.",
+      "file": "src/reducers.js",
+      "line_hint": "createMigratingStorage -> setItem (lines 98-100 in diff)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Wrap `newStorage.setItem(key, value)` in a `try/catch` that reports the error to `appInsights` and falls back to `oldStorage.setItem(key, value)` when `newStorage` is unavailable, so edits made in degraded environments are not silently dropped.",
+      "title": "setItem lacks error handling and oldStorage fallback when IndexedDB writes fail"
+    },
+    {
+      "category": "bug",
+      "explanation": "Inside `getItem`, `await oldStorage.removeItem(key)` shares the same `try/catch` block as `await newStorage.setItem(key, oldValue)`. If `newStorage.setItem` succeeds (which emits `StorageMigration_Success`) and `oldStorage.removeItem` then throws, the `catch (writeErr)` block runs, logs `'Cboard: Migration write failed'`, and tracks `appInsights.trackException` with `step: 'migration_write'` even though the write succeeded and only legacy cleanup failed.",
+      "file": "src/reducers.js",
+      "line_hint": "createMigratingStorage -> getItem (lines 61-79 in diff)",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Place `await oldStorage.removeItem(key)` in its own `try/catch` block after `newStorage.setItem` succeeds, logging and tracking cleanup failures separately (e.g. `step: 'migration_cleanup'`).",
+      "title": "oldStorage.removeItem failure during migration is misreported as a migration_write failure"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 6063,
+    "est_output_tokens_flash": 922,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

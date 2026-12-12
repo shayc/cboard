@@ -1,0 +1,69 @@
+{
+  "case_id": "CTRL-25",
+  "pr_number": 1496,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg12_skeptic_pass",
+  "findings": [
+    {
+      "explanation": "`handleCloseDeleteDialog` in `src/components/Settings/People/People.component.js` only calls `setOpenDeleteConfirmation(false)` and does not reset `errorDeletingAccount` to `false`. If a deletion attempt fails (`errorDeletingAccount` becomes `true`) and the user closes the dialog via Cancel, backdrop click, or Escape, reopening the confirmation dialog immediately shows `messages.errorDeletingAccount` instead of `messages.deleteAccountConfirmation`. Additionally, `<Dialog onClose={handleClose}>` in `DeleteConfirmationDialog.js` does not guard against closing via Escape or backdrop click while `isDeletingAccount` is `true` (when action buttons are hidden and `<LinearProgress />` is displayed).",
+      "file": "src/components/Settings/People/People.component.js",
+      "line_hint": "handleCloseDeleteDialog / DeleteConfirmationDialog (L70-L72, L218-L224)",
+      "severity": "minor",
+      "suggested_fix": "Reset `errorDeletingAccount` when closing the dialog and block closing while `isDeletingAccount` is true:\n```js\nconst handleCloseDeleteDialog = () => {\n  if (isDeletingAccount) return;\n  setOpenDeleteConfirmation(false);\n  setErrorDeletingAccount(false);\n};\n```\nAlso consider resetting `errorDeletingAccount` when opening the dialog (`setErrorDeletingAccount(false)` alongside `setOpenDeleteConfirmation(true)`).",
+      "title": "DeleteConfirmationDialog retains stale error state on close and can be dismissed mid-deletion",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "Account deletion fails -> handleDeleteConfirmed in src/components/Settings/People/People.component.js sets errorDeletingAccount=true (L83) -> user closes dialog via Cancel/backdrop/Escape calling handleCloseDeleteDialog (L70-L72), which only calls setOpenDeleteConfirmation(false) without resetting errorDeletingAccount -> clicking the Delete button sets openDeleteConfirmation=true while errorDeletingAccount is still true -> DeleteConfirmationDialog renders messages.errorDeletingAccount instead of messages.deleteAccountConfirmation. Additionally, DeleteConfirmationDialog passes onClose={handleClose} to <Dialog> (L37) without guarding against isDeletingAccount, allowing backdrop/Escape dismissal while deletion is in progress.",
+      "_triage_reason": "Verified against People.component.js and DeleteConfirmationDialog.js: errorDeletingAccount is never reset on close or reopen, and the dialog can be closed via Escape or backdrop click while isDeletingAccount is true."
+    },
+    {
+      "explanation": "In `src/api/api.js`, `deleteAccount()` accesses `getUserData().id` without guarding against `userData` being `null`/`undefined` (unlike `getAuthToken()`, which does `getUserData() || {}`), and if `userId` is falsy, `if (userId)` is skipped so `deleteAccount()` resolves to `undefined` without sending the DELETE request or throwing an error. Since `PeopleContainer.handleDeleteAccount` proceeds to call `this.handleLogout()` and navigate to `/login-signup/` whenever `API.deleteAccount()` resolves, a missing `userId` would silently log the user out as if their account was deleted.",
+      "file": "src/api/api.js",
+      "line_hint": "API.deleteAccount (L612-L627)",
+      "severity": "minor",
+      "suggested_fix": "Guard `getUserData()` and throw an explicit error if `userId` is missing:\n```js\nasync deleteAccount() {\n  const userId = (getUserData() || {}).id;\n  if (!userId) {\n    throw new Error('User ID is required to delete account');\n  }\n  const authToken = getAuthToken();\n  if (!(authToken && authToken.length)) {\n    throw new Error('Need to be authenticated to perform this request');\n  }\n  const headers = {\n    Authorization: `Bearer ${authToken}`\n  };\n  const { data } = await this.axiosInstance.delete(`/account/${userId}`, {\n    headers\n  });\n  return data;\n}\n```",
+      "title": "API.deleteAccount silently resolves without deleting if userId is missing",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "User state lacks userData.id (or userData is null/undefined) -> API.deleteAccount() in src/api/api.js (L611-L626) reads getUserData().id without null-guarding userData and wraps the request in `if (userId)` -> if userId is falsy, deleteAccount() resolves to undefined without sending DELETE /account/${userId} or throwing -> PeopleContainer.handleDeleteAccount (src/components/Settings/People/People.container.js L66-L75) proceeds to call this.handleLogout() and this.props.history.push('/login-signup/'), logging the user out without deleting the account.",
+      "_triage_reason": "Verified in src/api/api.js and People.container.js: missing userData throws a TypeError on `.id`, and a falsy userId causes deleteAccount() to silently resolve undefined so handleDeleteAccount logs the user out as if deletion succeeded."
+    },
+    {
+      "explanation": "In `People.container.js`, `handleDeleteAccount` calls `this.handleLogout()` and `this.props.history.push('/login-signup/')` before returning. Back in `People.component.js`, `handleDeleteConfirmed` executes `setIsDeletingAccount(false)` after `await onDeleteAccount()` resolves\u2014at which point the `People` component has already unmounted due to the route change, triggering React's state update on an unmounted component warning.",
+      "file": "src/components/Settings/People/People.component.js",
+      "line_hint": "handleDeleteConfirmed (L74-L85)",
+      "severity": "minor",
+      "suggested_fix": "Track mount status (e.g., via a `useRef` + `useEffect` cleanup) before calling `setIsDeletingAccount(false)` after `await onDeleteAccount()`, or avoid updating local component state after successful navigation.",
+      "title": "State update on unmounted component after account deletion succeeds",
+      "category": "nit",
+      "scope": "introduced_by_pr",
+      "failure_trace": "User confirms account deletion -> People.component.js handleDeleteConfirmed awaits onDeleteAccount() -> PeopleContainer.handleDeleteAccount (People.container.js L68-L71) calls this.handleLogout() and this.props.history.push('/login-signup/'), unmounting People -> handleDeleteConfirmed resumes and calls setIsDeletingAccount(false) (People.component.js L79) on the unmounted component, triggering React's unmounted state update warning.",
+      "_triage_reason": "Verified in People.container.js and People.component.js: navigating to /login-signup/ unmounts People before setIsDeletingAccount(false) executes, causing a React state update on an unmounted component warning."
+    },
+    {
+      "explanation": "The new English messages in `src/components/Settings/People/People.messages.js` (and `src/translations/src/cboard.json`) contain spelling and punctuation errors: `\"An error ocurs during Account deletion. please try it again.\"` (`ocurs`, lowercase `please`, capitalized `Account`) and `\"Once you delete an account, there is no going back. Are you sure to delete your account?.\"` (awkward phrasing and trailing period after `?`).",
+      "file": "src/components/Settings/People/People.messages.js",
+      "line_hint": "errorDeletingAccount, deleteAccountConfirmation (L56-L65)",
+      "severity": "minor",
+      "suggested_fix": "Fix the English copy in both `People.messages.js` and `src/translations/src/cboard.json`, e.g.:\n- `errorDeletingAccount`: `'An error occurred during account deletion. Please try again.'`\n- `deleteAccountConfirmation`: `'Once you delete an account, there is no going back. Are you sure you want to delete your account?'`",
+      "title": "Typos and punctuation errors in new account deletion copy",
+      "category": "nit",
+      "scope": "introduced_by_pr",
+      "failure_trace": "src/components/Settings/People/People.messages.js (L56-L65) and src/translations/src/cboard.json (L375-L376) define errorDeletingAccount as \"An error ocurs during Account deletion. please try it again.\" (misspelled \"ocurs\", mid-sentence \"Account\", lowercase \"please\") and deleteAccountConfirmation as \"Once you delete an account, there is no going back. Are you sure to delete your account?.\" (trailing \"?.\" punctuation error).",
+      "_triage_reason": "Verified directly in People.messages.js and cboard.json diff: the new English message strings contain spelling, capitalization, and punctuation errors."
+    }
+  ],
+  "usage": {
+    "llm_calls": 3,
+    "est_input_tokens_flash": 31747,
+    "est_output_tokens_flash": 2311,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg10_core_pro",
+    "skeptic_dropped": 0
+  }
+}

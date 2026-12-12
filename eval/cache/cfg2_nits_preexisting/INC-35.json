@@ -1,0 +1,38 @@
+{
+  "case_id": "INC-35",
+  "pr_number": 1612,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [
+    {
+      "category": "bug",
+      "explanation": "In `handleExportClick`, the `else if (type !== 'pdf' && !singleBoard)` branch handles exporting all boards in OpenBoard (`.obz`) format by calling `EXPORT_HELPERS[exportConfig.callback]` (which resolves to `openboardExportAdapter`). This PR inserted `labelFontSize` as the second argument (`EXPORT_HELPERS[exportConfig.callback](boards, labelFontSize, intl)`), but `openboardExportAdapter` still has the signature `(boards, intl)`. As a result, `labelFontSize` (a number such as `12`) is passed as `intl`, causing `intl.formatMessage` inside `getOBFButtonProps` to throw a `TypeError` and fail all-boards OpenBoard exports.",
+      "file": "src/components/Settings/Export/Export.container.js",
+      "line_hint": "handleExportClick, lines 61-66",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Keep the original two-argument call `(boards, intl)` for `openboardExportAdapter` in the `type !== 'pdf' && !singleBoard` branch (or handle `type === 'openboard'` explicitly before the PDF branches):\n\n```js\n} else if (type !== 'pdf' && !singleBoard) {\n  await EXPORT_HELPERS[exportConfig.callback](boards, intl);\n}\n```",
+      "title": "Exporting all boards as OpenBoard fails because labelFontSize is passed as intl"
+    },
+    {
+      "category": "bug",
+      "explanation": "The `ListItemSecondaryAction` for the new \"Font size\" row renders `{this.state.loadingAll && (<CircularProgress ... />)}` inside `.Export__SelectContainer` alongside the `<FormControl>` `<Select>`. When exporting all boards (`loadingAll: true`), a duplicate loading spinner appears above the Font size dropdown (even for non-PDF exports) while the dropdown remains rendered in the same grid container.",
+      "file": "src/components/Settings/Export/Export.component.js",
+      "line_hint": "render, lines 325-332",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Remove the `{this.state.loadingAll && (<CircularProgress ... />)}` block from the Font size `ListItemSecondaryAction` (and optionally disable the font size `<Select>` while `loadingAll || loadingSingle` is true if changing it mid-export is undesired).",
+      "title": "Stray loadingAll CircularProgress spinner rendered in Font size selector row"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 13926,
+    "est_output_tokens_flash": 556,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

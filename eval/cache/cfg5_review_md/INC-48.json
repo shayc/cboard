@@ -1,0 +1,29 @@
+{
+  "case_id": "INC-48",
+  "pr_number": 1880,
+  "kind": "incident",
+  "severity": "minor",
+  "config_id": "cfg5_review_md",
+  "findings": [
+    {
+      "explanation": "A debug `console.log('pages', pages);` statement was added inside the `Grid` component body and runs on every render, polluting the browser console in production and development builds.",
+      "file": "src/components/FixedGrid/Grid.js",
+      "line_hint": "45 (Grid)",
+      "severity": "minor",
+      "suggested_fix": "Remove the `console.log('pages', pages);` statement.",
+      "title": "Leftover debug console.log in Grid component",
+      "category": "nit",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR diff adds `console.log('pages', pages);` on line 45 of `src/components/FixedGrid/Grid.js`, which was not present in the base commit. Leftover debug `console.log` statements are explicitly classified as `nit`."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 8034,
+    "est_output_tokens_flash": 190,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

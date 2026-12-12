@@ -1,0 +1,31 @@
+{
+  "case_id": "INC-05",
+  "pr_number": 2214,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg2b_posthoc_nits",
+  "findings": [
+    {
+      "explanation": "In `applyRemoteChangesToState`, when `API.getBoardsByIds(idsToFetch)` fails or returns an unexpected shape, the `catch` block logs the error and returns without throwing so that Phase 2 (`pushLocalChangesToApi`) still runs. Previously, `applyRemoteChangesToState` synchronously dispatched `updateBoard(board, true)` for every board in `boardsToUpdate` before any async calls, clearing their `PENDING` status and updating them to the newer remote version. With bulk fetching, a failed `getBoardsByIds` call leaves boards in `boardsToUpdate` un-updated in Redux. If any such board was also marked `PENDING` locally (meaning `remote.lastEdited > local.lastEdited` and remote should win under last-write-wins), `classifyBoardsForPush` (lines 665-676) does not check `remoteBoards` for `PENDING` entries, so `pushLocalChangesToApi` proceeds to push the stale local board via `API.updateBoard` and permanently overwrites the newer remote board on the server.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "applyRemoteChangesToState (catch block around lines 608-617) and classifyBoardsForPush (lines 665-676)",
+      "severity": "critical",
+      "suggested_fix": "Either skip `PENDING` boards in `classifyBoardsForPush` when the manifest entry is newer (`const remote = remoteBoardMap.get(b.id); if (remote && moment(remote.lastEdited).isAfter(b.lastEdited)) continue;`) so deferred PULL updates cannot be clobbered by PUSH, or rethrow from `applyRemoteChangesToState` on `getBoardsByIds` failure to abort the sync cycle before PUSH runs.",
+      "title": "Bulk-fetch failure in PULL lets PUSH overwrite newer remote boards with stale PENDING local edits",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "A bulk-fetch failure in PULL followed by PUSH silently overwrites newer remote boards with stale local PENDING edits (a real sync/data-loss defect, so 'bug'). At the base commit, applyRemoteChangesToState synchronously dispatched updateBoard(board, true) for every board in boardsToUpdate before any async calls (since getMyBoards returned full bodies), resetting them to SYNCED before PUSH ran; this PR introduced the async API.getBoardsByIds fetch and non-throwing catch return in applyRemoteChangesToState without guarding PENDING boards in classifyBoardsForPush, so the defect is 'introduced_by_pr'."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 31130,
+    "est_output_tokens_flash": 598,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg0_baseline"
+  }
+}

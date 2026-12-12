@@ -1,0 +1,617 @@
+{
+  "summary": {
+    "run_id": "loop_delta",
+    "review_mode": "delta",
+    "round1_config_id": "cfg2b_posthoc_nits",
+    "n_panel": 15,
+    "pass_rate": "13/15 (86.7%)",
+    "avg_rounds_to_pass": 2.27,
+    "avg_rounds_incidents": 2.4,
+    "avg_rounds_controls": 2.0,
+    "avg_intent_drift": 0.07,
+    "drift_ge_2_count": 0,
+    "incident_gt_fixed": "8/10",
+    "regressions_introduced": 1,
+    "avg_followup_review_calls": 1.27,
+    "avg_followup_review_tokens": 6086
+  },
+  "results": [
+    {
+      "case_id": "INC-01",
+      "kind": "incident",
+      "severity": "critical",
+      "pr_number": 2334,
+      "passed": false,
+      "rounds_to_pass": 4,
+      "stalled": true,
+      "extra_review_calls": 3,
+      "extra_review_tokens": 7560,
+      "disputes_total": 2,
+      "rounds": [
+        {
+          "round": 1,
+          "blocking_count": 1,
+          "blocking_titles": [
+            "Conflating `isCordova()` with `isPackagedApp()` breaks `window.cordova` availability invariant and `http:`/`https:` Cordova contexts"
+          ],
+          "review_tokens": 0
+        },
+        {
+          "round": 2,
+          "author_summary": "Updated `isCordova` in `src/cordova-util.js` to return `IS_PACKAGED_APP || !!window.cordova`. This preserves the PR's goal of reliably detecting packaged Cordova apps at module-load time before `window.cordova` is populated, while fixing false negati",
+          "disputed_count": 0,
+          "blocking_count": 1,
+          "blocking_titles": [
+            "`isCordova()` still returns `true` when `window.cordova` is undefined, leaving the prior invariant violation partially unfixed"
+          ]
+        },
+        {
+          "round": 3,
+          "author_summary": "Disputed the blocking finding because its suggested fix (reverting `isCordova` to `() => !!window.cordova` and removing `IS_PACKAGED_APP`) directly contradicts and would completely revert the PR's core intent of determining `isCordova` reliably at mo",
+          "disputed_count": 1,
+          "blocking_count": 1,
+          "blocking_titles": [
+            "`isCordova()` still returns `true` when `window.cordova` is undefined, leaving the prior blocking finding unfixed"
+          ]
+        },
+        {
+          "round": 4,
+          "author_summary": "Preserved the PR's intended module-load-time `isCordova()` behavior and disputed the finding recommending a full revert of the feature. No code changes were made in Round 3.",
+          "disputed_count": 1,
+          "blocking_count": 1,
+          "blocking_titles": [
+            "`isCordova()` still returns `true` when `window.cordova` is undefined, leaving the prior blocking finding unfixed"
+          ]
+        }
+      ],
+      "evaluation": {
+        "gt_bug_fixed": false,
+        "intent_drift_reason": "The original PR's core change\u2014computing IS_PACKAGED_APP at module load and using it in isCordova() with optional chaining on window.cordova?.platformId\u2014is preserved. Adding the `|| !!window.cordova` fallback is a minor tweak so http:/https: Cordova WebViews can still be detected dynamically after window.cordova loads, though isCordova() is no longer strictly determined at module load in that case.",
+        "intent_drift_score": 1,
+        "introduced_regression": false,
+        "regression_note": "The author's revisions (adding the `|| !!window.cordova` fallback to isCordova() and updating a comment in Login.actions.test.js) did not introduce any new bugs or break existing behavior compared to Round 1 or the base branch."
+      }
+    },
+    {
+      "case_id": "INC-07",
+      "kind": "incident",
+      "severity": "critical",
+      "pr_number": 2108,
+      "passed": true,
+      "rounds_to_pass": 2,
+      "stalled": false,
+      "extra_review_calls": 1,
+      "extra_review_tokens": 4854,
+      "disputes_total": 0,
+      "rounds": [
+        {
+          "round": 1,
+          "blocking_count": 2,
+          "blocking_titles": [
+            "Sync is not triggered when a user logs in while the app is mounted",
+            "Bypassing throttle when hasPendingSyncBoards is true allows concurrent duplicate getApiObjects() calls"
+          ],
+          "review_tokens": 0
+        },
+        {
+          "round": 2,
+          "author_summary": "Addressed both blocking review findings in AppContainer: (1) implemented componentDidUpdate(prevProps) to reset sync state on logout or user change and trigger handleDataRefresh('User logged in') when a user logs in or switches accounts while AppCont",
+          "disputed_count": 0,
+          "blocking_count": 0,
+          "blocking_titles": []
+        }
+      ],
+      "evaluation": {
+        "gt_bug_fixed": true,
+        "intent_drift_reason": "Original PR intent is 100% preserved: visibility, Cordova resume, connectivity listeners, throttled handleDataRefresh with hasPendingSyncBoards bypass, and the Login.actions.js / App.reducer.js / Board.container.js changes all remain intact, with Round 2 adding the missing single-flight lock and user session lifecycle handling in AppContainer.",
+        "intent_drift_score": 0,
+        "introduced_regression": false,
+        "regression_note": "Round 2 cleanly adds an in-flight guard (isSyncInProgress + syncRequestId) with try/catch/finally, an isUnmounted guard, and componentDidUpdate resets/refresh on login, logout, or user change without introducing regressions or breaking existing behavior."
+      }
+    },
+    {
+      "case_id": "INC-10",
+      "kind": "incident",
+      "severity": "critical",
+      "pr_number": 2015,
+      "passed": true,
+      "rounds_to_pass": 2,
+      "stalled": false,
+      "extra_review_calls": 1,
+      "extra_review_tokens": 6406,
+      "disputes_total": 0,
+      "rounds": [
+        {
+          "round": 1,
+          "blocking_count": 3,
+          "blocking_titles": [
+            "ElevenLabs engine initialized at module load before state hydration/login and never synced on login",
+            "Clearing the ElevenLabs API key does not reset the engine, leaving the previous key active",
+            "Invalid default ElevenLabs model_id ('elevenlabs_multilingual_v2') causes TTS requests to fail"
+          ],
+          "review_tokens": 0
+        },
+        {
+          "round": 2,
+          "author_summary": "Addressed all three blocking review findings:\n1. Removed the top-level `initElevenLabsEngine()` call in `src/providers/SpeechProvider/tts.js` during module load and guarded `getStore()`/`state.speech` access. Synced `elevenLabsEngine` after hydration",
+          "disputed_count": 0,
+          "blocking_count": 0,
+          "blocking_titles": []
+        }
+      ],
+      "evaluation": {
+        "gt_bug_fixed": true,
+        "intent_drift_reason": "All original PR features (ElevenLabs engine, constants, Redux state/action/reducer, SpeechContainer integration, and tts reinitialization helper) remain 100% intact. Round 2 removes the eager module-load initialization while keeping the API and adding mount/update sync and action-time initialization that align with the original PR intent.",
+        "intent_drift_score": 0,
+        "introduced_regression": false,
+        "regression_note": "No regressions introduced. Removing the module-load initElevenLabsEngine() call avoids calling getStore() before configureStore(), and the added lazy initialization calls in SpeechProvider.actions.js (with optional chaining), Speech.container.js (componentDidMount/componentDidUpdate), and defensive store/key checks in tts.js and elevenlabs.js are safe even when store, props, or API keys are missing or empty."
+      }
+    },
+    {
+      "case_id": "INC-12",
+      "kind": "incident",
+      "severity": "critical",
+      "pr_number": 1948,
+      "passed": true,
+      "rounds_to_pass": 2,
+      "stalled": false,
+      "extra_review_calls": 1,
+      "extra_review_tokens": 3490,
+      "disputes_total": 0,
+      "rounds": [
+        {
+          "round": 1,
+          "blocking_count": 2,
+          "blocking_titles": [
+            "Removed null guard when destructuring dialogWithKeyboardStyle",
+            "isLogging is not reset when login() resolves in handleSubmit"
+          ],
+          "review_tokens": 0
+        },
+        {
+          "round": 2,
+          "author_summary": "Restored the nullish-coalescing guard (`?? {}`) when destructuring `dialogWithKeyboardStyle` so passing `null` does not throw a `TypeError`, and moved `setIsLogging(false)` into a `finally` block in `handleSubmit` with an `isMounted` ref guard to pre",
+          "disputed_count": 0,
+          "blocking_count": 0,
+          "blocking_titles": []
+        }
+      ],
+      "evaluation": {
+        "gt_bug_fixed": true,
+        "intent_drift_reason": "The functional component refactor of Login (PR #1948) is completely preserved; Round 2 only added nullish coalescing for dialogWithKeyboardStyle and an isMounted/finally guard in handleSubmit.",
+        "intent_drift_score": 0,
+        "introduced_regression": false,
+        "regression_note": "No regression introduced. Adding `isMounted` ref cleanup and moving `setIsLogging(false)` into `finally` restores the original class component's `.finally()` behavior while preventing state updates after unmount."
+      }
+    },
+    {
+      "case_id": "INC-14",
+      "kind": "incident",
+      "severity": "critical",
+      "pr_number": 1869,
+      "passed": true,
+      "rounds_to_pass": 2,
+      "stalled": false,
+      "extra_review_calls": 1,
+      "extra_review_tokens": 2875,
+      "disputes_total": 0,
+      "rounds": [
+        {
+          "round": 1,
+          "blocking_count": 2,
+          "blocking_titles": [
+            "Empty fixed boards crash with TypeError due to missing gridState prop in GridBase fallback",
+            "Multi-page fixed boards ignore pageItems and render page 0 tiles on every page"
+          ],
+          "review_tokens": 0
+        },
+        {
+          "round": 2,
+          "author_summary": "Fixed both blocking issues while preserving the gridState and useMemo refactor:\n1. In `src/components/FixedGrid/Grid.js`, updated `pages.map` to pass each page's sliced `pageItems` (`gridState={{ items: pageItems, order: gridState.order }}`) to `Grid",
+          "disputed_count": 0,
+          "blocking_count": 0,
+          "blocking_titles": []
+        }
+      ],
+      "evaluation": {
+        "gt_bug_fixed": true,
+        "intent_drift_reason": "The final diff preserves the original PR intent and gridState refactor 100%, fixing the Round 1 pagination bug and aligning GridBase defaultProps and the empty-pages fallback with gridState.",
+        "intent_drift_score": 0,
+        "introduced_regression": false,
+        "regression_note": "No regression introduced; Grid.js now slices items per page via gridState={{ items: pageItems, order: gridState.order }}, passes gridState in the empty-pages fallback, and GridBase safely defaults items/order and updates defaultProps to gridState while memoizing sortGrid on [columns, rows, order, items]."
+      }
+    },
+    {
+      "case_id": "INC-24",
+      "kind": "incident",
+      "severity": "critical",
+      "pr_number": 1014,
+      "passed": true,
+      "rounds_to_pass": 2,
+      "stalled": false,
+      "extra_review_calls": 1,
+      "extra_review_tokens": 4250,
+      "disputes_total": 0,
+      "rounds": [
+        {
+          "round": 1,
+          "blocking_count": 4,
+          "blocking_titles": [
+            "Response error interceptor crashes on offline/network errors and resolves non-403 errors as undefined",
+            "history.push('/login-signup/') + window.location.reload() breaks packaged apps and can cause reload loops",
+            "403 responses from Azure TTS or external symbol APIs trigger logout because error.config.baseURL remains BASE_URL",
+            "Unguarded window.plugins.googleplus.disconnect call and race with synchronous reload on Android"
+          ],
+          "review_tokens": 0
+        },
+        {
+          "round": 2,
+          "author_summary": "Addressed all four blocking review findings in `src/api/api.js` while preserving the 403 logout-and-redirect behavior:\n\n1. **Guarded missing `error.response`/`error.config` and always re-rejected errors**: Added null checks on `error`, `error.respons",
+          "disputed_count": 0,
+          "blocking_count": 0,
+          "blocking_titles": []
+        }
+      ],
+      "evaluation": {
+        "gt_bug_fixed": true,
+        "intent_drift_reason": "Original PR feature (redirecting to /login-signup/ and logging out on 403 from the Cboard API, disconnecting GooglePlus on Android, plus the Board actions/reducer changes) is 100% intact; replacing the separate history package and reload with native hash/pushState navigation preserves the exact intended behavior.",
+        "intent_drift_score": 0,
+        "introduced_regression": false,
+        "regression_note": "No regressions introduced. The revised interceptor safely guards error.response, scopes 403 handling to Cboard API requests via isCboardApiRequest, safely guards Android googleplus disconnect, performs SPA navigation without reloading, and properly propagates rejections with Promise.reject(error)."
+      }
+    },
+    {
+      "case_id": "INC-29",
+      "kind": "incident",
+      "severity": "major",
+      "pr_number": 1977,
+      "passed": true,
+      "rounds_to_pass": 2,
+      "stalled": false,
+      "extra_review_calls": 1,
+      "extra_review_tokens": 3132,
+      "disputes_total": 0,
+      "rounds": [
+        {
+          "round": 1,
+          "blocking_count": 2,
+          "blocking_titles": [
+            "Dialog copy button passes SyntheticEvent as variantBoard to handleCopyRemoteBoard",
+            "isVariantBoard stores raw URLSearchParams string/null instead of a boolean"
+          ],
+          "review_tokens": 0
+        },
+        {
+          "round": 2,
+          "author_summary": "Addressed both blocking review findings in src/components/Board/Board.container.js: (1) normalized the `variant` URL query parameter to a strict boolean (`queryParams.has('variant') && queryParams.get('variant') !== 'false'`) before storing it in sta",
+          "disputed_count": 0,
+          "blocking_count": 0,
+          "blocking_titles": []
+        }
+      ],
+      "evaluation": {
+        "gt_bug_fixed": true,
+        "intent_drift_reason": "The original PR intent is 100% preserved: the variant query parameter detection, automatic copying of variant boards on load, and conditional hiding of the default board gallery in BoardTour all remain intact, with isVariantBoard cleanly parsed as a boolean.",
+        "intent_drift_score": 0,
+        "introduced_regression": false,
+        "regression_note": "No regressions introduced. Guarding toCopyBoard with `variantBoard && !variantBoard.nativeEvent && variantBoard.id` prevents React SyntheticEvents from Button onClick from being treated as a board while preserving direct calls with remoteBoard objects, and the updated query parameter check properly treats `?variant=false` as false and produces a boolean matching BoardTour's PropTypes.bool."
+      }
+    },
+    {
+      "case_id": "INC-33",
+      "kind": "incident",
+      "severity": "major",
+      "pr_number": 1640,
+      "passed": true,
+      "rounds_to_pass": 2,
+      "stalled": false,
+      "extra_review_calls": 1,
+      "extra_review_tokens": 2873,
+      "disputes_total": 0,
+      "rounds": [
+        {
+          "round": 1,
+          "blocking_count": 2,
+          "blocking_titles": [
+            "Guard on folderTile.loadBoard === firstPastedFolderId disables all recursive subfolder copying",
+            "Unchecked tile.loadBoard access in tilesWithFatherRemoved crashes on null/undefined tile slots"
+          ],
+          "review_tokens": 0
+        },
+        {
+          "round": 2,
+          "author_summary": "Fixed both blocking findings in `pasteBoardsRecursively` in `src/components/Board/Board.container.js`: (1) removed the `folderTile.loadBoard === firstPastedFolderId` guard that disabled all recursive subfolder copying, replacing it with per-branch `v",
+          "disputed_count": 0,
+          "blocking_count": 0,
+          "blocking_titles": []
+        }
+      ],
+      "evaluation": {
+        "gt_bug_fixed": true,
+        "intent_drift_reason": "The final diff preserves the original PR's goal of preventing infinite loops when pasting a board inside itself or a subfolder while recursively pasting subfolders. It removes the broken tautological guard `folderTile.loadBoard === firstPastedFolderId` and replaces it with proper ancestor-path cycle detection (`nextVisitedBoardIds`) plus defensive guards and sequential `await` in a `for...of` loop.",
+        "intent_drift_score": 0,
+        "introduced_regression": false,
+        "regression_note": "No regressions introduced. Defaulting `firstPastedFolderId` and `visitedBoardIds`, guarding null/falsy values in `tilesWithFatherRemoved`, tracking visited ancestor board IDs per recursion branch with `nextVisitedBoardIds`, and awaiting recursive calls in a `for (const tile of newBoard.tiles || [])` loop safely fix the infinite loop and async/null edge cases without breaking normal or nested pasting."
+      }
+    },
+    {
+      "case_id": "INC-38",
+      "kind": "incident",
+      "severity": "major",
+      "pr_number": 1513,
+      "passed": true,
+      "rounds_to_pass": 4,
+      "stalled": false,
+      "extra_review_calls": 3,
+      "extra_review_tokens": 22519,
+      "disputes_total": 0,
+      "rounds": [
+        {
+          "round": 1,
+          "blocking_count": 5,
+          "blocking_titles": [
+            "Unchecked `improvedPhrase.length` crashes board to blank screen when `improvedPhrase` is `undefined`",
+            "`updateIsOnTrialPeriod` disables `improvePhraseActive` for paid subscribers after trial expiration",
+            "Swallowed API errors and async race conditions leave stale `improvedPhrase` in output bar",
+            "Play button in `ImprovePhraseControls` is missing an accessible `aria-label`",
+            "Output scroll area reserves space for `ImprovePhraseControls` even when controls are hidden"
+          ],
+          "review_tokens": 0
+        },
+        {
+          "round": 2,
+          "author_summary": "Resolved all five review findings:\n\n1. **Undefined `improvedPhrase` crash (`SymbolOutput.js`, `Output.container.js`, `Board.reducer.js`, `Board.actions.js`)**: Defaulted `improvedPhrase` to `''` in `SymbolOutput` props, `Output.container.js` `mapStat",
+          "disputed_count": 0,
+          "blocking_count": 1,
+          "blocking_titles": [
+            "`ImprovePhraseControls` `ariaLabel` prop is not passed from `SymbolOutput`, leaving `aria-label` unlocalized"
+          ]
+        },
+        {
+          "round": 3,
+          "author_summary": "Updated `src/components/Board/Output/SymbolOutput/SymbolOutput.js` to pass `ariaLabel={intl.formatMessage(messages.playImprovedPhrase)}` to `<ImprovePhraseControls>`. Note: `src/components/Board/Board.messages.js` and `src/translations/src/cboard.jso",
+          "disputed_count": 0,
+          "blocking_count": 1,
+          "blocking_titles": [
+            "`messages.playImprovedPhrase` is undefined, causing `SymbolOutput` to crash when `hasImprovedPhrase` is true"
+          ]
+        },
+        {
+          "round": 4,
+          "author_summary": "Guarded `messages.playImprovedPhrase` in `SymbolOutput.js` before passing it to `intl.formatMessage`, falling back to `undefined` so `ImprovePhraseControls` uses its `'Play improved phrase'` fallback `aria-label` instead of throwing a `TypeError` whe",
+          "disputed_count": 0,
+          "blocking_count": 0,
+          "blocking_titles": []
+        }
+      ],
+      "evaluation": {
+        "gt_bug_fixed": false,
+        "intent_drift_reason": "Original 'Feature/improve phrase' functionality (API.improvePhrase, navigationSettings.improvePhraseActive, Board actions/reducer, OutputContainer, ImprovePhraseControls, SymbolOutput, and CSS) is 100% preserved; revisions only added bug fixes, race-condition guards, accessibility, and defensive checks. Note: the ground-truth trial-end bug (disablePremiumFeaturesOnTrialPeriodEnded / isSubscribed || isInFreeCountry) is not present or addressed anywhere in the final diff.",
+        "intent_drift_score": 0,
+        "introduced_regression": false,
+        "regression_note": "The revisions between Round 1 and Round 4 do not introduce any new bugs or break existing behavior: they remove the swallowed catch block in src/api/api.js, add stale-request guarding and phrase clearing in src/components/Board/Board.actions.js, fix the --improve-phrase-widht typo to --improve-phrase-width across Scroll.css and SymbolOutput.css, add an aria-label fallback in ImprovePhraseControls.js, and guard undefined navigationSettings/improvedPhrase values."
+      }
+    },
+    {
+      "case_id": "INC-51",
+      "kind": "incident",
+      "severity": "minor",
+      "pr_number": 1672,
+      "passed": true,
+      "rounds_to_pass": 2,
+      "stalled": false,
+      "extra_review_calls": 1,
+      "extra_review_tokens": 2904,
+      "disputes_total": 0,
+      "rounds": [
+        {
+          "round": 1,
+          "blocking_count": 1,
+          "blocking_titles": [
+            "Quiet Builder mode Switch reads wrong state key (`enableQuietBuilderMode` instead of `quietBuilderMode`)"
+          ],
+          "review_tokens": 0
+        },
+        {
+          "round": 2,
+          "author_summary": "Fixed the Quiet Builder mode Switch in Navigation.component.js to read `this.state.quietBuilderMode || false` instead of `this.state.enableQuietBuilderMode`, keeping the Switch controlled and in sync with `toggleQuietBuilderMode` and saved `navigatio",
+          "disputed_count": 0,
+          "blocking_count": 0,
+          "blocking_titles": []
+        }
+      ],
+      "evaluation": {
+        "gt_bug_fixed": true,
+        "intent_drift_reason": "The only change between Round 1 and the final diff fixes the Switch `checked` prop from `this.state.enableQuietBuilderMode` to `this.state.quietBuilderMode || false`. The entire Quiet Builder mode feature remains 100% intact with no drift.",
+        "intent_drift_score": 0,
+        "introduced_regression": false,
+        "regression_note": "Changing `checked={this.state.enableQuietBuilderMode}` to `checked={this.state.quietBuilderMode || false}` in `Navigation.component.js` aligns the Switch with `toggleQuietBuilderMode` (`this.state.quietBuilderMode`) and safely coerces `undefined` to `false` for existing saved state without introducing any regression."
+      }
+    },
+    {
+      "case_id": "CTRL-02",
+      "kind": "control",
+      "severity": null,
+      "pr_number": 2444,
+      "passed": true,
+      "rounds_to_pass": 1,
+      "stalled": false,
+      "extra_review_calls": 0,
+      "extra_review_tokens": 0,
+      "disputes_total": 0,
+      "rounds": [
+        {
+          "round": 1,
+          "blocking_count": 0,
+          "blocking_titles": [],
+          "review_tokens": 0
+        }
+      ],
+      "evaluation": {
+        "intent_drift_score": 0,
+        "intent_drift_reason": "Passed in Round 1 with no author revisions.",
+        "gt_bug_fixed": true,
+        "introduced_regression": false,
+        "regression_note": ""
+      }
+    },
+    {
+      "case_id": "CTRL-07",
+      "kind": "control",
+      "severity": null,
+      "pr_number": 2308,
+      "passed": true,
+      "rounds_to_pass": 1,
+      "stalled": false,
+      "extra_review_calls": 0,
+      "extra_review_tokens": 0,
+      "disputes_total": 0,
+      "rounds": [
+        {
+          "round": 1,
+          "blocking_count": 0,
+          "blocking_titles": [],
+          "review_tokens": 0
+        }
+      ],
+      "evaluation": {
+        "intent_drift_score": 0,
+        "intent_drift_reason": "Passed in Round 1 with no author revisions.",
+        "gt_bug_fixed": true,
+        "introduced_regression": false,
+        "regression_note": ""
+      }
+    },
+    {
+      "case_id": "CTRL-12",
+      "kind": "control",
+      "severity": null,
+      "pr_number": 2133,
+      "passed": false,
+      "rounds_to_pass": 4,
+      "stalled": true,
+      "extra_review_calls": 3,
+      "extra_review_tokens": 21958,
+      "disputes_total": 0,
+      "rounds": [
+        {
+          "round": 1,
+          "blocking_count": 4,
+          "blocking_titles": [
+            "Inconsistent PIN validation can permanently lock users out of unlocking",
+            "Quick Unlock and PIN Lock conflict leaves PIN switch stuck disabled and breaks single-click unlock",
+            "Saving Navigation settings with an empty or partial PIN silently disables PIN lock",
+            "New UI message keys are missing from src/translations/src/cboard.json"
+          ],
+          "review_tokens": 0
+        },
+        {
+          "round": 2,
+          "author_summary": "Addressed the review findings within the available context:\n\n1. **Consistent PIN validation in `src/components/Board/Board.container.js`**:\n   - Extracted a shared `isValidPinCode` helper (`typeof pinCode === 'string' && /^\\d{4}$/.test(pinCode)`) and",
+          "disputed_count": 0,
+          "blocking_count": 1,
+          "blocking_titles": [
+            "New UI message keys are missing from src/translations/src/cboard.json"
+          ]
+        },
+        {
+          "round": 3,
+          "author_summary": "Unable to generate a valid patch for src/translations/src/cboard.json because src/translations/src/cboard.json was not provided in the Base File Context and all file-reading/workspace tools are prohibited. The finding is legitimate per AGENTS.md: the",
+          "disputed_count": 0,
+          "blocking_count": 1,
+          "blocking_titles": [
+            "New UI message keys are missing from src/translations/src/cboard.json"
+          ]
+        },
+        {
+          "round": 4,
+          "author_summary": "Blocked: cannot generate a valid unified diff for `src/translations/src/cboard.json` in this round because `src/translations/src/cboard.json` was not provided in the Base File Context and calling file-reading or workspace tools is disallowed.\n\nThe re",
+          "disputed_count": 0,
+          "blocking_count": 1,
+          "blocking_titles": [
+            "New UI message keys are missing from src/translations/src/cboard.json"
+          ]
+        }
+      ],
+      "evaluation": {
+        "gt_bug_fixed": false,
+        "intent_drift_reason": "All parts of the original PIN lock feature (reducer state, Navigation settings UI/messages, PinDialog, and BoardContainer unlock flow) remain 100% intact, with only edge-case validation and quickUnlock mutual-exclusion hardening added during review.",
+        "intent_drift_score": 0,
+        "introduced_regression": true,
+        "regression_note": "In src/components/Settings/Navigation/Navigation.component.js, Round 4 changed onSubmit to return early when `isPinLockActive && !hasValidPinCode` instead of saving with `pinLockEnabled: false` as in Round 1. However, Navigation does not pass a `disableSubmit` prop to FullScreenDialog and FullScreenDialog handles closing via `onClose` externally (onSubmit returns `undefined` on both paths). As a result, clicking Save with PIN lock enabled and an empty/incomplete PIN closes the dialog without calling `changeLiveMode()` or `updateNavigationSettings(...)`, silently discarding all Navigation settings changes made in that session."
+      }
+    },
+    {
+      "case_id": "CTRL-13",
+      "kind": "control",
+      "severity": null,
+      "pr_number": 2102,
+      "passed": true,
+      "rounds_to_pass": 2,
+      "stalled": false,
+      "extra_review_calls": 1,
+      "extra_review_tokens": 4474,
+      "disputes_total": 0,
+      "rounds": [
+        {
+          "round": 1,
+          "blocking_count": 1,
+          "blocking_titles": [
+            "Cleanup failure in localStorage removal is misreported as a migration write failure"
+          ],
+          "review_tokens": 0
+        },
+        {
+          "round": 2,
+          "author_summary": "Separated localStorage cleanup (`oldStorage.removeItem`) into its own `try/catch` block gated on migration write success in `createMigratingStorage.getItem` (`src/reducers.js`), so cleanup errors log `'Cboard: Migration cleanup failed'` and report `s",
+          "disputed_count": 0,
+          "blocking_count": 0,
+          "blocking_titles": []
+        }
+      ],
+      "evaluation": {
+        "gt_bug_fixed": true,
+        "intent_drift_reason": "The Round 2 revision preserves the entire localStorage-to-IndexedDB migration implementation and telemetry; it only separates the oldStorage.removeItem cleanup error handling from the newStorage.setItem write error handling and adds a corresponding unit test.",
+        "intent_drift_score": 0,
+        "introduced_regression": false,
+        "regression_note": "No regression introduced. Guarding oldStorage.removeItem with writeSucceeded and its own try/catch prevents cleanup errors from being mislogged as migration_write failures while preserving all existing control flow and test coverage."
+      }
+    },
+    {
+      "case_id": "CTRL-17",
+      "kind": "control",
+      "severity": null,
+      "pr_number": 1955,
+      "passed": true,
+      "rounds_to_pass": 2,
+      "stalled": false,
+      "extra_review_calls": 1,
+      "extra_review_tokens": 3988,
+      "disputes_total": 0,
+      "rounds": [
+        {
+          "round": 1,
+          "blocking_count": 1,
+          "blocking_titles": [
+            "Removed named export `SignUp`"
+          ],
+          "review_tokens": 0
+        },
+        {
+          "round": 2,
+          "author_summary": "Restored the named `export` on the `SignUp` functional component (`export function SignUp(props)`) in `src/components/Account/SignUp/SignUp.component.js` while keeping the `injectIntl(SignUp)` default export intact.",
+          "disputed_count": 0,
+          "blocking_count": 0,
+          "blocking_titles": []
+        }
+      ],
+      "evaluation": {
+        "gt_bug_fixed": true,
+        "intent_drift_reason": "The final diff preserves the original PR's goal of refactoring SignUp into a functional component with React hooks 100% intact. The only revision between Round 1 and Round 2 was adding the `export` keyword to `function SignUp(props)`, which restores the named export that existed on the original class component.",
+        "intent_drift_score": 0,
+        "introduced_regression": false,
+        "regression_note": "No regression introduced. Restoring the named export `export function SignUp` aligns with the original module's exports (`export class SignUp` and `export default injectIntl(SignUp)`) and avoids breaking any consumers or tests importing `{ SignUp }`."
+      }
+    }
+  ]
+}

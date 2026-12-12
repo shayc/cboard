@@ -1,0 +1,37 @@
+{
+  "case_id": "INC-35",
+  "pr_number": 1612,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "In `ExportContainer.handleExportClick`, when exporting all boards in OpenBoard format (`type === 'openboard'`, `singleBoard === ''`), execution enters the `else if (type !== 'pdf' && !singleBoard)` branch and calls `EXPORT_HELPERS[exportConfig.callback](boards, labelFontSize, intl)`, which resolves to `openboardExportAdapter`. However, `openboardExportAdapter` in `Export.helpers.js` was not updated to take `labelFontSize` and still expects `(boards, intl)`. Passing `labelFontSize` (e.g., `12` or `''`) as the second argument shifts `intl` to the third argument, causing `intl.formatMessage(...)` inside `openboardExportAdapter` (via `getOBFButtonProps`) to throw a `TypeError` and breaking \"Export All Boards\" for OpenBoard.",
+      "file": "src/components/Settings/Export/Export.container.js",
+      "line_hint": "handleExportClick (else if (type !== 'pdf' && !singleBoard))",
+      "severity": "major",
+      "suggested_fix": "Keep the original `(boards, intl)` arguments in the `else if (type !== 'pdf' && !singleBoard)` branch so `openboardExportAdapter` receives `intl` as its second argument, and only pass `labelFontSize` to `pdfExportAdapter` (`'pdf'` and `'picsee_pdf'`):\n\n```js\n      } else if (type !== 'pdf' && !singleBoard) {\n        await EXPORT_HELPERS[exportConfig.callback](boards, intl);\n      }\n```",
+      "title": "Exporting all boards as OpenBoard passes labelFontSize instead of intl to openboardExportAdapter"
+    },
+    {
+      "explanation": "In the new \"PDF Settings\" / \"Font size\" `ListItemSecondaryAction`, `{this.state.loadingAll && (<CircularProgress ... />)}` was left in `Export__SelectContainer` above the Font size `FormControl`. When \"Export All Boards\" is in progress (`loadingAll === true`), a duplicate loading spinner unexpectedly renders above the Font size selector.",
+      "file": "src/components/Settings/Export/Export.component.js",
+      "line_hint": "render (PDF Settings -> Font size ListItemSecondaryAction)",
+      "severity": "minor",
+      "suggested_fix": "Remove the `{this.state.loadingAll && (<CircularProgress ... />)}` block from the Font size `Export__SelectContainer`.",
+      "title": "Duplicate loadingAll spinner rendered in the Font size selector"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 57051,
+    "est_output_tokens_flash": 1704,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 4,
+    "post_verifier_count": 2
+  }
+}

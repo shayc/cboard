@@ -1,0 +1,44 @@
+{
+  "case_id": "INC-05",
+  "pr_number": 2214,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg10_core_pro",
+  "findings": [
+    {
+      "explanation": "`applyRemoteChangesToState` now immediately dispatches `deleteApiBoardSuccess({ id: boardId })` for every ID in `boardIdsToDelete` solely because it is absent from the `getBoardsSync()` manifest, removing the per-ID `API.getBoard(boardId)` verification that previously confirmed `404` before deleting. If the manifest response is stale, partial, or unexpectedly empty (e.g., read-replica lag, a backend/cache anomaly returning an empty `data: []` array, or a synced local board whose `email` differs from the active user's email so `/board/sync/:email` omits it), all missing local boards are immediately and permanently wiped from Redux before `getBoardsByIds` even runs. Per `docs/sync-engine.md`, `boardIdsToDelete` also does not exclude `PENDING` boards (checking only server ID length `>= 14`, manifest absence, `!isDeleted`, and presence in `syncMeta`), so local unsynced edits can be deleted as well.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "applyRemoteChangesToState (lines 594-600)",
+      "severity": "critical",
+      "suggested_fix": "Keep explicit per-ID server confirmation before deleting boards from `boardIdsToDelete`: verify each candidate ID via `API.getBoard(boardId)` (or a server endpoint returning explicit per-ID non-existence) and dispatch `deleteApiBoardSuccess({ id: boardId })` only on an explicit `404`/confirmed deletion, preserving boards on `200` (with the `!wasPending && isNowPending` concurrent-edit guard) and on any network or 5xx error.",
+      "title": "Manifest-only deletion removes per-ID 404 confirmation and can wipe user boards",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "Trigger: `API.getBoardsSync()` returns a stale, partial, or empty `data: []` manifest (or omits a synced local board whose email differs from the active user) -> `classifyRemoteBoards` places every omitted local board with ID length >= 14, `!isDeleted`, and a `syncMeta` entry (including `PENDING` boards) into `boardIdsToDelete` -> `applyRemoteChangesToState` (`src/components/Board/Board.actions.js` lines 597-599 in diff) loops `boardIdsToDelete.forEach(boardId => dispatch(deleteApiBoardSuccess({ id: boardId })))` without calling `API.getBoard(boardId)` to confirm `404` -> all those local boards (and any unsynced `PENDING` edits on them) are immediately deleted from Redux state.",
+      "_triage_reason": "Verified real critical bug introduced by the PR. Removing per-ID 404 confirmation and deleting solely on manifest absence violates Cboard's sync invariant ('Never delete user boards on manifest absence alone') and can wipe user boards and PENDING edits on partial/lagging/empty manifests or email mismatches."
+    },
+    {
+      "explanation": "When `API.getBoardsByIds(idsToFetch)` fails or returns a non-array response, `applyRemoteChangesToState` catches the error and returns normally instead of throwing, allowing `syncBoards` to proceed into Phase 2 (`pushLocalChangesToApi` -> `classifyBoardsForPush`). However, `classifyBoardsForPush` relies on Phase 1 PULL having already applied `boardsToUpdate` (which resets `syncMeta[id].status` to `SYNCED` whenever `remote.lastEdited > local.lastEdited`): (1) Pass 1 of `classifyBoardsForPush` queues every `PENDING` (non-deleted) board into `boardsToSync` without comparing `local.lastEdited` against `remote.lastEdited`, so a board with an older local `PENDING` edit and a newer server version in `boardsToUpdate` remains `PENDING` and is pushed by Phase 2\u2014overwriting the newer server board with stale local data. (2) Pass 2 graduates untracked boards whose `local.lastEdited <= remote.lastEdited` to `SYNCED` even though their newer remote bodies were never pulled.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "applyRemoteChangesToState catch block (lines 610-618) and classifyBoardsForPush (base lines 665-691)",
+      "severity": "critical",
+      "suggested_fix": "Do not swallow `API.getBoardsByIds` failures and continue into PUSH as if PULL succeeded. Either rethrow the error in `applyRemoteChangesToState` so `syncBoards` aborts PUSH and retries both phases on the next sync, or track the IDs that failed to pull and exclude them from `boardsToSync` and `boardsToGraduate` in `classifyBoardsForPush`.",
+      "title": "Swallowing getBoardsByIds errors lets PUSH overwrite newer remote boards with stale PENDING edits",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "Trigger: A local board has an older `PENDING` edit (or is untracked with `local.lastEdited < remote.lastEdited`) while the server has a newer `lastEdited` in the manifest (`boardsToUpdate` includes it), and `API.getBoardsByIds(idsToFetch)` fails or returns non-array `res.data` -> `applyRemoteChangesToState` (`src/components/Board/Board.actions.js` catch block, lines 611-617 in diff) logs and returns without throwing -> `syncBoards` proceeds to `pushLocalChangesToApi` -> `classifyBoardsForPush` Pass 1 (base lines 665-676) queues every `PENDING` board without checking `remote.lastEdited`, so Phase 2 pushes the stale local `PENDING` board and overwrites the newer server board; Pass 2 (base lines 682-691) graduates untracked stale boards to `SYNCED` despite their newer remote bodies never having been pulled.",
+      "_triage_reason": "Verified real critical bug introduced by the PR. Because Phase 1 no longer applies `boardsToUpdate` synchronously before Phase 2 when `getBoardsByIds` fails and `applyRemoteChangesToState` swallows the error, `classifyBoardsForPush` operates on un-updated state and overwrites newer server boards with stale PENDING edits (and marks stale untracked boards SYNCED)."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 18652,
+    "est_output_tokens_flash": 606,
+    "est_input_tokens_pro": 17475,
+    "est_output_tokens_pro": 818,
+    "high_risk_escalated": true
+  },
+  "trace": {
+    "posthoc_dropped_fps": 0
+  }
+}

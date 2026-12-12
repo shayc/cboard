@@ -1,0 +1,31 @@
+{
+  "case_id": "INC-46",
+  "pr_number": 2264,
+  "kind": "incident",
+  "severity": "minor",
+  "config_id": "cfg2b_posthoc_nits",
+  "findings": [
+    {
+      "explanation": "In `syncBoards(remoteBoards)`, `getManifestWatermark(remoteBoards)` safely handles non-array/null manifests before the `try` block, but `Sync_BoardsStarted` inside the `try` block reads `remoteBoards.length` directly when constructing the event payload. When `remoteBoards` is `null` or `undefined` (such as the `syncBoards(null)` failure path), evaluating `remoteBoards.length` throws a `TypeError` before `trackSyncEvent('Sync_BoardsStarted', ...)` is called. As a result, `Sync_BoardsStarted` fails to emit on null/undefined manifests, `Sync_FirstRun` (now placed after `Sync_BoardsStarted` inside `try`) is also skipped, and `trackSyncException` reports the `TypeError` from the telemetry statement rather than from `classifyRemoteBoards`.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "syncBoards() -> Sync_BoardsStarted (manifestSize: remoteBoards.length)",
+      "severity": "minor",
+      "suggested_fix": "Guard `remoteBoards.length` consistently with `getManifestWatermark`, e.g. `manifestSize: Array.isArray(remoteBoards) ? remoteBoards.length : 0` (or `remoteBoards?.length ?? 0`), so `Sync_BoardsStarted` still records the cycle input and `classifyRemoteBoards` surfaces the invalid-manifest error.",
+      "title": "Sync_BoardsStarted fails to emit when remoteBoards is null or undefined",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Reading `remoteBoards.length` directly inside the newly added `Sync_BoardsStarted` event payload throws a `TypeError` on `null`/`undefined` manifests (such as `syncBoards(null)`), preventing `Sync_BoardsStarted` and the relocated `Sync_FirstRun` from emitting and replacing the `classifyRemoteBoards` error with a telemetry `TypeError`. This is a runtime null/undefined dereference defect directly introduced by the PR's new `Sync_BoardsStarted` call and relocation of `Sync_FirstRun` in `src/components/Board/Board.actions.js`."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 20891,
+    "est_output_tokens_flash": 492,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg0_baseline"
+  }
+}

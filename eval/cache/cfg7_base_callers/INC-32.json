@@ -1,0 +1,29 @@
+{
+  "case_id": "INC-32",
+  "pr_number": 1647,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg7_base_callers",
+  "findings": [
+    {
+      "explanation": "This PR reorders `pdfExportAdapter` parameters from `(boards = [], labelFontSize, intl, picsee = false)` to `(boards = [], intl, picsee = false, labelFontSize)` so that `PrintBoardButton.container.js` (`pdfExportAdapter([currentBoard], intl)`) passes `intl` in the second slot. However, `Export.constants.js` maps both `pdf` and `picsee_pdf` exports to `callback: 'pdfExportAdapter'`, which `Export.container.js` invokes dynamically (note `Export.container.js` handles `openboard` and `cboard` explicitly and then handles `picsee_pdf` / `pdf` via the config callback), and `Export.container.js` is not updated in this PR. Any caller still passing `(boards, labelFontSize, intl, picsee)` will now bind `labelFontSize` to `intl` (causing `definePDFfont(intl)` to receive the font size instead of the intl object), bind the truthy `intl` object to `picsee` (activating PicseePal layout/margins on standard PDF exports), and bind `picsee` to `labelFontSize`.",
+      "file": "src/components/Settings/Export/Export.helpers.js",
+      "line_hint": "L891-L896 (pdfExportAdapter)",
+      "severity": "major",
+      "suggested_fix": "Either update all `pdf` and `picsee_pdf` export invocations in `src/components/Settings/Export/Export.container.js` to match `(boards = [], intl, picsee = false, labelFontSize)` (consider placing `labelFontSize` before the defaulted `picsee = false` parameter, e.g., `(boards = [], intl, labelFontSize, picsee = false)`), or keep `pdfExportAdapter`'s original parameter order and update `src/components/UI/PrintBoardButton/PrintBoardButton.container.js` to pass `labelFontSize` (or `undefined`) before `intl`.",
+      "title": "Reordering pdfExportAdapter parameters without updating Export.container.js breaks Settings PDF exports",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR reorders the parameters of the exported `pdfExportAdapter` function from `(boards = [], labelFontSize, intl, picsee = false)` to `(boards = [], intl, picsee = false, labelFontSize)` without updating callers in `Export.container.js` (invoked via `Export.constants.js` for `pdf` and `picsee_pdf`), breaking their caller contract and misbinding `intl`, `picsee`, and `labelFontSize` at runtime. This is a functional defect directly introduced by the PR's signature change."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 8294,
+    "est_output_tokens_flash": 585,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

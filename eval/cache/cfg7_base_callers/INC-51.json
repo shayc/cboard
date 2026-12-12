@@ -1,0 +1,29 @@
+{
+  "case_id": "INC-51",
+  "pr_number": 1672,
+  "kind": "incident",
+  "severity": "minor",
+  "config_id": "cfg7_base_callers",
+  "findings": [
+    {
+      "explanation": "In `Navigation.component.js`, the `Switch` for Quiet Builder mode binds `checked={this.state.enableQuietBuilderMode}`, whereas the state key initialized from `props.navigationSettings` (via `App.reducer.js`) and toggled by `toggleQuietBuilderMode` is `this.state.quietBuilderMode`. Because `this.state.enableQuietBuilderMode` is always `undefined`, the Material-UI `Switch` renders as uncontrolled and starts unchecked even when `navigationSettings.quietBuilderMode` is `true`\u2014causing the toggle to display the wrong state and flip out of sync with the saved `quietBuilderMode` setting when clicked.",
+      "file": "src/components/Settings/Navigation/Navigation.component.js",
+      "line_hint": "render() Quiet Builder mode Switch (around line 296)",
+      "severity": "major",
+      "suggested_fix": "Use `checked={this.state.quietBuilderMode || false}` on the `Switch` component so it is controlled by `this.state.quietBuilderMode` (and safely defaults to `false` when `undefined` for upgrading users, matching `liveMode` and `improvePhraseActive`):\n\n```jsx\n<Switch\n  checked={this.state.quietBuilderMode || false}\n  onChange={this.toggleQuietBuilderMode}\n  value=\"active\"\n  color=\"secondary\"\n/>\n```",
+      "title": "Quiet Builder mode Switch reads wrong state property (`enableQuietBuilderMode` instead of `quietBuilderMode`)",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR introduces both `toggleQuietBuilderMode` (which updates `this.state.quietBuilderMode`) and the new `Switch` in `Navigation.component.js` that incorrectly reads `this.state.enableQuietBuilderMode` (which is always `undefined`). This is a real functional bug causing the Switch to be uncontrolled and out of sync with `navigationSettings.quietBuilderMode`, and it was directly introduced by the PR's new code."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 23212,
+    "est_output_tokens_flash": 467,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

@@ -1,0 +1,37 @@
+{
+  "case_id": "INC-12",
+  "pr_number": 1948,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "The base component explicitly guarded against a `null` `dialogWithKeyboardStyle` prop using `dialogWithKeyboardStyle ?? {}` before destructuring `dialogStyle` and `dialogContentStyle`, even though `defaultProps` already defaulted `undefined` to `{}`. In the refactored function component, `?? {}` is removed in favor of only the parameter default `dialogWithKeyboardStyle = {}` and direct destructuring `const { dialogStyle, dialogContentStyle } = dialogWithKeyboardStyle;`. Because ES default parameters only apply to `undefined` and not `null`, passing `dialogWithKeyboardStyle={null}` will throw a `TypeError` during render.",
+      "file": "src/components/Account/Login/Login.component.js",
+      "line_hint": "Login (line 58, dialogWithKeyboardStyle destructuring)",
+      "severity": "major",
+      "suggested_fix": "Restore the nullish coalescing fallback when destructuring `dialogWithKeyboardStyle`:\n```js\nconst { dialogStyle, dialogContentStyle } = dialogWithKeyboardStyle ?? {};\n```",
+      "title": "Unsafe destructuring of nullable dialogWithKeyboardStyle prop causes TypeError"
+    },
+    {
+      "explanation": "In the base implementation, `handleSubmit` used `.finally(() => this.setState({ isLogging: false }))` so `isLogging` was cleared whether `login(values)` resolved or rejected. In the refactored `async handleSubmit`, `setIsLogging(false)` is only called inside the `catch` block. If `await login(values)` resolves while the dialog remains open (`isDialogOpen` stays `true`), `isLogging` remains `true`, leaving `<LoadingIcon />` spinning and `isButtonDisabled` (`isLogging || !!loginStatus.success`) stuck at `true` (disabling the Cancel, Login, and Forgot Password buttons) until `isDialogOpen` transitions back to `true` to trigger the `useEffect` reset.",
+      "file": "src/components/Account/Login/Login.component.js",
+      "line_hint": "handleSubmit (lines 45-54)",
+      "severity": "minor",
+      "suggested_fix": "Move `setIsLogging(false)` into a `finally` block inside `handleSubmit`:\n```js\nconst handleSubmit = async values => {\n  setIsLogging(true);\n  setLoginStatus({});\n  try {\n    await login(values);\n  } catch (loginStatus) {\n    setLoginStatus(loginStatus);\n  } finally {\n    setIsLogging(false);\n  }\n};\n```",
+      "title": "isLogging is not reset in finally when login resolves"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 17086,
+    "est_output_tokens_flash": 2187,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 6,
+    "post_verifier_count": 2
+  }
+}

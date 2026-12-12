@@ -1,0 +1,48 @@
+{
+  "case_id": "CTRL-08",
+  "pr_number": 2286,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [
+    {
+      "category": "bug",
+      "explanation": "In SubscriptionPlans.js, the \"Fix Payment on PayPal\" button is gated by `!isCordova() && isLogged && status === SUSPENDED`, while the plan cards are hidden unconditionally whenever `status === SUSPENDED` (`status !== SUSPENDED && plans.map(...)`). Because `isCordova()` is true on Electron (as well as Android/iOS), and Electron users subscribe via PayPal in an external browser, an Electron user whose PayPal subscription enters `SUSPENDED` (or a mobile user who subscribed on the web via PayPal) sees the suspended alert telling them to fix their payment on PayPal, but neither the \"Fix Payment on PayPal\" button nor any plan cards are rendered, leaving no way to act from the screen.",
+      "file": "src/components/Settings/Subscribe/SubscriptionPlans.js",
+      "line_hint": "194-224 (after </Alert>, render of Fix Payment button and plans.map)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "In `SubscriptionPlans.js`, handle `isElectron()` when `isLogged && status === SUSPENDED` by rendering the \"Fix Payment on PayPal\" button with an `onClick` handler calling `window.cordova.plugins.DefaultBrowser.open(paypalFixPaymentUrl || 'https://www.paypal.com/myaccount/autopay/')` (matching the existing `isElectron()` pattern used for Subscribe), and only hide `plans.map` on platforms where the suspended fix-payment action is shown (or provide the appropriate action on all platforms where a PayPal subscription can be suspended).",
+      "title": "Electron (and Cordova) users with a suspended PayPal subscription get no action button when plans are hidden"
+    },
+    {
+      "category": "bug",
+      "explanation": "In `subscriptionStatus`, `if (isOnTrialPeriod && !isSubscribed && status !== PROCCESING) return ON_TRIAL_PERIOD;` runs before `status` is checked for `SUSPENDED`. Since `SubscriptionProvider.actions.js` sets `isSubscribed = false` when `status` is `SUSPENDED`, a user who subscribed during their 15-day trial (`isOnTrialPeriod === true`) and whose PayPal subscription is suspended will get `subscriptionStatus === ON_TRIAL_PERIOD`. As a result, the Alert displays the blue info message (\"You are on the 15 day free trial...\") instead of the red `suspended` error message, while the UI simultaneously hides the plan cards and renders the \"Fix Payment on PayPal\" button (`status === SUSPENDED`).",
+      "file": "src/components/Settings/Subscribe/SubscriptionPlans.js",
+      "line_hint": "99-107 (subscriptionStatus IIFE)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Check for `SUSPENDED` before `ON_TRIAL_PERIOD` in `subscriptionStatus` (e.g., `if (status === SUSPENDED) return SUSPENDED;` alongside `UNVERIFIED`, or add `&& status !== SUSPENDED` to the `ON_TRIAL_PERIOD` condition).",
+      "title": "Suspended subscription shows trial info alert instead of suspended error alert during the 15-day trial period"
+    },
+    {
+      "category": "bug",
+      "explanation": "Two new UI message definitions (`cboard.components.Settings.Subscribe.suspended` and `cboard.components.Settings.Subscribe.fixPaymentOnPaypal`) were added to `Subscribe.messages.js`, but `src/translations/src/cboard.json` is not updated in this PR. Per Cboard's i18n workflow (checked by `scripts/check-messages.js`), new messages must also be added to `src/translations/src/cboard.json` so Crowdin exports them for translation into other languages.",
+      "file": "src/components/Settings/Subscribe/Subscribe.messages.js",
+      "line_hint": "88-96 (suspended and fixPaymentOnPaypal definitions)",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Add the `cboard.components.Settings.Subscribe.suspended` and `cboard.components.Settings.Subscribe.fixPaymentOnPaypal` entries to `src/translations/src/cboard.json` and run `node scripts/check-messages.js` to verify 0 missing messages.",
+      "title": "New UI strings in Subscribe.messages.js are missing from src/translations/src/cboard.json"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 11964,
+    "est_output_tokens_flash": 980,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

@@ -1,0 +1,30 @@
+{
+  "case_id": "INC-06",
+  "pr_number": 2120,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg8_counterexample",
+  "findings": [
+    {
+      "explanation": "In `applyRemoteChangesToState`, the guard intended to skip overwriting a board that has local pending edits checks `if (!wasPending && isNowPending) return;`. Because it requires `!wasPending`, any server-ID board that was ALREADY `PENDING` before `API.getBoard(boardId)` started (and is absent from `remoteBoards`, e.g., due to pagination beyond `BOARDS_PAGE_LIMIT` or a partial/stale manifest) fails the guard when `API.getBoard(boardId)` resolves. `dispatch(updateBoard(res, true))` then runs unconditionally, overwriting the board's local tiles and properties with the server response `res` and resetting `syncMeta[boardId].status` from `PENDING` to `SYNCED` (so `pushLocalChangesToApi` skips pushing the user's changes). It also fails to check `postFetchMeta[boardId]?.isDeleted` if the user deletes an already-pending board while verification is in flight. Additionally, `classifyRemoteBoards` in `src/components/Board/Board.utils.js` only checks `syncMeta[local.id] != null` instead of `syncMeta[local.id]?.status === SYNC_STATUS.SYNCED`, which causes `PENDING` boards absent from the manifest to be queued in `boardIdsToDelete` in the first place.",
+      "failure_trace": "1. User has a synced board `B` (server ID length >= 14) and edits its tiles offline, so `state.board.syncMeta[B.id]` is `{ status: 'pending' }`.\n2. Sync runs `syncBoards(remoteBoards)` where `remoteBoards` is a partial/paginated manifest (e.g. >500 boards or stale read) that does not include `B.id`.\n3. `classifyRemoteBoards(localBoards, remoteBoards, syncMeta)` in `src/components/Board/Board.utils.js` evaluates `syncMeta[B.id] != null` as `true` and pushes `B.id` into `boardIdsToDelete`.\n4. `applyRemoteChangesToState` in `src/components/Board/Board.actions.js` captures `preFetchSyncMeta` (`wasPending === true`), calls `API.getBoard(B.id)` which returns the older server board `res`, and checks `if (!wasPending && isNowPending) return;`. Because `wasPending` is `true`, `!wasPending && isNowPending` evaluates to `false`.\n5. `dispatch(updateBoard(res, true))` executes, overwriting `B`'s local tiles/content with `res` and setting `syncMeta[B.id].status` to `'synced'`. Subsequent `pushLocalChangesToApi` skips `B`, permanently losing the user's local edits.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "applyRemoteChangesToState (lines 582-601)",
+      "severity": "critical",
+      "suggested_fix": "In `applyRemoteChangesToState` (`src/components/Board/Board.actions.js`), skip overwriting whenever the board is currently `PENDING` or locally deleted regardless of its pre-fetch status:\n```js\nconst currentMeta = getState().board.syncMeta[boardId];\nif (currentMeta?.status === SYNC_STATUS.PENDING || currentMeta?.isDeleted) {\n  return;\n}\ndispatch(updateBoard(res, true));\n```\nAlso in `classifyRemoteBoards` (`src/components/Board/Board.utils.js`), only classify boards with `syncMeta[local.id]?.status === SYNC_STATUS.SYNCED` (rather than `syncMeta[local.id] != null`) as candidates for remote deletion verification, so `PENDING` boards are not verified/deleted by a stale or paginated manifest.",
+      "title": "Remote deletion verification overwrites already-PENDING boards and discards local edits",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "This is a real sync/data-loss bug where already-PENDING (or newly locally deleted) boards absent from a partial/paginated remote manifest get overwritten with server data and reset to SYNCED. It is introduced_by_pr because the PR introduced the incomplete guard `if (!wasPending && isNowPending) return;` in `applyRemoteChangesToState` (omitting already-PENDING and `isDeleted` states) alongside migrating sync tracking to `syncMeta` and moving `classifyRemoteBoards` to `Board.utils.js` with `syncMeta[local.id] != null`."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 46289,
+    "est_output_tokens_flash": 965,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

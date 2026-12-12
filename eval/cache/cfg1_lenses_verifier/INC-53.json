@@ -1,0 +1,77 @@
+{
+  "case_id": "INC-53",
+  "pr_number": 1045,
+  "kind": "incident",
+  "severity": "minor",
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "`SymbolOutput.js` keys output items by array `index` (`key={index}`), while `Symbol.js` renders live tiles using an uncontrolled Material-UI `<TextField>` with `defaultValue={label}`. When an earlier item in the output bar is removed (via `onRemoveClick` or `onBackspaceClick`), subsequent live tiles shift to lower indices; React reuses the existing `<TextField>` instance at that `index` without resetting its DOM value because `defaultValue` only applies on initial mount. As a result, the visible text in the textarea diverges from `board.output[index].label` in Redux, causing TTS playback (`play()`) and copy/share to output stale or empty text that does not match what is displayed.",
+      "file": "src/components/Board/Symbol/Symbol.js",
+      "line_hint": "Symbol (lines 36-47) and SymbolOutput.js (lines 92-102)",
+      "severity": "major",
+      "suggested_fix": "Use a controlled `value={label}` on `<TextField>` in `Symbol.js` instead of `defaultValue={label}`, and key items in `SymbolOutput.js` by `id` (e.g., `key={id || index}`) rather than array index.",
+      "title": "Uncontrolled TextField with index keys causes UI text to desync from Redux output state on tile removal"
+    },
+    {
+      "explanation": "`addLiveOutputTile()` dispatches `changeOutput([...this.state.translatedOutput, tile])`, reading from derived local component state (`this.state.translatedOutput`, which has already been transformed by `translateOutput(output, intl)`) instead of the canonical Redux prop `this.props.output` (compare with `handleWriteSymbol` and `Board.container.js`, which both spread `this.props.output`). Writing `translatedOutput` back into Redux overwrites the source `board.output` items with translated display copies and risks dropping recent `props.output` updates if `state.translatedOutput` has not yet synced.",
+      "file": "src/components/Board/Output/Output.container.js",
+      "line_hint": "addLiveOutputTile()",
+      "severity": "major",
+      "suggested_fix": "Use `this.props.output` as the source array: `changeOutput([...this.props.output, tile]);`.",
+      "title": "addLiveOutputTile writes derived state.translatedOutput back into Redux output"
+    },
+    {
+      "explanation": "`board.isLiveMode` (added in `Board.reducer.js`) is stored and persisted independently of `app.navigationSettings.liveMode` (added in `App.reducer.js` and toggled in `Navigation.component.js`). In `SymbolOutput.js`, the Live Mode `<Switch>` is only rendered when `navigationSettings.liveMode` is truthy, whereas `Board.container.js` checks `if (isLiveMode)` directly on tile clicks without checking `navigationSettings.liveMode`. If a user enables Live Mode in Navigation settings, turns the output bar switch on (`board.isLiveMode === true`), and later disables `Use the Live Mode` in Navigation settings, `board.isLiveMode` remains `true` in persisted state with no UI control remaining to turn it off, causing every tile click to continue appending `liveTile` textfields (`autoFocus={true}`) into the output bar.",
+      "file": "src/components/Board/Board.container.js",
+      "line_hint": "handleTileClick (lines 850-865)",
+      "severity": "major",
+      "suggested_fix": "Gate live-tile behavior on both `navigationSettings.liveMode` and `isLiveMode` in `Board.container.js`, and reset `board.isLiveMode` to `false` when `navigationSettings.liveMode` is disabled (e.g., via an action dispatched in `Navigation.component.js` `onSubmit` or handling `UPDATE_NAVIGATION_SETTINGS` in `Board.reducer.js`).",
+      "title": "Disabling liveMode in Navigation settings leaves board.isLiveMode stuck on in persisted state"
+    },
+    {
+      "explanation": "The live `TextField` in `Symbol.js` hardcodes `id=\"outlined-multiline-static\"` and sets `label=\"\"` without an `aria-label`. Because multiple live tiles can exist in the output bar simultaneously (via pressing Enter in `Output.container.js` `handleOutputKeyDown` or tapping board tiles while `isLiveMode` is true in `Board.container.js` `handleTileClick`), multiple DOM elements receive the same `id=\"outlined-multiline-static\"`, violating HTML uniqueness and assistive technology associations, and screen readers encounter a multiline input with no accessible name.",
+      "file": "src/components/Board/Symbol/Symbol.js",
+      "line_hint": "Symbol (lines 37-47, TextField)",
+      "severity": "major",
+      "suggested_fix": "Remove the hardcoded `id=\"outlined-multiline-static\"` (or generate a unique per-tile id) and provide a localized accessible name via `inputProps={{ 'aria-label': ... }}` (or `label`) using a message in `Board.messages.js`.",
+      "title": "Duplicate static DOM id and missing accessible label on live TextField"
+    },
+    {
+      "explanation": "`Symbol` defines `onWrite: PropTypes.func.isRequired`, even though `Symbol` is rendered for non-live board tiles across the app without an `onWrite` prop, producing React PropTypes errors in development/tests. In addition, `SymbolOutput` calls `onWriteSymbol(index)` unconditionally inside `symbols.map(...)`, which will throw `TypeError: onWriteSymbol is not a function` if `SymbolOutput` is rendered with non-empty `symbols` and no `onWriteSymbol` prop.",
+      "file": "src/components/Board/Symbol/Symbol.js",
+      "line_hint": "propTypes.onWrite & SymbolOutput.js render()",
+      "severity": "minor",
+      "suggested_fix": "Change `onWrite` in `Symbol.js` `propTypes` to optional (`PropTypes.func`) and guard `onWriteSymbol` in `SymbolOutput.js` (`onWrite={onWriteSymbol ? onWriteSymbol(index) : undefined}`).",
+      "title": "Required onWrite PropType on Symbol and unguarded onWriteSymbol(index) call in SymbolOutput"
+    },
+    {
+      "explanation": "For existing users with persisted Redux `board` state created before this change, `board.isLiveMode` will be `undefined`. Unlike `Navigation.component.js` (which uses `checked={this.state.liveMode || false}`), `SymbolOutput.js` passes `checked={isLiveMode}` directly to Material-UI `Switch`. Passing `undefined` causes the switch to mount uncontrolled and then transition to controlled (`true`) when `CHANGE_LIVE_MODE` is dispatched, triggering a React controlled/uncontrolled input warning.",
+      "file": "src/components/Board/Output/SymbolOutput/SymbolOutput.js",
+      "line_hint": "render() Switch checked={isLiveMode}",
+      "severity": "minor",
+      "suggested_fix": "Pass a boolean value to `Switch`: `checked={Boolean(isLiveMode)}` (or `checked={isLiveMode || false}`).",
+      "title": "Switch checked prop can be undefined on persisted state, causing uncontrolled-to-controlled transition"
+    },
+    {
+      "explanation": "Three new `defineMessages` entries (`cboard.components.Board.live`, `cboard.components.Settings.Navigation.showLiveMode`, and `cboard.components.Settings.Navigation.showLiveModeSecondary`) were added to `Board.messages.js` and `Navigation.messages.js`, but `src/translations/src/cboard.json` was not updated. Without those keys in `cboard.json`, the new UI strings will not be extracted for translation via Crowdin.",
+      "file": "src/components/Board/Board.messages.js",
+      "line_hint": "live message (and Navigation.messages.js showLiveMode / showLiveModeSecondary)",
+      "severity": "minor",
+      "suggested_fix": "Update `src/translations/src/cboard.json` with the three new message definitions and verify with `node scripts/check-messages.js` that 0 messages are missing.",
+      "title": "New translation keys in *.messages.js are missing from src/translations/src/cboard.json"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 64797,
+    "est_output_tokens_flash": 4978,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 12,
+    "post_verifier_count": 7
+  }
+}

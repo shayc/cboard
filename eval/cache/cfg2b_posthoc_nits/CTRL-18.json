@@ -1,0 +1,42 @@
+{
+  "case_id": "CTRL-18",
+  "pr_number": 1952,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg2b_posthoc_nits",
+  "findings": [
+    {
+      "explanation": "In `initGoogleAnalytics`, the Cordova branch guards `setUserId` with `if (isLogged)`, but the web branch calls `window.gtag('set', { user_id: userId })` unconditionally. Because `userId` comes from `state.app.userData.id`, it is `undefined` when the user is not logged in, resulting in `window.gtag('set', { user_id: undefined })` on mount (whereas `logout()` in `Login.actions.js` passes `null` to clear `user_id`).",
+      "file": "src/components/App/App.container.js",
+      "line_hint": "initGoogleAnalytics (lines 66-83)",
+      "severity": "minor",
+      "suggested_fix": "Guard the call with `if (isLogged && userId)` (or pass `isLogged ? userId : null` if intentionally clearing) before calling `window.gtag('set', { user_id: userId })`.",
+      "title": "Calls gtag('set', { user_id: undefined }) when user is not logged in",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR added the web branch in `initGoogleAnalytics` in `src/components/App/App.container.js` and calls `window.gtag('set', { user_id: userId })` unconditionally on mount even when `isLogged` is false and `userId` is `undefined`, unlike the Cordova branch (`if (isLogged)`) and `logout()` (which passes `null`). This is a behavioral analytics defect introduced by the PR."
+    },
+    {
+      "explanation": "The two new `it(...)` test cases are added outside the `describe('actions', () => { ... })` block and assign `window.gtag`, `window.cordova`, and `window.FirebasePlugin` directly without cleaning them up afterward. Any tests added after them in this file will inherit `window.cordova` (causing `isCordova()` to return `true`) and mocked analytics globals.",
+      "file": "src/components/Account/Login/Login.actions.test.js",
+      "line_hint": "lines 368-390",
+      "severity": "minor",
+      "suggested_fix": "Move both tests inside the `describe('actions', ...)` block and restore/delete `window.gtag`, `window.cordova`, and `window.FirebasePlugin` in `afterEach` (or `try/finally`).",
+      "title": "New tests placed outside describe block and leak global window mocks",
+      "category": "nit",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The two new tests added by the PR at the end of `src/components/Account/Login/Login.actions.test.js` sit outside the `describe('actions', ...)` block and mutate `window.gtag`, `window.cordova`, and `window.FirebasePlugin` without cleanup. Because they are at the end of the file, this is a minor test-isolation and test-organization nit introduced by the PR."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 17195,
+    "est_output_tokens_flash": 629,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg0_baseline"
+  }
+}

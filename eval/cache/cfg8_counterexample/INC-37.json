@@ -1,0 +1,54 @@
+{
+  "case_id": "INC-37",
+  "pr_number": 1516,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg8_counterexample",
+  "findings": [
+    {
+      "explanation": "In `src/api/api.js`, `API.getSubscriber` has the signature `async getSubscriber(userId = getUserData().id, requestOrigin = 'unknown')`. In `SubscribeContainer.handlePaypalApprove`, the call was changed from `API.getSubscriber()` to `API.getSubscriber(false, requestOrigin)`, passing `false` for the first parameter (`userId`) instead of `undefined` (or `this.props.user.id`). In JavaScript, default parameter values are only applied when the argument is `undefined`, so `userId` evaluates to `false` and the client requests `GET /subscriber/false` instead of `GET /subscriber/<userId>`.",
+      "failure_trace": "1. A logged-in user approves a PayPal subscription in the Subscribe view, invoking `SubscribeContainer.handlePaypalApprove(product, data)`.\n2. `API.postTransaction(transaction)` succeeds (`res.ok` is truthy), and execution reaches `src/components/Settings/Subscribe/Subscribe.container.js` line 140: `const subscriber = await API.getSubscriber(false, requestOrigin);`.\n3. In `src/api/api.js` line 515, `userId = getUserData().id` is skipped because `false !== undefined`, so line 524 executes `this.axiosInstance.get('/subscriber/false', { headers })`.\n4. The `/subscriber/false` request fails, throwing into `catch (err)` in `handlePaypalApprove` (line 147), which calls `this.handleError(err)`\u2014clearing subscription state to `NOT_SUBSCRIBED` (`isSubscribed: false`, `expiryDate: null`) and showing a subscription error even though the PayPal transaction succeeded.",
+      "file": "src/components/Settings/Subscribe/Subscribe.container.js",
+      "line_hint": "handlePaypalApprove (around line 138-140)",
+      "severity": "major",
+      "suggested_fix": "Pass `undefined` (or `this.props.user?.id`) as the first argument so `getSubscriber` uses the actual user ID:\n```js\nconst subscriber = await API.getSubscriber(undefined, requestOrigin);\n```",
+      "title": "handlePaypalApprove passes `false` as `userId` to `API.getSubscriber`, requesting `/subscriber/false`",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Passing `false` instead of `undefined` (or `user.id`) to `API.getSubscriber(false, requestOrigin)` bypasses the default `userId = getUserData().id` parameter and sends a request to `/subscriber/false`, breaking PayPal subscription approval. The PR changed `API.getSubscriber()` to `API.getSubscriber(false, requestOrigin)` in `Subscribe.container.js`."
+    },
+    {
+      "explanation": "`src/appInsights.js` enables `enableRequestHeaderTracking: true`, `enableResponseHeaderTracking: true`, and `enableAutoRouteTracking: true` while adding an `addDependencyInitializer` hook that reads `dependencyTelemetry?.item?.properties?.requestHeaders?.requestOrigin`, without any telemetry initializer or filter to redact sensitive headers (`Authorization`, `xi-api-key`, `Ocp-Apim-Subscription-Key`, cookies) or sensitive route/query parameters. Because authenticated API calls such as `API.getSubscriber` in `src/api/api.js` include `Authorization: Bearer ${authToken}` in request headers, Application Insights captures and transmits users' auth tokens and other sensitive headers/URLs in telemetry.",
+      "failure_trace": "1. A logged-in user runs Cboard in a non-development build with `AZURE_INST_KEY` configured (`disableTelemetry: false`), and an authenticated API call such as `API.getSubscriber` (`src/api/api.js:520-526`) runs with header `Authorization: Bearer <authToken>`.\n2. `src/appInsights.js` lines 8, 11-12 enable `enableAutoRouteTracking: true`, `enableRequestHeaderTracking: true`, and `enableResponseHeaderTracking: true`, and lines 32-38 register `addDependencyInitializer` without deleting or redacting sensitive keys in `dependencyTelemetry.item.properties.requestHeaders`, `responseHeaders`, or route/URL telemetry properties.\n3. Dependency telemetry containing the unredacted `Authorization: Bearer <authToken>` header (and any other sensitive request/response headers or route query parameters) is sent to Azure Application Insights.",
+      "file": "src/appInsights.js",
+      "line_hint": "appInsights config and addDependencyInitializer (lines 8-12, 32-38)",
+      "severity": "major",
+      "suggested_fix": "Disable `enableRequestHeaderTracking` and `enableResponseHeaderTracking` (or add a telemetry initializer that explicitly strips/redacts `Authorization`, `xi-api-key`, `Ocp-Apim-Subscription-Key`, `Cookie`/`Set-Cookie`, and sensitive URL/query parameters before telemetry is sent), and avoid relying on raw `requestHeaders` tracking to pass `requestOrigin` (e.g., track `requestOrigin` via custom properties/events or redact all other headers in the telemetry initializer).",
+      "title": "Application Insights enables request/response header and auto route tracking without redacting Authorization or other sensitive data",
+      "category": "bug",
+      "scope": "pre_existing",
+      "_triage_reason": "Enabling `enableRequestHeaderTracking`, `enableResponseHeaderTracking`, and `enableAutoRouteTracking` without redacting `Authorization` or other sensitive headers/data is a security/privacy defect. However, the exact same configuration (`enableAutoRouteTracking: true`, `enableRequestHeaderTracking: true`, `enableResponseHeaderTracking: true` with no header-redacting initializer) already existed and ran when `AZURE_INST_KEY` was configured in the base commit's `src/index.js`; this PR merely moved the configuration to `src/appInsights.js` and added a `requestOrigin` copy hook."
+    },
+    {
+      "explanation": "Previously, `src/index.js` guarded Application Insights instantiation, `loadAppInsights()`, and `trackPageView()` with `if (AZURE_INST_KEY)`. Extracting this logic into `src/appInsights.js` and calling `initializeAppInsights()` unconditionally in `src/index.js` removes that check, causing Application Insights to instantiate, install global telemetry hooks (`enableAutoRouteTracking`, `enableRequestHeaderTracking`, `enableResponseHeaderTracking`, `enableCorsCorrelation`), and call `loadAppInsights()` / `trackPageView()` even when `AZURE_INST_KEY` is `undefined` or empty.",
+      "failure_trace": "1. Cboard is built or run in an environment where `AZURE_INST_KEY` is unset/falsy (e.g., local production build or self-hosted build without `REACT_APP_AZURE_INST_KEY`).\n2. Module evaluation of `src/appInsights.js` (lines 4-38) unconditionally creates `new ApplicationInsights(...)` with `instrumentationKey: undefined` and registers `addDependencyInitializer`, and `src/index.js` line 24 unconditionally calls `initializeAppInsights()` (`loadAppInsights()` and `trackPageView()`).\n3. Application Insights initializes without an instrumentation key, logging SDK missing-key errors/warnings and attaching global XHR/fetch/route-tracking instrumentation unnecessarily.",
+      "file": "src/appInsights.js",
+      "line_hint": "initializeAppInsights / module top-level (lines 4-38) and src/index.js (line 24)",
+      "severity": "minor",
+      "suggested_fix": "Guard Application Insights initialization and `addDependencyInitializer` with `if (AZURE_INST_KEY)` so telemetry is not initialized when no instrumentation key is configured.",
+      "title": "Missing `AZURE_INST_KEY` guard initializes Application Insights even when no key is configured",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Unconditionally instantiating `ApplicationInsights`, registering `addDependencyInitializer`, and calling `loadAppInsights()` / `trackPageView()` when `AZURE_INST_KEY` is falsy attaches global instrumentation and causes SDK missing-key errors at runtime. This was introduced by the PR removing the `if (AZURE_INST_KEY)` guard when extracting `src/index.js` logic into `src/appInsights.js`."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 29361,
+    "est_output_tokens_flash": 1917,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

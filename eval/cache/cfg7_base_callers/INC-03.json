@@ -1,0 +1,62 @@
+{
+  "case_id": "INC-03",
+  "pr_number": 2242,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg7_base_callers",
+  "findings": [
+    {
+      "explanation": "Cboard stores user media in three places: `tile.image`, `tile.sound` (recorded tile audio), and `board.caption` (board cover/caption media). `uploadBoardLocalImages` only checks `tile.image` for `data:` and `file:`/`cdvfile:` URLs, leaving local `data:` or device `file://` URLs in `tile.sound` and `board.caption` untouched. As a result, boards with recorded audio or caption media in local/base64 form can still trigger 409/413 rejections on `POST /board` or persist unresolvable device `file://` URLs to the server, losing recorded speech and captions across devices.",
+      "file": "src/api/api.js",
+      "line_hint": "uploadBoardLocalImages (lines 466-528)",
+      "severity": "major",
+      "suggested_fix": "Extend `uploadBoardLocalImages` to detect and upload local `data:` and Android `file:`/`cdvfile:` URLs in `tile.sound` and `board.caption` in addition to `tile.image`, replacing each field on `sanitizedBoard` with the uploaded `/media` URL.",
+      "title": "uploadBoardLocalImages omits tile.sound and board.caption media fields",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Leaving local data: or file: URLs in tile.sound and board.caption causes server rejections (409/413) or unresolvable device URLs and lost audio/captions across devices, which is a functional sync/data-loss defect. Because uploadBoardLocalImages is a new sanitizer introduced by this PR and omits these sibling media fields, it is introduced_by_pr."
+    },
+    {
+      "explanation": "In `uploadBoardLocalImages`, `window.resolveLocalFileSystemURL` -> `fileEntry.file(file => ...)` resolves with a Cordova `cordova-plugin-file` `File` object, which is passed directly to `this.uploadFile(file, name)` (`formData.append('file', file, filename)`). On Android WebView, passing a Cordova `File` object directly to `FormData` fails with status `0` / `0`-byte uploads, causing Android local-file image uploads to fail and preventing affected boards from syncing.",
+      "file": "src/api/api.js",
+      "line_hint": "uploadBoardLocalImages / uploadTarget (lines 484-499)",
+      "severity": "major",
+      "suggested_fix": "Read the Cordova `File` via `FileReader.prototype.readAsArrayBuffer` and construct a standard `Blob` (`new Blob([arrayBuffer], { type: file.type || 'application/octet-stream' })`) before passing it to `this.uploadFile(blob, name)`.",
+      "title": "Cordova File object passed directly to FormData fails on Android WebView",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Passing a Cordova File object directly into FormData causes 0-byte / status 0 upload failures on Android WebView, breaking board image uploads and sync on Android. The resolveLocalFileSystemURL -> uploadFile path was newly added in uploadBoardLocalImages by this PR."
+    },
+    {
+      "explanation": "When `window.resolveLocalFileSystemURL` or `fileEntry.file` invokes its error callback (e.g., the local file on the device was deleted or is permanently missing), `file` resolves to `null`. `uploadTarget` skips the upload, leaves `url` as `null`, and sets `hadFailure = true`. `sanitizeBoardImages` then throws `'image upload failed'`, causing `createApiBoard`/`updateApiBoard` to abort before calling the API. Because a missing local file cannot be recovered on subsequent sync cycles, the board remains trapped in `PENDING` state forever. Similarly, an unparseable `data:` URL causes `uploadFromDataURL` to return `null` and permanently block sync.",
+      "file": "src/api/api.js",
+      "line_hint": "uploadBoardLocalImages / uploadTarget (lines 484-510)",
+      "severity": "major",
+      "suggested_fix": "Distinguish permanently unrecoverable local errors (such as missing device files in `resolveLocalFileSystemURL`/`fileEntry.file` or malformed `data:` URLs) from transient network/upload failures. When a local file is permanently unrecoverable, clear the broken local URL (e.g., set `image: ''`) instead of setting `hadFailure = true` so the board is not trapped `PENDING` forever.",
+      "title": "Missing Android local files permanently trap boards in PENDING sync loop",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Treating missing device files or malformed data: URLs as retryable failures (hadFailure = true -> throwing in sanitizeBoardImages) aborts createApiBoard/updateApiBoard indefinitely and traps the board in PENDING sync state forever. Both uploadBoardLocalImages and sanitizeBoardImages were introduced by this PR."
+    },
+    {
+      "explanation": "Both `CommunicatorDialogContainer.publishBoard` and `ImportContainer.syncBoardsWithAPI` destructure `{ board: sanitized } = await API.uploadBoardLocalImages(...)` and ignore `hadFailure`. In `publishBoard`, if an image upload fails (`hadFailure: true`), `API.updateBoard(sanitized)` is still called with unsanitized `data:` or `file://` URLs. In `syncBoardsWithAPI`, if an upload fails, it still calls `API.createBoard(sanitized)` (which fails with 409 on base64), and the `catch` fallback calls `this.prepareLocalBoard(boardToCreate)` using the original `boardToCreate`, discarding any partial upload successes that were recorded in `sanitized`.",
+      "file": "src/components/Settings/Import/Import.container.js",
+      "line_hint": "Import.container.js syncBoardsWithAPI (lines 94-106) and CommunicatorDialog.container.js publishBoard (lines 444-450)",
+      "severity": "major",
+      "suggested_fix": "Check `hadFailure` from `API.uploadBoardLocalImages`: in `publishBoard`, skip `API.updateBoard` when `hadFailure` is true after saving `sanitized` locally; in `syncBoardsWithAPI`, when `hadFailure` is true, skip `API.createBoard` and pass `sanitized` (rather than `boardToCreate`) to `this.prepareLocalBoard(sanitized)` so partial upload successes are preserved.",
+      "title": "publishBoard and syncBoardsWithAPI ignore hadFailure, still sending local URLs and dropping partial uploads",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Ignoring hadFailure in publishBoard and syncBoardsWithAPI still sends unsanitized local URLs to API.updateBoard/API.createBoard, and the catch block in syncBoardsWithAPI passes the original boardToCreate to prepareLocalBoard instead of sanitized, discarding partial uploads. Both call sites were added by this PR."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 35575,
+    "est_output_tokens_flash": 1562,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

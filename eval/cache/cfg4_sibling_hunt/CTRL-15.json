@@ -1,0 +1,43 @@
+{
+  "case_id": "CTRL-15",
+  "pr_number": 2082,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg4_sibling_hunt",
+  "findings": [
+    {
+      "explanation": "`tts.getTtsDefaultEngine()` falls back to `{}` when `synth.getDefaultEngine()` returns a falsy value. Because the new guard requires `defaultEngine && defaultEngine.name` to be truthy, if `synth.getDefaultEngine()` returns `null`/`undefined`/`{}` on startup, `setTtsEngine(ttsEngine.name)` is skipped even when the user has a saved `ttsEngine.name`. Previously, `setTtsEngine(ttsEngine.name)` was always invoked whenever `ttsEngine && ttsEngine.name` was set.",
+      "file": "src/providers/SpeechProvider/SpeechProvider.container.js",
+      "line_hint": "componentDidMount (lines 43-58)",
+      "severity": "major",
+      "suggested_fix": "Only skip `setTtsEngine` when `defaultEngine.name` is present and matches `ttsEngine.name`:\n```js\nif (\n  ttsEngine &&\n  ttsEngine.name &&\n  (!defaultEngine ||\n    !defaultEngine.name ||\n    ttsEngine.name !== defaultEngine.name)\n) {\n```",
+      "title": "Saved Android TTS engine is skipped if getTtsDefaultEngine() has no name",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR introduced the `defaultEngine && defaultEngine.name && ttsEngine.name !== defaultEngine.name` guard in `SpeechProvider.container.js`. Because `tts.getTtsDefaultEngine()` returns `{}` when `synth.getDefaultEngine()` is falsy, this newly added condition causes saved Android TTS engines to be skipped on startup when no default engine name is returned, breaking TTS engine initialization."
+    },
+    {
+      "explanation": "`setTtsEngine` introduces `console.log('[TTS] Setting engine to:', ttsEngineName)` and `console.log('[TTS] setEngine callback received, voices:', ...)` debug logging into production code. Additionally, if `synth.setEngine(...)` throws synchronously (for example if `synth` is still undefined or lacks `setEngine`), `timeoutId` is not cleared, causing a spurious `[TTS] setEngine timeout after 7 seconds, rejecting` warning 7 seconds later.",
+      "file": "src/providers/SpeechProvider/tts.js",
+      "line_hint": "setTtsEngine (lines 267-300)",
+      "severity": "minor",
+      "suggested_fix": "Remove the leftover `console.log('[TTS] ...')` debug statements, and wrap the `synth.setEngine(...)` call in a `try/catch` that clears `timeoutId`, marks `callbackExecuted = true`, and calls `reject(err)` on synchronous errors.",
+      "title": "Leftover [TTS] debug console.log statements and unguarded timeout in setTtsEngine",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "In `tts.js`, the PR rewrote `setTtsEngine` to manage `timeoutId` manually instead of using `.finally(() => clearTimeout(timer))`. If `synth.setEngine(...)` throws synchronously, `timeoutId` is never cleared, leaving a dangling 7-second timer that logs a spurious timeout warning; it also introduced leftover `console.log('[TTS] ...')` statements. Both issues were introduced by the PR's rewrite of `setTtsEngine`."
+    }
+  ],
+  "usage": {
+    "llm_calls": 3,
+    "est_input_tokens_flash": 20418,
+    "est_output_tokens_flash": 726,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg2b_posthoc_nits",
+    "sibling_candidate_count": 0
+  }
+}

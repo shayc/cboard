@@ -1,0 +1,56 @@
+{
+  "case_id": "INC-35",
+  "pr_number": 1612,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg11_targeted_callers",
+  "findings": [
+    {
+      "explanation": "`pdfExportAdapter` in `src/components/Settings/Export/Export.helpers.js` had its signature changed from `(boards = [], intl, picsee = false)` to `(boards = [], labelFontSize, intl, picsee = false)`. However, the existing caller in `src/components/UI/PrintBoardButton/PrintBoardButton.container.js` (line 40) was not updated and still calls `pdfExportAdapter([currentBoard], intl)`. As a result, `intl` is passed as `labelFontSize` (an object) and `intl` becomes `undefined` inside `pdfExportAdapter`, which breaks locale font selection in `definePDFfont(intl)`, passes an object as `labelData.fontSize`, and causes `getPDFTileData(tile, intl)` to fail when accessing `intl.formatMessage`.",
+      "file": "src/components/Settings/Export/Export.helpers.js",
+      "line_hint": "pdfExportAdapter (L890) / PrintBoardButton.container.js (L40)",
+      "severity": "major",
+      "suggested_fix": "Append `labelFontSize = MEDIUM_FONT_SIZE` as an optional trailing parameter to `pdfExportAdapter(boards = [], intl, picsee = false, labelFontSize = MEDIUM_FONT_SIZE)` (and update `Export.container.js` calls accordingly), or update `src/components/UI/PrintBoardButton/PrintBoardButton.container.js` to pass `MEDIUM_FONT_SIZE` as the `labelFontSize` argument.",
+      "title": "Signature change in pdfExportAdapter breaks PrintBoardButton caller",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "User clicks PrintBoardButton -> src/components/UI/PrintBoardButton/PrintBoardButton.container.js:40 calls pdfExportAdapter([currentBoard], intl) -> src/components/Settings/Export/Export.helpers.js:890 pdfExportAdapter(boards = [], labelFontSize, intl, picsee = false) binds `intl` to `labelFontSize` and leaves `intl` undefined -> definePDFfont(undefined) falls back to Roboto regardless of locale, labelData.fontSize is assigned the `intl` object, and getPDFTileData(tile, undefined) fails when invoking intl.formatMessage.",
+      "_triage_reason": "Confirmed: `pdfExportAdapter` inserted `labelFontSize` as the second parameter before `intl`, but the existing caller in `PrintBoardButton.container.js` was not updated."
+    },
+    {
+      "explanation": "In `ExportContainer.handleExportClick` (`src/components/Settings/Export/Export.container.js`), the `else if (type !== 'pdf' && !singleBoard)` branch handles exporting all boards as OpenBoard (`type === 'openboard'`), calling `EXPORT_HELPERS.openboardExportAdapter(boards, labelFontSize, intl)`. Unlike `pdfExportAdapter`, `openboardExportAdapter` was not updated to take `labelFontSize` and still expects `(boards, intl)` (as called at base commit line 55). Passing `labelFontSize` (a number such as `12`) as the second argument shifts `intl` to the third parameter, causing `openboardExportAdapter` to receive a number instead of `intl` and fail when formatting tile labels (`intl.formatMessage`).",
+      "file": "src/components/Settings/Export/Export.container.js",
+      "line_hint": "handleExportClick (L61-L66)",
+      "severity": "major",
+      "suggested_fix": "Remove `labelFontSize` from the `else if (type !== 'pdf' && !singleBoard)` call so `openboardExportAdapter` continues to be called as `EXPORT_HELPERS[exportConfig.callback](boards, intl)`.",
+      "title": "Extra labelFontSize argument breaks OpenBoard Export All Boards",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "User selects OpenBoard in Export All Boards -> Export.component.js:handleAllBoardChange calls onExportClick('openboard', '', labelFontSize, doneCallback) -> src/components/Settings/Export/Export.container.js:60 enters `else if (type !== 'pdf' && !singleBoard)` and calls EXPORT_HELPERS['openboardExportAdapter'](boards, labelFontSize, intl) -> openboardExportAdapter (unchanged in Export.helpers.js, still expecting `(boards, intl)`) receives numeric `labelFontSize` as `intl` and throws when accessing `intl.formatMessage`.",
+      "_triage_reason": "Confirmed: `Export.container.js` now passes `labelFontSize` in the `type !== 'pdf' && !singleBoard` branch used by `openboard`, even though `openboardExportAdapter` was not updated to accept `labelFontSize`."
+    },
+    {
+      "explanation": "In the newly added \"PDF Settings\" -> \"Font size\" `ListItemSecondaryAction` in `src/components/Settings/Export/Export.component.js`, a `<CircularProgress>` spinner is conditionally rendered when `this.state.loadingAll` is true. Because `loadingAll` tracks the \"Export All Boards\" operation rather than the font size dropdown, triggering an \"Export All Boards\" export causes a duplicate loading spinner to appear next to the Font size selector as well.",
+      "file": "src/components/Settings/Export/Export.component.js",
+      "line_hint": "render (L325-L331)",
+      "severity": "minor",
+      "suggested_fix": "Remove the `{this.state.loadingAll && (<CircularProgress ... />)}` block from the PDF Settings font size `ListItemSecondaryAction`.",
+      "title": "Copy-pasted loadingAll spinner appears on the Font size selector",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "User triggers Export All Boards -> Export.component.js:handleAllBoardChange sets `this.state.loadingAll = true` -> render() at the newly added PDF Settings Font size ListItemSecondaryAction (Export.component.js diff lines 326-332) evaluates `{this.state.loadingAll && <CircularProgress ... />}` -> a loading spinner renders next to the Font size selector while Export All Boards is in progress.",
+      "_triage_reason": "Confirmed: the new Font size `ListItemSecondaryAction` conditionally renders a `CircularProgress` gated on `this.state.loadingAll`, which belongs to Export All Boards rather than the Font size setting."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 34620,
+    "est_output_tokens_flash": 1421,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "posthoc_dropped_fps": 0
+  }
+}

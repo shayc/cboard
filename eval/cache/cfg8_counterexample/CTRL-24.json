@@ -1,0 +1,30 @@
+{
+  "case_id": "CTRL-24",
+  "pr_number": 1544,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg8_counterexample",
+  "findings": [
+    {
+      "explanation": "In `fixEspecialCharacters`, the third replacement `.replace(/\u00c3/g, '\\u00ED')` matches a bare `\u00c3` (U+00C3) instead of the two-character Latin-1 mojibake sequence for `\u00ed` (`\u00c3\\u00AD`, where `0xAD` is a soft hyphen in ISO-8859-1/Windows-1252). Because this bare `/\u00c3/g` rule runs before 19 other multi-character `\u00c3...` rules (`\u00c3\u00b3`, `\u00c3\u00ba`, `\u00c3\u00b1`, `\u00c3\u2018`, `\u00c3\u20ac`, `\u00c3\u02c6`, `\u00c3\u0152`, `\u00c3\u2019`, `\u00c3\u2122`, `\u00c3\u00a4`, `\u00c3\u00ab`, `\u00c3\u00af`, `\u00c3\u00b6`, `\u00c3\u00bc`, `\u00c3\u201e`, `\u00c3\u2039`, `\u00c3`, `\u00c3\u2013`, `\u00c3\u0153`), it consumes the leading `\u00c3` in all of them and turns them into `\u00ed` plus the trailing byte character, so none of those 19 rules ever match. In addition, it corrupts legitimate uppercase `\u00c3` (U+00C3) in valid UTF-8 Portuguese symbol labels (e.g., `N\u00c3O`, `M\u00c3E`), producing wrong tile labels and incorrect TTS output when selected.",
+      "failure_trace": "1. User opens SymbolSearch with Global Symbols enabled and searches in Spanish (e.g., \"ni\u00f1o\") or Portuguese (e.g., \"m\u00e3e\"), where `API.globalsymbolsPictogramsSearch` returns an element with `element.text = \"ni\u00c3\u00b1o\"` (mojibake) or `element.text = \"M\u00c3E\"` (valid UTF-8 Portuguese).\n2. `fetchGlobalsymbolsSuggestions` calls `fixEspecialCharacters(element.text)` at `src/components/Board/SymbolSearch/SymbolSearch.component.js` (diff line `.replace(/\u00c3/g, '\\u00ED')`).\n3. On `\"ni\u00c3\u00b1o\"`, `.replace(/\u00c3/g, '\\u00ED')` replaces `\u00c3` with `\u00ed`, producing `\"ni\u00ed\u00b1o\"`, so the later `.replace(/\u00c3\u00b1/g, '\\u00F1')` never matches. On `\"M\u00c3E\"`, `.replace(/\u00c3/g, '\\u00ED')` replaces valid `\u00c3` with `\u00ed`, producing `\"M\u00edE\"`.\n4. The corrupted `symbolText` is stored in `translatedId` and used as the tile `label` in `handleSuggestionSelected`, displaying garbled text and causing TTS to speak the wrong word.",
+      "file": "src/components/Board/SymbolSearch/SymbolSearch.component.js",
+      "line_hint": "fetchGlobalsymbolsSuggestions / fixEspecialCharacters (`.replace(/\u00c3/g, '\\u00ED')`)",
+      "severity": "major",
+      "suggested_fix": "Replace the bare `/\u00c3/g` pattern with `/\u00c3\\u00AD/g` so it only matches the UTF-8-as-Latin-1 sequence for `\u00ed` (`0xC3 0xAD`) without matching legitimate `\u00c3` or shadowing the subsequent `\u00c3...` rules (or decode genuine Latin-1 mojibake with `TextDecoder('utf-8')` over byte values `<= 0xFF` with a safe fallback when non-Latin-1 characters are present). Also ensure any multi-character patterns are ordered before shorter patterns and avoid embedding a raw `\\uFFFD` (``) in the regex literal.",
+      "title": "Bare `/\u00c3/g` replacement corrupts valid `\u00c3` and breaks all 19 subsequent mojibake rules",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The newly added `fixEspecialCharacters` function introduces `.replace(/\u00c3/g, '\\u00ED')`, which matches bare U+00C3 before 19 subsequent multi-character `\u00c3...` mojibake rules (making all 19 unreachable) and corrupts valid uppercase `\u00c3` in Portuguese labels, producing garbled tile labels and wrong TTS output. Both the function and the faulty replacement were added by this PR diff."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 8609,
+    "est_output_tokens_flash": 849,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

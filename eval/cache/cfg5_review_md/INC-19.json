@@ -1,0 +1,29 @@
+{
+  "case_id": "INC-19",
+  "pr_number": 1431,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg5_review_md",
+  "findings": [
+    {
+      "explanation": "`src/history.js` calls `isCordova()` at top-level module evaluation time to decide between `createHashHistory()` and `createBrowserHistory()`. At module import time, `window.cordova` may not be initialized yet, so `isCordova()` can return `false` on Cordova devices and permanently initialize `history` with `createBrowserHistory()`. Because `src/components/Board/Board.actions.js` also removes the `index.html#/board/${homeBoardId}` prefix and unconditionally calls `history.replace('/board/' + homeBoardId)`, using `BrowserHistory` on packaged `file://` or `app://localhost` apps rewrites the URL path away from `index.html`, breaking board navigation, asset paths, or reloads to a blank screen (and fails to cover packaged Electron apps that also lack `window.cordova`).",
+      "file": "src/history.js",
+      "line_hint": "L1-L5",
+      "severity": "critical",
+      "suggested_fix": "Use `isPackagedApp()` from `./cordova-util` instead of `isCordova()` at module load time:\n```js\nimport { createBrowserHistory, createHashHistory } from 'history';\nimport { isPackagedApp } from './cordova-util';\n\nconst history = isPackagedApp() ? createHashHistory() : createBrowserHistory();\nexport default history;\n```",
+      "title": "isCordova() called at module evaluation time in src/history.js can fall back to BrowserHistory on packaged apps",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR adds `isCordova()` at module evaluation time in `src/history.js` to choose between `createHashHistory()` and `createBrowserHistory()`, and removes the `index.html#` prefix workaround in `src/components/Board/Board.actions.js`. Because `window.cordova` may not exist at module load time (and Electron packaged apps lack `window.cordova`), this can permanently select `createBrowserHistory()`, breaking navigation, asset resolution, and reloads on packaged apps. This is a behavioral packaged-app defect introduced directly by the PR's changes."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 7189,
+    "est_output_tokens_flash": 500,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

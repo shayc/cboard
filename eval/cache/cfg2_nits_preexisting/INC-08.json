@@ -1,0 +1,68 @@
+{
+  "case_id": "INC-08",
+  "pr_number": 2097,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [
+    {
+      "category": "bug",
+      "explanation": "`resolveLastEdited` was changed from `oldDate.isBefore(newDate)` to `oldDate.isSameOrBefore(newDate)`. When a board is edited locally via `updateBoard(boardData)` (`fromRemote = false`), `action.boardData` is typically cloned from the existing Redux board and still carries `oldBoard.lastEdited`. Because `oldDate` equals `newDate`, `oldDate.isSameOrBefore(newDate)` now evaluates to `true` and returns the stale `newDate.format()` instead of `moment().format()`. Consequently, `lastEdited` never advances on local `UPDATE_BOARD` edits, breaking last-write-wins timestamp comparisons in `classifyRemoteBoards` and `pushLocalChangesToApi` (e.g., remote edits made before the local edit appear newer and overwrite the user's local changes during PULL).",
+      "file": "src/components/Board/Board.reducer.js",
+      "line_hint": "resolveLastEdited / case UPDATE_BOARD",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Pass `action.fromRemote` into `resolveLastEdited(oldBoard, action.boardData, action.fromRemote)` (or handle it in `UPDATE_BOARD`) so `isSameOrBefore` is only used when `fromRemote` is `true`, while local edits (`!action.fromRemote`) advance `lastEdited` to `moment().format()` unless `newDate` is strictly after `oldDate`.",
+      "title": "Local UPDATE_BOARD edits no longer update lastEdited timestamp"
+    },
+    {
+      "category": "bug",
+      "explanation": "`DELETE_BOARD` now soft-deletes boards by setting `isDeleted: true` and `syncStatus: SYNC_STATUS.PENDING`, but it leaves `lastEdited` unchanged. Because `syncBoards` runs PULL (`classifyRemoteBoards` + `applyRemoteChangesToState`) before PUSH (`pushLocalChangesToApi`), if the server has a `lastEdited` newer than the board's old pre-delete `lastEdited` (e.g., edited on another device prior to deletion, or due to stale local `lastEdited`), `classifyRemoteBoards` includes the board in `boardsToUpdate` and `applyRemoteChangesToState` dispatches `updateBoard(remote, true)`. That replaces `{ isDeleted: true, syncStatus: PENDING }` with the remote board (`syncStatus: SYNCED`, without `isDeleted`), silently resurrecting the deleted board instead of deleting it from the server.",
+      "file": "src/components/Board/Board.reducer.js",
+      "line_hint": "case DELETE_BOARD",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Set `lastEdited: moment().format()` when marking a board with `isDeleted: true` in `DELETE_BOARD`, and in `classifyRemoteBoards` skip adding locally deleted boards (`local.isDeleted`) to `boardsToUpdate` (or handle delete-vs-update conflicts explicitly).",
+      "title": "DELETE_BOARD does not update lastEdited, allowing PULL to resurrect deleted boards"
+    },
+    {
+      "category": "bug",
+      "explanation": "In `pushLocalChangesToApi`, both `pendingBoards` and `untrackedBoards` filter out boards where `b.email !== userEmail`, ensuring only boards owned by the active user are pushed. However, `boardsToDelete` only checks `b.isDeleted === true && b.syncStatus != null` without checking `b.email === userEmail`. If a locally deleted board with `id.length >= SHORT_ID_MAX_LENGTH` has no `email` or belongs to another account, `pushLocalChangesToApi` will attempt `dispatch(deleteApiBoard(board.id))` against the API, which fails with a non-404 authorization error and leaves the deleted board stuck in `state.boards` indefinitely.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "pushLocalChangesToApi (boardsToDelete)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Only call `deleteApiBoard(board.id)` when `board.id.length >= SHORT_ID_MAX_LENGTH && board.email === userEmail`; for boards not owned by `userEmail` (or with short local IDs), either skip server deletion or remove them locally via `deleteApiBoardSuccess({ id: board.id })`.",
+      "title": "pushLocalChangesToApi attempts server deletion for boards not owned by current user"
+    },
+    {
+      "category": "bug",
+      "explanation": "In `applyRemoteChangesToState`, for every `boardId` in `boardIdsToDelete` (any tracked board with `id.length >= SHORT_ID_MAX_LENGTH` not present in `remoteBoards`, such as public/shared boards or boards beyond `BOARDS_PAGE_LIMIT`), `API.getBoard(boardId)` is fetched and `dispatch(updateBoard(res, true))` is called unconditionally when `res` is returned. If the local board has `syncStatus: SYNC_STATUS.PENDING` with local edits newer than `res.lastEdited`, this overwrites the user's unsynced local changes with the older server board and marks it `SYNCED`.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "applyRemoteChangesToState (boardIdsToDelete loop)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Look up the corresponding local board (or pass `local` / check `getState().board.boards`) and only dispatch `updateBoard(res, true)` if `moment(res.lastEdited).isAfter(local.lastEdited)` (and avoid overwriting `SYNC_STATUS.PENDING` boards when local is newer).",
+      "title": "applyRemoteChangesToState can overwrite newer local pending edits during deletion verification"
+    },
+    {
+      "category": "nit",
+      "explanation": "A leftover debug `console.log(e)` statement was added in the `catch` block of `login`, logging login error details to the console.",
+      "file": "src/components/Account/Login/Login.actions.js",
+      "line_hint": "login catch block",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Remove `console.log(e);` from the `catch` block in `login`.",
+      "title": "Leftover console.log in login error handler"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 17583,
+    "est_output_tokens_flash": 1375,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

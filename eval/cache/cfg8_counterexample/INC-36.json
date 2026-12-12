@@ -1,0 +1,30 @@
+{
+  "case_id": "INC-36",
+  "pr_number": 1526,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg8_counterexample",
+  "findings": [
+    {
+      "explanation": "In `SymbolSearch.component.js`, the PR removes `getSrc()` and the `if (suggestion.keyPath)` offline IndexedDB lookup from `fetchArasaacImageUrl`, replacing it with an unconditional network call to `API.arasaacPictogramsGetImageUrl(suggestionImageReq)` with no `try/catch` and no null guard on `imageArasaacUrl`. When a user is offline (the primary use case for the `arasaacDB` offline zip), `fetchArasaacSuggestions` still serves suggestions from `arasaacDB` with `fromArasaac: true` and `keyPath: id`, but selecting any of those suggestions triggers a network request that cannot succeed offline. If `API.arasaacPictogramsGetImageUrl` rejects on network failure (consistent with `API.arasaacPictogramsSearch` and `API.globalsymbolsPictogramsSearch` in the same file, which are wrapped in `try/catch`) or returns `null`/`undefined` (causing `imageArasaacUrl.length` to throw a `TypeError`), `handleSuggestionSelected` aborts before calling `onChange(...)` or `onClose()`. Additionally, even if `API.arasaacPictogramsGetImageUrl` swallows errors and returns `''`, the fallback `suggestionImageReq` (`${suggestion.src}&url=true`) appends `&url=true`, which is ARASAAC's JSON metadata endpoint rather than an image URL (unlike `suggestion.src` without `&url=true` or the local `arasaacDB` blob).",
+      "failure_trace": "1. Reachable state: User is offline with the ARASAAC zip imported into IndexedDB (`arasaacDB`). User opens `SymbolSearch` and types a keyword (e.g., `\"dog\"`). `fetchArasaacSuggestions` reads matches from `arasaacDB.getImagesByKeyword` and stores suggestions with `fromArasaac: true`, `keyPath: id`, and `src: \"${ARASAAC_BASE_PATH_API}pictograms/${id}?...\"`.\n2. User selects one of the ARASAAC suggestions, invoking `handleSuggestionSelected`.\n3. Buggy lines in diff (`src/components/Board/SymbolSearch/SymbolSearch.component.js`, `fetchArasaacImageUrl` in `handleSuggestionSelected`):\n   `const suggestionImageReq = `${suggestion.src}&url=true`;`\n   `const imageArasaacUrl = await API.arasaacPictogramsGetImageUrl(suggestionImageReq);`\n   `return imageArasaacUrl.length ? imageArasaacUrl : suggestionImageReq;`\n4. Observable failure: Because the device is offline and `fetchArasaacImageUrl` no longer falls back to `arasaacDB` via `suggestion.keyPath` and has no `try/catch`, the network call rejects (or returns `null`/`undefined`, throwing on `imageArasaacUrl.length`). `handleSuggestionSelected` throws an unhandled rejection after clearing `this.state.value`, so `onChange(...)` and `onClose()` are never called\u2014the user cannot select offline ARASAAC symbols and the search dialog stays open. Even if `API.arasaacPictogramsGetImageUrl` returns `''`, `tile.image` is set to `suggestionImageReq` (`...&url=true`), a JSON endpoint rather than an image URL.",
+      "file": "src/components/Board/SymbolSearch/SymbolSearch.component.js",
+      "line_hint": "handleSuggestionSelected / fetchArasaacImageUrl (lines 268-277)",
+      "severity": "major",
+      "suggested_fix": "Wrap `API.arasaacPictogramsGetImageUrl(suggestionImageReq)` in a `try/catch` and guard `typeof imageArasaacUrl === 'string' && imageArasaacUrl.length`. If the API call fails or returns empty (e.g., offline), fall back to `getSrc()` via `arasaacDB.getImageById(suggestion.keyPath)` (or `suggestion.src` without `&url=true`, not `suggestionImageReq`) so offline symbol selection still invokes `onChange` and `onClose` cleanly.",
+      "title": "Offline ARASAAC symbol selection breaks due to unguarded network call and &url=true fallback",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR removes the `if (suggestion.keyPath)` local `arasaacDB` lookup (`getSrc()`) in `fetchArasaacImageUrl` and replaces it with an unguarded network call to `API.arasaacPictogramsGetImageUrl(suggestionImageReq)` plus a fallback to `suggestionImageReq` (`...&url=true`). When offline, selecting an `arasaacDB` suggestion now hits the network without a `try/catch` or null guard on `imageArasaacUrl.length`, causing `handleSuggestionSelected` to reject/throw before `onChange` and `onClose` run (or fall back to the JSON metadata URL `&url=true`). Because this behavior was introduced by removing `getSrc()` and adding the new `fetchArasaacImageUrl` implementation in this PR, it is a functional bug introduced by the PR."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 17005,
+    "est_output_tokens_flash": 1091,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

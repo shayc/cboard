@@ -1,0 +1,40 @@
+{
+  "case_id": "INC-22",
+  "pr_number": 1097,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg7_base_callers",
+  "findings": [
+    {
+      "explanation": "In `SpeechProvider.componentDidMount`, `this.setState({ voicesRecived: true })` is placed inside `if (tts.isSupported()) { ... }`. When `tts.isSupported()` returns `false` (for example, on browsers or environments without Web Speech / native TTS support), `voicesRecived` remains `false` forever, causing `render()` to permanently return `null` and leaving the entire application on a blank screen. Similarly, synchronous errors in `tts.isSupported()`, `getTtsEngines()`, or `getTtsDefaultEngine()` occur outside any `try/catch/finally` block and would also prevent `voicesRecived` from ever becoming `true`.",
+      "file": "src/providers/SpeechProvider/SpeechProvider.container.js",
+      "line_hint": "componentDidMount / render (lines 25-59)",
+      "severity": "critical",
+      "suggested_fix": "Ensure `this.setState({ voicesRecived: true })` is always executed regardless of `tts.isSupported()` or synchronous errors, e.g. by wrapping the initialization in `try { ... } finally { this.setState({ voicesRecived: true }); }` and handling the `!tts.isSupported()` path cleanly.",
+      "title": "App stays blank forever when TTS is unsupported or initialization throws before try/catch",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Gating render() on `voicesRecived` causes the entire app to stay permanently blank when `tts.isSupported()` is false or an error occurs before the try/catch block. This gating mechanism and placement of `setState({ voicesRecived: true })` inside `if (tts.isSupported())` were directly added in this PR."
+    },
+    {
+      "explanation": "`render()` returns `null` until `this.state.voicesRecived` is set to `true` after awaiting `setTtsEngine(ttsEngine.name)`, `getVoices()`, and `updateLangSpeechStatus(voices)`. There is no bounded timeout on these startup awaits. On platforms or browsers where `window.speechSynthesis.getVoices()` / `voiceschanged` never fires, or where a native TTS engine hangs, the promise never settles and Cboard remains permanently frozen on a blank screen instead of mounting the app.",
+      "file": "src/providers/SpeechProvider/SpeechProvider.container.js",
+      "line_hint": "componentDidMount / render (lines 40-59)",
+      "severity": "critical",
+      "suggested_fix": "Race the TTS startup promises (`setTtsEngine`, `getVoices`, `updateLangSpeechStatus`) against a bounded timeout (e.g., `Promise.race` with a short timeout and cleanup) or avoid blocking root child mounting indefinitely, so the app still mounts with a safe fallback even if TTS initialization hangs.",
+      "title": "Root app mounting blocks indefinitely on TTS initialization without a timeout",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Blocking root child rendering on `voicesRecived` without a bounded timeout can freeze the app on a blank screen indefinitely if `setTtsEngine`, `getVoices`, or `updateLangSpeechStatus` hangs or never resolves. Before this PR, `SpeechProvider.render()` mounted children immediately without waiting on these promises."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 6342,
+    "est_output_tokens_flash": 763,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

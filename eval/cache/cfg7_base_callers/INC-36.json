@@ -1,0 +1,29 @@
+{
+  "case_id": "INC-36",
+  "pr_number": 1526,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg7_base_callers",
+  "findings": [
+    {
+      "explanation": "In `handleSuggestionSelected`, the PR removes the `if (suggestion.keyPath)` offline IndexedDB lookup (`getArasaacDB().getImageById(keyPath)`) and unconditionally calls `await API.arasaacPictogramsGetImageUrl(suggestionImageReq)` for every suggestion with `fromArasaac: true` \u2014 including offline ARASAAC zip suggestions returned by `arasaacDB.getImagesByKeyword` in `fetchArasaacSuggestions`.\n\nThere are two bugs here:\n1. **No error handling / offline fallback:** Unlike `fetchArasaacSuggestions` and `fetchGlobalsymbolsSuggestions`, `fetchArasaacImageUrl` has no `try/catch`. When the user is offline (the primary use case for the offline ARASAAC zip) or the API request fails, `API.arasaacPictogramsGetImageUrl` rejects (or returns `undefined`/`null`, causing `imageArasaacUrl.length` to throw a `TypeError`). `handleSuggestionSelected` aborts before calling `onChange(...)` and `onClose()`, completely breaking offline ARASAAC symbol selection.\n2. **Wrong fallback URL:** When `imageArasaacUrl` is empty, `fetchArasaacImageUrl` returns `suggestionImageReq` (`${suggestion.src}&url=true`). The `&url=true` parameter points to the ARASAAC JSON metadata endpoint rather than an image asset, so if `Symbol` ever falls back to `props.image` (e.g., on another synced device without the local DB entry), `<img src={src} />` will fail to load.",
+      "file": "src/components/Board/SymbolSearch/SymbolSearch.component.js",
+      "line_hint": "handleSuggestionSelected / fetchArasaacImageUrl (lines 263-295)",
+      "severity": "major",
+      "suggested_fix": "Wrap `API.arasaacPictogramsGetImageUrl(suggestionImageReq)` in a `try/catch` block (and guard `typeof imageArasaacUrl === 'string' && imageArasaacUrl.length`), falling back to `suggestion.src` (without `&url=true`) or reading from `arasaacDB.getImageById(suggestion.keyPath)` when offline or when the API request fails so `onChange` and `onClose` always complete.",
+      "title": "Uncaught network call in `fetchArasaacImageUrl` breaks offline ARASAAC symbol selection and falls back to JSON endpoint",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "This is a functional offline/error-handling bug introduced by the PR. In the base commit, `fetchArasaacImageUrl` checked `if (suggestion.keyPath)` to read offline ARASAAC zip images from IndexedDB without a network request, and online ARASAAC suggestions even had `fromArasaac: false`. The PR removed the `suggestion.keyPath` IndexedDB branch, set `fromArasaac: true` for online results, unconditionally called `await API.arasaacPictogramsGetImageUrl(suggestionImageReq)` without try/catch, and added the unsafe `imageArasaacUrl.length ? imageArasaacUrl : suggestionImageReq` fallback (which can throw a `TypeError` or return the JSON `&url=true` endpoint)."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 18743,
+    "est_output_tokens_flash": 707,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

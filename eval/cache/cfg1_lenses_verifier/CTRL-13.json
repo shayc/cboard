@@ -1,0 +1,45 @@
+{
+  "case_id": "CTRL-13",
+  "pr_number": 2102,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "In `createMigratingStorage`, `getItem` wraps `newStorage.getItem` and `newStorage.setItem` in `try/catch` blocks so the app can still load `oldValue` from `localStorage` if IndexedDB reads or migration writes fail. However, `setItem` directly returns `await newStorage.setItem(key, value)` with no error handling or fallback to `oldStorage`. If IndexedDB / `localForage` fails to open or rejects writes (e.g., corrupted IndexedDB store, restricted WebView/private mode, or storage permission/quota errors), the app boots from `localStorage`, and every subsequent Redux state save via `setItem` rejects. User edits to boards, tiles, and settings are silently lost on reload, and the next launch reloads stale data from `localStorage`.",
+      "file": "src/reducers.js",
+      "line_hint": "createMigratingStorage.setItem",
+      "severity": "critical",
+      "suggested_fix": "Wrap `newStorage.setItem(key, value)` in `try/catch`, track the exception, and fall back to `oldStorage.setItem(key, value)` when `newStorage` fails (while ensuring `oldStorage` does not overwrite newer `newStorage` state on later reads if `newStorage` only failed transiently, or surfacing a storage error notification to the user).",
+      "title": "setItem lacks error handling and fallback when IndexedDB writes fail, causing silent data loss"
+    },
+    {
+      "explanation": "`createMigratingStorage.removeItem` only deletes from `newStorage` (`return await newStorage.removeItem(key)`) and does not wrap the call in `try/catch` or remove the key from `oldStorage`. If `oldStorage` still retains the key (for example, when state is purged before migration runs, or when `newStorage.setItem` or `oldStorage.removeItem` failed during `getItem` migration), `removeItem` leaves the legacy entry in `localStorage`. On the next app initialization, `getItem` finds `null` in `newStorage`, falls back to `oldStorage`, and resurrects the deleted/purged state.",
+      "file": "src/reducers.js",
+      "line_hint": "createMigratingStorage.removeItem",
+      "severity": "major",
+      "suggested_fix": "Remove `key` from both `newStorage` and `oldStorage` in `removeItem` using independent `try/catch` blocks (or `Promise.allSettled`) so a failure in one storage does not prevent clearing or leave stale data in the other.",
+      "title": "removeItem does not clear oldStorage, allowing purged state to resurrect on reload"
+    },
+    {
+      "explanation": "`localForage.config({ name: 'cboard', storeName: 'cboard_store' })` leaves the default driver list (`[INDEXEDDB, WEBSQL, LOCALSTORAGE]`). When IndexedDB and WebSQL are unavailable or blocked, `localForage` silently falls back to its `LOCALSTORAGE` driver, writing under a prefixed key in the same 5\u201310MB `localStorage` origin quota. During `getItem` migration, `newStorage.setItem(key, oldValue)` runs before `oldStorage.removeItem(key)`, temporarily storing two full copies of `persist:root` in `localStorage` simultaneously and triggering `QuotaExceededError` for any user whose existing state exceeds ~2.5MB (while leaving the old copy intact and blocking subsequent `setItem` writes).",
+      "file": "src/reducers.js",
+      "line_hint": "localForage.config",
+      "severity": "major",
+      "suggested_fix": "Configure `localForage` to exclude `localForage.LOCALSTORAGE` from `driver` (e.g., `[localForage.INDEXEDDB, localForage.WEBSQL]`) and handle fallback to `oldStorage` explicitly in `createMigratingStorage` so migration never duplicates large payloads inside `localStorage`.",
+      "title": "localForage fallback to LOCALSTORAGE doubles localStorage usage during migration and hits quota at ~2.5MB"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 25288,
+    "est_output_tokens_flash": 1762,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 3,
+    "post_verifier_count": 3
+  }
+}

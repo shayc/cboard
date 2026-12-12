@@ -1,0 +1,38 @@
+{
+  "case_id": "INC-45",
+  "pr_number": 2244,
+  "kind": "incident",
+  "severity": "minor",
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [
+    {
+      "category": "bug",
+      "explanation": "`remoteImageLoader.ts` tracks processed URLs in a module-level `handled` `Set`, while `logout()` in `Login.actions.js` calls `clearCachedMedia()` to wipe the IndexedDB `cached` store without reloading the SPA. Because `handled` is never cleared when `clearCachedMedia()` runs (or when `evict()` deletes an entry from IndexedDB), any remote symbol URL viewed before logout (or before eviction) remains in `handled`. When a user logs back in (or continues using the app unlogged) in the same session and renders those boards while online, `storeRemoteImage(url)` exits immediately on `if (handled.has(url) || !navigator.onLine) return;` and never re-caches the images, causing them to fail when offline.",
+      "file": "src/idb/media/remoteImageLoader.ts",
+      "line_hint": "handled Set / storeRemoteImage (and clearCachedMedia in src/idb/media/imageCache.ts, logout in src/components/Account/Login/Login.actions.js)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Export a helper (e.g., `resetHandledRemoteImages()` or `unmarkHandledRemoteImage(url)`) from `remoteImageLoader.ts` or move/invalidate the in-memory set when `clearCachedMedia()` is called (and remove evicted URLs from `handled` on eviction), or rely on an in-flight `Map<string, Promise<void>>` plus the IndexedDB lookup in `getCachedImage(url)` rather than permanently caching `handled` URLs in memory across cache clears and evictions.",
+      "title": "In-memory `handled` Set prevents re-caching after logout (`clearCachedMedia`) or LRU eviction"
+    },
+    {
+      "category": "bug",
+      "explanation": "In `putCachedImage`, `evict(db, image, budget)` and `store(db, image)` run in two separate IndexedDB transactions with no mutex/serialization across concurrent calls. When a board mounts many remote symbols at once, multiple `storeRemoteImage` -> `putCachedImage` calls run concurrently: each `evict` transaction can read `meta.totalBytes` before another concurrent call's `store` transaction has written its image and updated `totalBytes`. As a result, concurrent writes fail to trigger sufficient eviction and can push the stored cache size past `budget`.",
+      "file": "src/idb/media/imageCache.ts",
+      "line_hint": "putCachedImage (lines 85-104)",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Serialize cache writes (and `clearCachedMedia`) through a promise queue in `imageCache.ts` (e.g., chaining each `putCachedImage` and `clearCachedMedia` operation onto a module-level queue promise) while keeping `evict` and `store` as separate transactions inside each queued task so `QuotaExceededError` rollback protection is preserved without concurrent `evict`/`store` interleaving.",
+      "title": "Concurrent `putCachedImage` calls can interleave `evict` and `store` and exceed the storage budget"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 16366,
+    "est_output_tokens_flash": 705,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

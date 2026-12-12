@@ -1,0 +1,32 @@
+{
+  "case_id": "INC-28",
+  "pr_number": 2086,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg11_targeted_callers",
+  "findings": [
+    {
+      "explanation": "`PremiumRequiredModal` was updated to reference `messages.tryPeriodFinishTitle` and `messages.featureBlockedTitle`, but in `src/components/PremiumFeature/PremiumFeature.messages.js` those keys are still named `tryPeriodFinishTittle` and `featureBlockedTittle` (with two `t`s). Both properties evaluate to `undefined`, so when `PremiumRequiredModal` opens (e.g., on clicking the board lock icon when `isSubscriptionRequired` is true, or clicking any `PremiumFeature`), `<FormattedMessage {...undefined} />` renders without an `id` or `defaultMessage`. `react-intl` throws an invariant error during render, crashing the app to a blank screen.",
+      "file": "src/components/PremiumFeature/PremiumRequiredModal.js",
+      "line_hint": "L24-L32 (dialogText)",
+      "severity": "critical",
+      "suggested_fix": "Update `PremiumRequiredModal.js` to reference the existing keys `messages.tryPeriodFinishTittle` and `messages.featureBlockedTittle` (preserving the existing message `id`s so translations remain intact), or alias/update the keys in `PremiumFeature.messages.js` while keeping the existing `id` strings.",
+      "title": "Misspelled message keys crash PremiumRequiredModal when opened",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "Render PremiumRequiredModal (e.g., when open=true after clicking the board lock icon in Board.container.js handleLockClick when isSubscriptionRequired is true, or clicking any PremiumFeature) -> PremiumRequiredModal.js L25-L29 evaluates messages.tryPeriodFinishTitle / messages.featureBlockedTitle, both of which are undefined because PremiumFeature.messages.js L4 and L8 still define tryPeriodFinishTittle and featureBlockedTittle -> <FormattedMessage {...undefined} /> renders without id or defaultMessage, causing react-intl to throw an invariant error and crash the app.",
+      "_triage_reason": "Verified directly in the diff: PremiumRequiredModal.js was changed to reference messages.tryPeriodFinishTitle and messages.featureBlockedTitle, while PremiumFeature.messages.js still defines tryPeriodFinishTittle and featureBlockedTittle. Both expressions evaluate to undefined, breaking <FormattedMessage> at runtime."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 31183,
+    "est_output_tokens_flash": 555,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "posthoc_dropped_fps": 0
+  }
+}

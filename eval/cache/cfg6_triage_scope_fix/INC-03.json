@@ -1,0 +1,86 @@
+{
+  "case_id": "INC-03",
+  "pr_number": 2242,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg6_triage_scope_fix",
+  "findings": [
+    {
+      "explanation": "In `uploadBoardLocalImages`, Android local files (`file://` / `cdvfile://`) are resolved via `window.resolveLocalFileSystemURL` and `fileEntry.file(file => resolve(file), ...)`, and the resulting Cordova `File` object is passed directly to `this.uploadFile(file, name)` (`formData.append('file', file, filename)`). On Android WebView, passing a Cordova `File` object directly to `FormData` fails with status `0` / `0`-byte uploads, so Android `file://` tile images will fail to upload and keep the board stuck `PENDING`.",
+      "file": "src/api/api.js",
+      "line_hint": "uploadBoardLocalImages (fileEntry.file -> this.uploadFile)",
+      "severity": "major",
+      "suggested_fix": "Read the Cordova `File` into an `ArrayBuffer` (e.g., via `FileReader.readAsArrayBuffer`) and wrap it in a standard `new Blob([arrayBuffer], { type: file.type || 'image/png' })` before passing it to `this.uploadFile(blob, name)`.",
+      "title": "Cordova File object passed directly to FormData fails on Android WebView",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Passing a Cordova File object directly to FormData on Android WebView causes image uploads to fail with 0 bytes / status 0, breaking Android local image sanitization and keeping boards stuck PENDING. Introduced in the new uploadBoardLocalImages method added by this PR."
+    },
+    {
+      "explanation": "When `window.resolveLocalFileSystemURL` or `fileEntry.file` fails (for example, because the local `file://` image was deleted or cleared from device storage), the promise resolves to `null`. `url` remains `null`, which sets `hadFailure = true`. `sanitizeBoardImages` then throws `'image upload failed'`, causing `createApiBoard` and `updateApiBoard` to fail on every sync cycle and trapping the board in `PENDING` status indefinitely.",
+      "file": "src/api/api.js",
+      "line_hint": "uploadBoardLocalImages (resolveLocalFileSystemURL error callback)",
+      "severity": "major",
+      "suggested_fix": "Distinguish permanent missing-file errors (such as `FileError.NOT_FOUND_ERR` / code `1`) from transient failures; when the local file is permanently unrecoverable, clear or drop the broken local `image` URL rather than setting `hadFailure = true` so the board can still sync.",
+      "title": "Missing Android local image file traps board in PENDING sync loop forever",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Unrecoverable missing local files on Android resolve to null and set hadFailure = true, causing sanitizeBoardImages to throw on every sync cycle and permanently trap the board in PENDING. Introduced in the new uploadBoardLocalImages/sanitizeBoardImages logic added by this PR."
+    },
+    {
+      "explanation": "`uploadBoardLocalImages` only inspects and uploads `tile.image` (`isDataURL(tile?.image) || isLocalFileURL(tile?.image)`). Cboard boards can also store user media as local `data:` or `file://` URLs in recorded tile audio (`tile.sound`) and board cover/caption media (`board.caption`). Leaving those fields unsanitized allows oversized base64 payloads to trigger 409/413 errors on `POST /board` or pushes device-local paths that break audio/captions across devices.",
+      "file": "src/api/api.js",
+      "line_hint": "uploadBoardLocalImages",
+      "severity": "major",
+      "suggested_fix": "Extend `uploadBoardLocalImages` to detect, upload, and rewrite local URLs in `tile.sound` and `board.caption` in addition to `tile.image`.",
+      "title": "Sanitizer omits tile.sound and board.caption local media fields",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The new uploadBoardLocalImages sanitizer only handles tile.image and omits sibling local media fields (tile.sound and board.caption), leaving local/base64 payloads unsanitized on board sync. This is an incomplete new sanitizer mechanism introduced by this PR."
+    },
+    {
+      "explanation": "In `syncBoardsWithAPI`, `API.uploadBoardLocalImages(boardToCreate)` never throws on tile upload failure\u2014it returns `{ board: sanitized, hadFailure: true }`. Because `hadFailure` is ignored, `API.createBoard(sanitized)` is still called with unsanitized `data:` or `file://` URLs (failing with 409 or persisting device-local URLs). Furthermore, when `API.createBoard` throws and enters the `catch` block, `this.prepareLocalBoard(boardToCreate)` uses the original unsanitized `boardToCreate`, discarding any tile images that succeeded during `uploadBoardLocalImages`.",
+      "file": "src/components/Settings/Import/Import.container.js",
+      "line_hint": "syncBoardsWithAPI (lines 94-106)",
+      "severity": "major",
+      "suggested_fix": "Initialize `let sanitizedBoard = boardToCreate;` before the `try` block, update it with the `uploadBoardLocalImages` result, abort `API.createBoard` (or handle failure) when `hadFailure` is true, and pass `sanitizedBoard` to `this.prepareLocalBoard(sanitizedBoard)` in the `catch` block so partial uploads are preserved.",
+      "title": "Import syncBoardsWithAPI ignores hadFailure and discards partial uploads on error",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "In syncBoardsWithAPI, the PR destructures only board from API.uploadBoardLocalImages and ignores hadFailure, allowing unsanitized boards to reach API.createBoard and discarding partial uploads in the catch block by passing the original boardToCreate to prepareLocalBoard. Introduced by this PR's changes to Import.container.js."
+    },
+    {
+      "explanation": "When a board contains `file://` or `cdvfile://` tile images on a non-Android platform, `targets` is non-empty, `uploadTarget` returns early without populating `urlByTileId`, and `uploadBoardLocalImages` still constructs and returns a new `sanitizedBoard` object (`{ ...board, tiles: tiles.map(...) }`). Because `sanitized !== board` evaluates to `true` even though no tile changed, `sanitizeBoardImages` dispatches `updateBoard(sanitized)` redundantly on every sync cycle.",
+      "file": "src/api/api.js",
+      "line_hint": "uploadBoardLocalImages (sanitizedBoard return)",
+      "severity": "minor",
+      "suggested_fix": "Return the original `board` reference when `Object.keys(urlByTileId).length === 0` (or exclude non-Android `file://` URLs from `targets`).",
+      "title": "Non-Android file:// tiles cause unnecessary board object allocation and updateBoard dispatch",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "On non-Android platforms with file:// tiles, uploadBoardLocalImages still allocates and returns a new board object even when urlByTileId is empty, breaking the reference-equality contract with sanitizeBoardImages and dispatching redundant updateBoard writes on every sync cycle. Introduced by this PR."
+    },
+    {
+      "explanation": "`publishBoard` awaits `API.uploadBoardLocalImages(boardData)` without checking `hadFailure`, so if a local image upload fails (such as an Android `file://` URL), `API.updateBoard(sanitized)` is still called with the unresolvable local URL on a published board.",
+      "file": "src/components/Communicator/CommunicatorDialog/CommunicatorDialog.container.js",
+      "line_hint": "publishBoard (lines 443-451)",
+      "severity": "minor",
+      "suggested_fix": "Check `hadFailure` from `API.uploadBoardLocalImages(boardData)` and avoid pushing unsanitized local `file://` URLs to `API.updateBoard` when image uploads fail.",
+      "title": "publishBoard ignores hadFailure from uploadBoardLocalImages before API.updateBoard",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "In publishBoard, the PR calls API.uploadBoardLocalImages(boardData) without checking hadFailure, so API.updateBoard(sanitized) is still invoked with unresolvable local URLs when an image upload fails. Introduced by this PR's changes to CommunicatorDialog.container.js."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 32249,
+    "est_output_tokens_flash": 1936,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg5_review_md"
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "case_id": "INC-33",
+  "pr_number": 1640,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [
+    {
+      "category": "bug",
+      "explanation": "In `handlePasteTiles`, `this.pasteBoardsRecursively(newTile, board.id, tile.loadBoard)` passes `tile.loadBoard` as `firstPastedFolderId`, while `newTile` is `{ ...tile, id: shortid.generate() }`, so `newTile.loadBoard === firstPastedFolderId`. Inside `pasteBoardsRecursively`, `folderTile.loadBoard` is never mutated (lines 1490-1494 create a new object in `parentBoard.tiles`). Consequently, on the top-level call, `if (folderTile.loadBoard === firstPastedFolderId) return;` inside `newBoard.tiles.forEach(...)` is always `true` for every tile, returning immediately and completely disabling recursive copying of subfolders for all pasted boards\u2014even when there is no cycle. Subfolders inside any pasted board remain linked to the original boards instead of being copied.",
+      "file": "src/components/Board/Board.container.js",
+      "line_hint": "pasteBoardsRecursively (L1525-L1534)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Remove the `folderTile.loadBoard === firstPastedFolderId` guard and instead track visited source board IDs (e.g., pass a `visitedBoardIds = new Set()` containing `folderTile.loadBoard` and skip recursing when `visitedBoardIds.has(tile.loadBoard)`). Also note that `newBoard.tiles.forEach(async tile => ...)` does not await recursive calls; consider using `for (const tile of newBoard.tiles)` with `await`.",
+      "title": "`folderTile.loadBoard === firstPastedFolderId` disables all recursive board pasting"
+    },
+    {
+      "category": "bug",
+      "explanation": "In `pasteBoardsRecursively`, `tilesWithFatherRemoved` accesses `tile.loadBoard` directly (`if (firstPastedFolderId !== tile.loadBoard)`). As shown in the surrounding code (`tile && tile.id === folderTile.id` at L1491 and `tile && tile.loadBoard` at L1519), `board.tiles` can contain `null` or `undefined` entries (for example, empty slots in fixed boards). If the copied board has any nullish entry in `tiles`, `tile.loadBoard` throws a `TypeError`, causing `handlePasteTiles` to fail with `tilesPastedError` after `createTile(newTile, board.id)` has already added the folder tile to the destination board.",
+      "file": "src/components/Board/Board.container.js",
+      "line_hint": "pasteBoardsRecursively / tilesWithFatherRemoved (L1467-L1472)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Guard against nullish tiles while preserving empty slots, e.g., `if (!tile || firstPastedFolderId !== tile.loadBoard) newTiles.push(tile);` (or avoid mutating/filtering `tiles` via `firstPastedFolderId` by creating the copied board before inserting `newTile` into `board.id` and using a `visitedBoardIds` `Set`).",
+      "title": "Missing null check on `tile` in `tilesWithFatherRemoved` crashes on boards with empty slots"
+    },
+    {
+      "category": "bug",
+      "explanation": "Relying on `firstPastedFolderId` only checks against the single root source board ID and only avoids infinite recursion here because `folderTile.loadBoard === firstPastedFolderId` blocks all recursion. Once recursion into subfolders actually runs (such as PR test case B: copying board `A` containing subfolder `B`, opening `B`, and pasting `A` into `B`), `createTile(newTile, 'B')` adds a tile to `B`, `A` is copied to `A'`, and `B`'s `newTile` is updated to point to `A'` (a new ID, not `firstPastedFolderId`). When `pasteBoardsRecursively` then copies `B`, `B'` retains the tile pointing to `A'` (since `A' !== firstPastedFolderId`) and recurses back into `A'` -> `B` -> `B''` -> `A'`, still causing an infinite loop. Similarly, any cycle among subfolders not involving `firstPastedFolderId` (e.g., `B <-> C`) is not caught. Also, filtering out `tile.loadBoard === firstPastedFolderId` drops legitimate tiles if a board is pasted into a descendant or already referenced the root.",
+      "file": "src/components/Board/Board.container.js",
+      "line_hint": "pasteBoardsRecursively (L1467-L1472, L1525-L1534)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Maintain a `visitedBoardIds` `Set` (seeded with the destination `board.id` / `parentBoardId` and each copied source board ID `folderTile.loadBoard`, as well as newly created `newBoard.id`s) across recursive calls so any cycle\u2014including pasting a parent into a child\u2014terminates without copying already-visited boards or stripping tiles via `firstPastedFolderId`.",
+      "title": "`firstPastedFolderId` check does not prevent indirect/child cycles such as pasting a board into its subfolder"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 3783,
+    "est_output_tokens_flash": 1118,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

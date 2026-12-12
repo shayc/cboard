@@ -1,0 +1,48 @@
+{
+  "case_id": "CTRL-24",
+  "pr_number": 1544,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [
+    {
+      "category": "bug",
+      "explanation": "In `fixEspecialCharacters`, `.replace(/\u00c3/g, '\\u00ED')` (intended to replace UTF-8-as-Latin-1 `\u00ed`, i.e. `\\u00C3\\u00AD` where `\\u00AD` is an invisible soft hyphen) matches a bare `\u00c3` (`\\u00C3`) and is placed third in the chain, before 19 other `.replace(/\u00c3.../g, ...)` calls (`\u00c3\u00b3`, `\u00c3\u00ba`, `\u00c3\u00b1`, `\u00c3\u2018`, `\u00c3\u20ac`, `\u00c3\u02c6`, `\u00c3\u0152`, `\u00c3\u2019`, `\u00c3\u2122`, `\u00c3\u00a4`, `\u00c3\u00ab`, `\u00c3\u00af`, `\u00c3\u00b6`, `\u00c3\u00bc`, `\u00c3\u201e`, `\u00c3\u2039`, `\u00c3`, `\u00c3\u2013`, `\u00c3\u0153`). Because every remaining `\u00c3` is immediately turned into `\u00ed`, none of the 19 subsequent patterns can ever match (e.g. `ni\u00c3\u00b1o` becomes `ni\u00ed\u00b1o` instead of `ni\u00f1o`, `cami\u00c3\u00b3n` becomes `cami\u00ed\u00b3n` instead of `cami\u00f3n`, and `\u00c3\u00bcber` becomes `\u00ed\u00bcber` instead of `\u00fcber`). It also corrupts legitimate `\u00c3` characters (such as in Portuguese words like `M\u00c3E` -> `M\u00edE`). Since `symbolText` is stored in `translatedId` and used as the tile `label` in `handleSuggestionSelected`, Global Symbols suggestions with these characters will display and speak corrupted text.",
+      "file": "src/components/Board/SymbolSearch/SymbolSearch.component.js",
+      "line_hint": "fetchGlobalsymbolsSuggestions / fixEspecialCharacters (diff lines +222..+248, specifically .replace(/\u00c3/g, '\\u00ED'))",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Replace the manual regex chain with proper UTF-8 mojibake decoding (with fallback for strings that are already valid Unicode), for example converting `\\u0000-\\u00ff` code units back to bytes and decoding with `new TextDecoder('utf-8', { fatal: true })` inside a `try/catch` (or at minimum use `/\u00c3\\u00AD/g` for `\u00ed` and place specific multi-character sequences before any single-character patterns). Also consider handling missing sequences like `\u00e7` (`\u00c3\u00a7`), `\u00e3` (`\u00c3\u00a3`), `\u00f5` (`\u00c3\u00b5`), `\u00e2` (`\u00c3\u00a2`), `\u00ea` (`\u00c3\u00aa`), and `\u00f4` (`\u00c3\u00b4`).",
+      "title": "Unanchored /\u00c3/g replacement breaks 19 subsequent character fixes and corrupts valid \u00c3"
+    },
+    {
+      "category": "bug",
+      "explanation": "`fixEspecialCharacters` uses `.replace(/\u00c3/g, '\\u00CF')` containing a literal Unicode replacement character (`\\uFFFD`). Under Latin-1 decoding, UTF-8 `\u00cf` (`0xC3 0x8F`) produces `\u00c3\\u008F`, not `\u00c3\\uFFFD`, so this pattern will not match `\u00cf`. Conversely, under Windows-1252 decoding, multiple undefined control bytes (`0x81` for `\u00c1`, `0x8D` for `\u00cd`, `0x8F` for `\u00cf`, `0x90` for `\u00d0`, `0x9D` for `\u00dd`) all collapse to `\\uFFFD`, so matching `\u00c3\\uFFFD` unconditionally maps all of them to `\u00cf`.",
+      "file": "src/components/Board/SymbolSearch/SymbolSearch.component.js",
+      "line_hint": "fetchGlobalsymbolsSuggestions / fixEspecialCharacters (.replace(/\u00c3/g, '\\u00CF'))",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Use an explicit escape sequence (`\\u008F`) if matching Latin-1 control bytes, or decode raw UTF-8 bytes directly via `TextDecoder` / the API response encoding rather than matching literal `\\uFFFD` characters.",
+      "title": "Literal replacement character in /\u00c3/g fails for Latin-1 \u00cf and misclassifies other Windows-1252 characters"
+    },
+    {
+      "category": "nit",
+      "explanation": "`fixEspecialCharacters` is redeclared on every iteration of `data.forEach(function(element) { ... })` instead of being defined once at module or class scope.",
+      "file": "src/components/Board/SymbolSearch/SymbolSearch.component.js",
+      "line_hint": "fetchGlobalsymbolsSuggestions (const fixEspecialCharacters inside data.forEach)",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Hoist the helper function out of `data.forEach` to module scope (and rename `fixEspecialCharacters` to e.g. `fixSpecialCharacters` or `decodeUtf8Mojibake`).",
+      "title": "Helper function is redefined on every loop iteration"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 2816,
+    "est_output_tokens_flash": 1033,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

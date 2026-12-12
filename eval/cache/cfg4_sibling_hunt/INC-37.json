@@ -1,0 +1,65 @@
+{
+  "case_id": "INC-37",
+  "pr_number": 1516,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg4_sibling_hunt",
+  "findings": [
+    {
+      "explanation": "`API.getSubscriber` has the signature `async getSubscriber(userId = getUserData().id, requestOrigin = 'unknown')`. Previously `handlePaypalApprove` called `API.getSubscriber()` with no arguments, allowing `userId` to default to `getUserData().id`. The PR changes this to `API.getSubscriber(false, requestOrigin)` (apparently confusing it with `updateIsSubscribed(false, requestOrigin)`, whose first parameter is `isOnResume`). Because `false !== undefined`, the default parameter is bypassed and the request is sent to `/subscriber/false`, causing `handlePaypalApprove` to fail and run `this.handleError(err)` even after `API.postTransaction` succeeds.",
+      "file": "src/components/Settings/Subscribe/Subscribe.container.js",
+      "line_hint": "handlePaypalApprove (lines 135-140)",
+      "severity": "major",
+      "suggested_fix": "Pass `undefined` (or `this.props.user.id`) as the first argument: `const subscriber = await API.getSubscriber(undefined, requestOrigin);`.",
+      "title": "API.getSubscriber(false, requestOrigin) passes `false` as `userId` in handlePaypalApprove",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Passing `false` as the first argument to `API.getSubscriber(false, requestOrigin)` bypasses the `userId = getUserData().id` default parameter and sends the request to `/subscriber/false`, breaking PayPal subscription approval. This line was introduced by the PR in `src/components/Settings/Subscribe/Subscribe.container.js`."
+    },
+    {
+      "explanation": "Previously `src/index.js` guarded `new ApplicationInsights(...)`, `appInsights.loadAppInsights()`, and `appInsights.trackPageView()` with `if (AZURE_INST_KEY)`. Extracting this logic into `src/appInsights.js` removed the `if (AZURE_INST_KEY)` check, so `ApplicationInsights` is instantiated at module evaluation and `initializeAppInsights()` calls `loadAppInsights()` and `trackPageView()` unconditionally before `renderApp()` even when `AZURE_INST_KEY` is undefined or empty (such as in unconfigured builds or local/self-hosted environments).",
+      "file": "src/appInsights.js",
+      "line_hint": "initializeAppInsights (lines 4-38) and src/index.js (line 23)",
+      "severity": "major",
+      "suggested_fix": "Guard `ApplicationInsights` initialization, `addDependencyInitializer`, `loadAppInsights()`, and `trackPageView()` with `if (AZURE_INST_KEY)` as before.",
+      "title": "Removed AZURE_INST_KEY guard when initializing Application Insights",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Removing the `if (AZURE_INST_KEY)` guard when extracting Application Insights initialization to `src/appInsights.js` causes `ApplicationInsights` to be instantiated, `loadAppInsights()`, and `trackPageView()` to run unconditionally even when `AZURE_INST_KEY` is missing/empty. This regression was introduced by the PR."
+    },
+    {
+      "explanation": "`getSubscriber` now attaches a custom `requestOrigin` HTTP header to `GET /subscriber/${userId}` so `appInsights.addDependencyInitializer` in `src/appInsights.js` can copy `requestHeaders.requestOrigin` into telemetry properties. Because `requestOrigin` is not a CORS-safelisted request header, cross-origin requests to `API_URL` trigger a CORS preflight request and will fail in browsers/WebViews if the API server does not explicitly allow `requestOrigin` in `Access-Control-Allow-Headers`.",
+      "file": "src/api/api.js",
+      "line_hint": "getSubscriber (lines 515-527)",
+      "severity": "major",
+      "suggested_fix": "Avoid sending a debug-only custom HTTP header over the network. Log the origin purely on the client via App Insights (e.g., `appInsights.trackTrace` / `trackEvent`) or read it from an internal axios request config property rather than `headers`.",
+      "title": "Custom `requestOrigin` HTTP header on getSubscriber risks CORS request failures",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Adding a non-CORS-safelisted custom `requestOrigin` HTTP header to `getSubscriber` in `src/api/api.js` will cause cross-origin requests to fail CORS preflight unless the backend explicitly allows `requestOrigin` in `Access-Control-Allow-Headers`. This header was added in the PR diff."
+    },
+    {
+      "explanation": "`updateIsSubscribed` sets the default parameter `requestOrigin = 'unkwnown'` instead of `'unknown'`, which does not match `API.getSubscriber`'s default `'unknown'` and emits misspelled telemetry when callers omit `requestOrigin`.",
+      "file": "src/providers/SubscriptionProvider/SubscriptionProvider.actions.js",
+      "line_hint": "updateIsSubscribed (lines 61-64)",
+      "severity": "minor",
+      "suggested_fix": "Fix the typo to `requestOrigin = 'unknown'`.",
+      "title": "Typo in default `requestOrigin` value ('unkwnown')",
+      "category": "nit",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The misspelled default string `'unkwnown'` for `requestOrigin` in `updateIsSubscribed` is a minor typo in a debug telemetry string with no functional impact, introduced in the PR diff."
+    }
+  ],
+  "usage": {
+    "llm_calls": 3,
+    "est_input_tokens_flash": 40101,
+    "est_output_tokens_flash": 1251,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg2b_posthoc_nits",
+    "sibling_candidate_count": 0
+  }
+}

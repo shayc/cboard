@@ -1,0 +1,54 @@
+{
+  "case_id": "INC-30",
+  "pr_number": 1860,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg8_counterexample",
+  "findings": [
+    {
+      "explanation": "`Symbol` initializes `isLoading` to `true` and resets it to `true` at the start of `getSrc()`, relying solely on `CheckSrc(src, setIsLoading)` to set `isLoading(false)` once an image finishes loading. However, when a `Symbol` has no image (`!keyPath` and `!props.image`, such as text-only tiles or `type=\"live\"` live-typing tiles) or when `arasaacDB.getImageById(keyPath)` returns nothing and `props.image` is empty, `getSrc()` never sets `src` and never clears `isLoading`. `CheckSrc` immediately exits on `if (!src) return;`, leaving `isLoading` permanently `true` and rendering the `<Skeleton>` forever instead of the tile label or `<OutlinedInput>`.",
+      "failure_trace": "1. Render `<Symbol label=\"Hello\" />` (text-only tile, `image` and `keyPath` undefined) or `<Symbol type=\"live\" label=\"\" onWrite={fn} intl={intl} />`.\n2. `Symbol` initializes `src = ''` and `isLoading = true` (`src/components/Board/Symbol/Symbol.js`).\n3. `getSrc()` runs `setIsLoading(true)`, skips both `if (image)` and `else if (props.image)`, and exits without calling `setSrc` or `setIsLoading(false)`.\n4. `CheckSrc('', setIsLoading)` executes `if (!src) return;`, never calling `setIsLoading(false)`.\n5. `isLoading` stays `true` indefinitely, so `Symbol` returns `<div className=\"Symbol__image-loading\"><Skeleton ... /></div>` permanently instead of the `<Typography>` label or `<OutlinedInput>`.",
+      "file": "src/components/Board/Symbol/Symbol.js",
+      "line_hint": "Symbol (useState/getSrc/CheckSrc/render)",
+      "severity": "critical",
+      "suggested_fix": "Only show the image skeleton when an image is actually being resolved/loaded (e.g., initialize `isLoading` based on `Boolean(keyPath || props.image)`), set `setIsLoading(false)` in `getSrc()` when no `image` and no `props.image` are found (and clear `src` with `setSrc('')`), and in `CheckSrc` call `setIsLoading(false)` when `!src` instead of returning early without updating state. Also consider rendering the `<Skeleton>` only inside `.Symbol__image-container` rather than hiding the tile's label and `type=\"live\"` input while an image loads.",
+      "title": "Text-only and live-input symbols get stuck permanently on loading skeleton",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Initializing isLoading to true and calling setIsLoading(true) in getSrc() without clearing isLoading when neither keyPath nor props.image produces a src causes text-only and live-input Symbol tiles to remain stuck on the loading Skeleton forever. The entire isLoading state, CheckSrc, and Skeleton rendering were added in this PR."
+    },
+    {
+      "explanation": "`getSrc()` unconditionally calls `setIsLoading(true)` whenever `[keyPath, setSrc, props.image]` changes, while `CheckSrc`'s `useEffect` only runs when `[src, setIsLoading]` changes. If `keyPath` changes and falls back to the same `props.image` string, `setSrc(image)` receives the identical `src` value so React skips re-running `CheckSrc`. Likewise, if `props.image` is cleared to `\"\"`/`undefined`, `getSrc()` never calls `setSrc('')` and `CheckSrc` returns early on `!src` (if empty) or never re-runs (if `src` still holds the old URL). In both cases `isLoading` remains stuck at `true` forever.",
+      "failure_trace": "1. A `Symbol` renders with `keyPath=\"k1\"` (absent from `arasaacDB`) and `props.image=\"/symbols/eat.svg\"`, so `src` becomes `\"/symbols/eat.svg\"` and `isLoading` becomes `false`.\n2. `props` updates so `keyPath=\"k2\"` (also absent from `arasaacDB`) while `props.image` remains `\"/symbols/eat.svg\"`, or `props.image` is cleared to `\"\"`.\n3. `getSrc()` runs due to the `[keyPath, setSrc, props.image]` dependency change and calls `setIsLoading(true)`.\n4. `setSrc(\"/symbols/eat.svg\")` is a no-op (or `setSrc` is not called at all when `props.image` is cleared), so `src` does not change.\n5. `CheckSrc`'s `useEffect(..., [src, setIsLoading])` does not fire, leaving `isLoading` permanently `true` and replacing the tile with `<Skeleton>`.",
+      "file": "src/components/Board/Symbol/Symbol.js",
+      "line_hint": "getSrc / CheckSrc useEffect dependencies",
+      "severity": "major",
+      "suggested_fix": "Do not call `setIsLoading(true)` in `getSrc()` unless `src` is actually changing (or track an async loading state tied directly to `getSrc` + `CheckSrc` with an explicit fallback `setIsLoading(false)` when `nextSrc === src` or `!nextSrc`). When neither `image` nor `props.image` exists, call `setSrc('')` and `setIsLoading(false)`.",
+      "title": "Updating keyPath or clearing image prop leaves Symbol stuck in loading state",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Unconditionally calling setIsLoading(true) in getSrc() when dependencies change leaves isLoading permanently true if src does not change (e.g., falling back to the same props.image) or if props.image is cleared without resetting src/isLoading. This loading state machine was introduced by this PR."
+    },
+    {
+      "explanation": "`CheckSrc` creates a `new Image()` and attaches `onload`, `onerror`, and `onabort` handlers without returning a `useEffect` cleanup function to cancel or ignore callbacks when `src` changes or the component unmounts. If a previous `src` finishes loading after `src` has changed to a new URL, the stale `onload` handler calls `setIsLoading(false)` prematurely while the new image is still loading, or calls `setIsLoading` after unmount. Also note `CheckSrc` calls `useEffect` inside a function not prefixed with `use` (`useCheckSrc`), which can trigger `react-hooks/rules-of-hooks` lint errors.",
+      "failure_trace": "1. `Symbol` receives `src = \"https://example.com/slow.png\"`; `CheckSrc` creates `imgA` with `imgA.onload = () => setIsLoading(false)`.\n2. Before `imgA` loads, `src` changes to `\"https://example.com/slower.png\"`; `CheckSrc` sets `isLoading(true)` and starts `imgB`.\n3. `imgA` completes first and fires `imgA.onload`, calling `setIsLoading(false)` before `imgB` has loaded (or after `Symbol` unmounts).",
+      "file": "src/components/Board/Symbol/Symbol.js",
+      "line_hint": "CheckSrc (lines 28-47)",
+      "severity": "minor",
+      "suggested_fix": "Rename `CheckSrc` to `useCheckSrc` (or inline it) and return a cleanup function from `useEffect` that sets a `cancelled = true` flag and clears `img.onload`, `img.onerror`, and `img.onabort` so stale image loads cannot update state.",
+      "title": "CheckSrc lacks effect cleanup for stale image loads and unmount",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "CheckSrc attaches onload/onerror/onabort handlers on a new Image() without a useEffect cleanup function, creating a race condition where a stale image finishing late prematurely clears isLoading for a newer src or updates state after unmount. CheckSrc was newly added in this PR."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 14593,
+    "est_output_tokens_flash": 1704,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

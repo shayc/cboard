@@ -1,0 +1,48 @@
+{
+  "case_id": "CTRL-20",
+  "pr_number": 1891,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [
+    {
+      "category": "bug",
+      "explanation": "In `getDeprecatedOrderedPages`, `size` is computed as `firstPageIds.length` (`order.flat().length`), and `restOfPages` is built with `lodash.chunk(restOfTiles, size)`. When `order` is empty (`[]`) or contains only empty rows (`[[]]`), `size` is `0`. In Lodash, `chunk(array, 0)` returns `[]`, so all `restOfTiles` are silently dropped and `getTilesListForNewOrder` returns `[]`. Because `handleAddRemoveRow` and `handleAddRemoveColumn` in `Board.container.js` assign `tiles: tilesForNewOrder` to `newBoard` and persist it via `updateBoard` and `saveApiBoardOperation`, an empty `order` would wipe out all tiles on the board. Moreover, `getTilesListForNewOrder` immediately flattens `newPages`, so chunking `restOfTiles` by `size` is unnecessary when `size > 0` and destructive when `size === 0`.",
+      "file": "src/components/FixedGrid/utils.ts",
+      "line_hint": "getDeprecatedOrderedPages (lines 169-172) and getTilesListForNewOrder (lines 175-187)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Guard against `size < 1` in `getDeprecatedOrderedPages` (e.g., `const restOfPages = size > 0 ? lodash.chunk(restOfTiles, size) : restOfTiles.length ? [restOfTiles] : [];`), or return `[...deprecatedFirstPage, ...restOfTiles]` directly when flattening in `getTilesListForNewOrder`.",
+      "title": "lodash.chunk with size 0 drops all tiles when order is empty"
+    },
+    {
+      "category": "bug",
+      "explanation": "In `getDeprecatedOrderedPages`, `tileItems.find((item) => item.id === id)` and `tileItems.filter((item) => !orderedIds.has(item.id))` unconditionally read `item.id`. As seen in `Board.container.js` line 728 (`if (!tile) return false;`), `board.tiles` can contain falsy (`null`/`undefined`) entries in legacy or partially synced boards. Calling `handleAddRemoveRow` or `handleAddRemoveColumn` on such a board will throw a `TypeError` (`Cannot read properties of null/undefined (reading 'id')`).",
+      "file": "src/components/FixedGrid/utils.ts",
+      "line_hint": "getDeprecatedOrderedPages (lines 136-142)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Guard against falsy tile entries and null/empty `id` values: use `id ? tileItems.find((item) => Boolean(item) && item.id === id) || null : null` and `tileItems.filter((item) => Boolean(item) && !orderedIds.has(item.id))`.",
+      "title": "Null/falsy entries in board.tiles cause TypeError in getDeprecatedOrderedPages"
+    },
+    {
+      "category": "nit",
+      "explanation": "`deprecatedFirstPageItemsInOrder` is typed as `(TileItem | null)[][]`, and `.flat().filter((item) => item !== null)` without a type predicate does not narrow `(TileItem | null)[]` to `TileItem[]` in TypeScript versions prior to 5.5 under `strictNullChecks`, which can cause a type mismatch against the declared `TileItem[][]` return type of `getDeprecatedOrderedPages`.",
+      "file": "src/components/FixedGrid/utils.ts",
+      "line_hint": "getDeprecatedOrderedPages (lines 155-157)",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Use a type predicate in the filter: `.filter((item): item is TileItem => item !== null)`.",
+      "title": "Missing TypeScript type predicate when filtering nulls from deprecatedFirstPage"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 4840,
+    "est_output_tokens_flash": 800,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

@@ -1,0 +1,29 @@
+{
+  "case_id": "CTRL-24",
+  "pr_number": 1544,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg7_base_callers",
+  "findings": [
+    {
+      "explanation": "In `fixEspecialCharacters`, `.replace(/\u00c3/g, '\\u00ED')` matches a bare `\u00c3` (likely because the trailing invisible soft hyphen `\\u00AD` from the UTF-8/Windows-1252 mojibake sequence for `\u00ed` (`0xC3 0xAD`) was dropped) and executes before the remaining 19 `.replace(/\u00c3.../g, ...)` calls. Consequently, it replaces the leading `\u00c3` of every subsequent pattern (`\u00c3\u00b3`, `\u00c3\u00ba`, `\u00c3\u00b1`, `\u00c3\u2018`, `\u00c3\u20ac`, `\u00c3\u02c6`, `\u00c3\u0152`, `\u00c3\u2019`, `\u00c3\u2122`, `\u00c3\u00a4`, `\u00c3\u00ab`, `\u00c3\u00af`, `\u00c3\u00b6`, `\u00c3\u00bc`, `\u00c3\u201e`, `\u00c3\u2039`, `\u00c3`, `\u00c3\u2013`, `\u00c3\u0153`) with `\u00ed` (e.g., `\u00c3\u00b1` becomes `\u00ed\u00b1` instead of `\u00f1`, `\u00c3\u00b3` becomes `\u00ed\u00b3` instead of `\u00f3`), rendering all 19 following replacements dead code. It also corrupts any legitimate `\u00c3` characters (such as in Portuguese) or unmapped `\u00c3...` sequences into `\u00ed`, which then gets persisted as the tile's `label` and spoken by TTS when selected. Additionally, `.replace(/\u00c3/g, '\\u00CF')` embeds a literal Unicode replacement character `\\uFFFD` (``), which will not match `\\u008F` if the source string preserves Windows-1252 byte `0x8F` verbatim.",
+      "file": "src/components/Board/SymbolSearch/SymbolSearch.component.js",
+      "line_hint": "fetchGlobalsymbolsSuggestions / fixEspecialCharacters (around line 227)",
+      "severity": "major",
+      "suggested_fix": "Match the full `\u00ed` mojibake sequence using `/\u00c3\\u00AD/g` instead of `/\u00c3/g`, and match `/\u00c3[\\u008F\\uFFFD]/g` for `\u00cf` (or decode the Windows-1252-to-UTF-8 byte sequence directly instead of ad-hoc regexes). You can also hoist `fixEspecialCharacters` outside `data.forEach`.",
+      "title": "Bare /\u00c3/g regex corrupts remaining character replacements and valid '\u00c3' characters",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "fixEspecialCharacters was newly added in this PR, and its bare `/\u00c3/g` replacement runs before 19 subsequent `/\u00c3.../g` rules, corrupting all those replacements as well as legitimate `\u00c3` characters in suggestion labels (which become persisted tile labels and TTS text)."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 9518,
+    "est_output_tokens_flash": 576,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

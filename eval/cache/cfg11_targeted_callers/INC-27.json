@@ -1,0 +1,32 @@
+{
+  "case_id": "INC-27",
+  "pr_number": 2208,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg11_targeted_callers",
+  "findings": [
+    {
+      "explanation": "The diff removes the `activeCommunicator.email !== userEmail` guard with the comment that `verifyAndUpsertCommunicator` is a no-op when the email already matches. However, in `src/components/Communicator/Communicator.actions.js` (lines 226-229), `verifyAndUpsertCommunicator` only skips forking a new `shortid`; it still unconditionally dispatches `upsertCommunicator(updatedCommunicatorData)` and `changeCommunicator(updatedCommunicatorData.id)`. Because `CommunicatorDialog.container.js` (`updateCommunicatorBoards`, `setRootBoard`, `deleteMyBoard`) relies on `verifyAndUpsertCommunicator` to save modified `boards`/`rootBoard` fields into Redux via `EDIT_COMMUNICATOR` even when `email === userEmail`, `verifyAndUpsertCommunicator` cannot be a no-op for matching emails. Calling it unconditionally in `pushLocalChangesToApi` with an unmodified `activeCommunicator` therefore dispatches `EDIT_COMMUNICATOR` (and `CHANGE_COMMUNICATOR`) on every sync that creates a board, which in `Communicator.reducer.js` (lines 73-87) bumps `activeCommunicator.lastEdited` to `moment().format()` and mutates `state.communicators[communicatorIndex]` in place\u2014even when no communicator changes occurred and even if subsequent board creation fails.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "pushLocalChangesToApi (around lines 729-740)",
+      "severity": "minor",
+      "suggested_fix": "Restore the ownership check in `pushLocalChangesToApi` so `verifyAndUpsertCommunicator` is only dispatched when the active communicator does not yet belong to the user: `if (activeCommunicator && activeCommunicator.email !== userEmail) { dispatch(verifyAndUpsertCommunicator(activeCommunicator)); }`, and update the comment accordingly.",
+      "title": "Removing email guard in pushLocalChangesToApi triggers unintended EDIT_COMMUNICATOR and lastEdited bump",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "In src/components/Board/Board.actions.js (pushLocalChangesToApi), removing `&& activeCommunicator.email !== userEmail` causes `dispatch(verifyAndUpsertCommunicator(activeCommunicator))` to run whenever `boardsToSync.some(b => b.needsCreate)` is true, even when `activeCommunicator.email === userEmail`. In src/components/Communicator/Communicator.actions.js (lines 226-229), `verifyAndUpsertCommunicator` is not a no-op for matching emails: it still dispatches `upsertCommunicator(updatedCommunicatorData)` (which dispatches `EDIT_COMMUNICATOR` for the existing communicator ID) and `changeCommunicator(updatedCommunicatorData.id)`. In src/components/Communicator/Communicator.reducer.js (lines 73-87), `EDIT_COMMUNICATOR` unconditionally sets `lastEdited: moment().format()` and mutates `state.communicators[communicatorIndex]` in place, bumping the communicator's `lastEdited` timestamp even when no communicator fields changed.",
+      "_triage_reason": "Verified against the diff and base files: the PR comment assumes `verifyAndUpsertCommunicator` is a no-op when `email` already matches, but `verifyAndUpsertCommunicator` unconditionally dispatches `upsertCommunicator` -> `EDIT_COMMUNICATOR` (and `CHANGE_COMMUNICATOR`), which bumps `activeCommunicator.lastEdited` and mutates `state.communicators` in place."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 15195,
+    "est_output_tokens_flash": 355,
+    "est_input_tokens_pro": 14381,
+    "est_output_tokens_pro": 469,
+    "high_risk_escalated": true
+  },
+  "trace": {
+    "posthoc_dropped_fps": 0
+  }
+}

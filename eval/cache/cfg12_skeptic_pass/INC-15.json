@@ -1,0 +1,69 @@
+{
+  "case_id": "INC-15",
+  "pr_number": 1797,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg12_skeptic_pass",
+  "findings": [
+    {
+      "explanation": "The PR description justifies `Cache-Control: public, max-age=31536000, immutable` on the assumption that assets are content-hashed (`.hash.ext`). However, in Create React App, files under `/images`, `/symbols`, and `/ogv` are copied verbatim from `public/` without content hashes, whereas the fingerprinted webpack bundles live under `/static/`. Setting `max-age=31536000, immutable` on `/images`, `/symbols`, and `/ogv` instructs browsers and CDNs/Application Gateway to cache unhashed assets for one year without revalidation, so updates or fixes to symbols, images, or videos will not reach returning users, while the actually fingerprinted `/static/` assets receive no `Cache-Control` header at all.",
+      "file": "rootfs/etc/nginx/conf.d/default.conf",
+      "line_hint": "lines 10-14: location ~* ^/(images|symbols|ogv)(/.*)*\\.(svg|png|jpe?g|gif|webp|ico|js|css|woff2?)$",
+      "severity": "major",
+      "suggested_fix": "Apply `Cache-Control \"public, max-age=31536000, immutable\" always;` to `/static/` (where CRA emits hashed filenames), and use a revalidating or short-lived cache policy (without `immutable`) for unhashed `/images`, `/symbols`, and `/ogv` assets.",
+      "title": "Unhashed /images, /symbols, and /ogv assets cached for 1 year as immutable while hashed /static/ assets are unmatched",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "Request for an unhashed public asset (e.g. /symbols/mulberry/apple.svg or /images/...) -> matches rootfs/etc/nginx/conf.d/default.conf line 10 `location ~* ^/(images|symbols|ogv)(/.*)*\\.(svg|png|jpe?g|gif|webp|ico|js|css|woff2?)$` -> line 11 sets `Cache-Control \"public, max-age=31536000, immutable\" always;` -> browsers and CDNs cache unhashed assets for 1 year without revalidation, while fingerprinted CRA bundles under `/static/` do not match this location block and receive no `Cache-Control` header.",
+      "_triage_reason": "CRA copies `public/` directories (`/images`, `/symbols`, `/ogv`) without content hashes while placing fingerprinted assets in `/static/`. Marking unhashed assets as `max-age=31536000, immutable` prevents returning users from receiving updates, and omits `/static/`."
+    },
+    {
+      "explanation": "The `location` regex contains nested unbounded quantifiers `(/.*)*`. When a request starts with `/images/`, `/symbols/`, or `/ogv/` and contains multiple path segments without ending in one of the listed extensions (for example `/images/a/a/a/.../missing`), PCRE can suffer catastrophic backtracking across `(/.*)*`, spiking CPU and stalling nginx workers (ReDoS).",
+      "file": "rootfs/etc/nginx/conf.d/default.conf",
+      "line_hint": "line 10: location ~* ^/(images|symbols|ogv)(/.*)*\\.(svg|png|jpe?g|gif|webp|ico|js|css|woff2?)$",
+      "severity": "major",
+      "suggested_fix": "Replace `(/.*)*` with `/.*` (or `(/.*)?`), e.g.:\n`location ~* ^/(images|symbols|ogv)/.*\\.(svg|png|jpe?g|gif|webp|ico|js|css|woff2?)$`",
+      "title": "Catastrophic backtracking (ReDoS) in nginx static asset location regex",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "HTTP request starting with `/images/`, `/symbols/`, or `/ogv/` containing multiple path segments and no matching extension (e.g., `/images/a/a/a/.../missing`) -> evaluated against PCRE regex in rootfs/etc/nginx/conf.d/default.conf line 10 `^/(images|symbols|ogv)(/.*)*\\.(svg|png|jpe?g|gif|webp|ico|js|css|woff2?)$` -> nested unbounded quantifier `(/.*)*` where `.` matches `/` causes exponential backtracking across segment boundaries, spiking CPU and stalling nginx workers (ReDoS).",
+      "_triage_reason": "The regex `(/.*)*` has nested unbounded quantifiers over overlapping patterns (`.` matches `/`), creating an exponential catastrophic backtracking (ReDoS) vector on non-matching paths under `/images/`, `/symbols/`, or `/ogv/`."
+    },
+    {
+      "explanation": "`dontCacheBustUrlsMatching` was changed from `/\\.\\w{8}\\./` (which only matched content-hashed filenames) to `/\\.(js|css|json|jpg|jpeg|png|svg|ico)$/`, which matches all files with those extensions regardless of whether they are hashed. Because `staticFileGlobs` includes unhashed files\u2014specifically `build/manifest.json` and all `boardImages` under `/symbols/` and `/images/`\u2014`sw-precache` will no longer append cache-busting query parameters (`?_sw-precache=...`) when fetching them during service worker install/update. Combined with HTTP caching (especially `max-age=31536000, immutable` on `/images` and `/symbols`), service worker updates can fetch and retain stale assets from the browser's HTTP cache instead of the newly deployed versions.",
+      "file": "sw-precache-config.js",
+      "line_hint": "line 76: dontCacheBustUrlsMatching: /\\.(js|css|json|jpg|jpeg|png|svg|ico)$/",
+      "severity": "major",
+      "suggested_fix": "Restore `dontCacheBustUrlsMatching` so it only skips cache-busting for content-hashed filenames, e.g.:\n`dontCacheBustUrlsMatching: /\\.\\w{8}\\./,`",
+      "title": "dontCacheBustUrlsMatching disables cache-busting for unhashed precached files (manifest.json and boardImages)",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "Service worker install/update reads `staticFileGlobs` (sw-precache-config.js lines 29-34, including unhashed `build/manifest.json` and `boardImages` under `/symbols/` or `/images/`) -> checks line 76 `dontCacheBustUrlsMatching: /\\.(js|css|json|jpg|jpeg|png|svg|ico)$/` -> matches unhashed `.json`, `.svg`, `.png`, `.jpg`, `.jpeg`, `.ico` files and omits `?_sw-precache=...` query parameters -> SW fetches from browser HTTP cache (where `/images` and `/symbols` now have `max-age=31536000, immutable`), retaining stale assets across deployments.",
+      "_triage_reason": "Broadening `dontCacheBustUrlsMatching` from hashed-only filenames (`/\\.\\w{8}\\./`) to all files by extension disables cache-busting for unhashed precached files (`manifest.json` and `boardImages`), causing service worker updates to cache stale files from the HTTP cache."
+    },
+    {
+      "explanation": "Changing `staticFileGlobs` from `'build/static/**/!(*map*)'` to `'build/static/**/*.*'` includes webpack `.js.map` and `.css.map` source map files in the service worker precache. Source maps are large and unnecessary at runtime; precaching them forces users (including mobile PWA users) to download and store megabytes of developer debug data during service worker installation/updates and risks hitting `maximumFileSizeToCacheInBytes` or evicting useful cached symbols/assets under storage pressure.",
+      "file": "sw-precache-config.js",
+      "line_hint": "line 31: 'build/static/**/*.*' in staticFileGlobs",
+      "severity": "minor",
+      "suggested_fix": "Keep source maps excluded from precaching:\n`'build/static/**/!(*map*)',`",
+      "title": "staticFileGlobs now precaches webpack .map source map files",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "`sw-precache` builds precache manifest from `sw-precache-config.js` line 31 `'build/static/**/*.*'` (replacing `'build/static/**/!(*map*)'`) -> matches `.js.map` and `.css.map` source maps emitted in `build/static/` -> PWA users download and precache megabytes of unnecessary debug source maps on service worker install/update, increasing quota pressure and risking cache eviction or `maximumFileSizeToCacheInBytes` errors.",
+      "_triage_reason": "Removing the `!(*map*)` exclusion causes `sw-precache` to precache webpack `.map` source map files, bloating PWA offline storage and download size on install/update."
+    }
+  ],
+  "usage": {
+    "llm_calls": 3,
+    "est_input_tokens_flash": 14880,
+    "est_output_tokens_flash": 2324,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg10_core_pro",
+    "skeptic_dropped": 0
+  }
+}

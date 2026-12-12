@@ -1,0 +1,45 @@
+{
+  "case_id": "INC-02",
+  "pr_number": 2246,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg9_posthoc_ce_triage",
+  "findings": [
+    {
+      "explanation": "Cboard stores user media in three places: `tile.image`, `tile.sound`, and `board.caption`. While this PR renames `uploadBoardLocalImages` / `sanitizeBoardImages` to `uploadBoardLocalMedia` / `sanitizeBoardMedia` and extends it to `tile.sound`, `uploadBoardLocalMedia` only inspects `board.tiles` (`tile.image` and `tile.sound`) and never inspects or uploads `board.caption`. Boards with a local `data:` or `file://` URL in `board.caption` will still send raw local/base64 payloads to `/board` during `createApiBoard`, `updateApiBoard`, `CommunicatorDialog`, and `Import`, risking 409/413 payload errors that keep the board `PENDING` or failing to persist board caption media across devices.",
+      "file": "src/api/api.js",
+      "line_hint": "uploadBoardLocalMedia (lines 504-570)",
+      "severity": "major",
+      "suggested_fix": "Check `board?.caption` in `uploadBoardLocalMedia` (supporting `isDataURL` and Android `isLocalFileURL`, mirroring `uploadTileImageMedia`), upload it to `/media`, track `hadFailure` on failure, and include the uploaded URL as `caption` on `sanitizedBoard` when it succeeds.",
+      "title": "uploadBoardLocalMedia omits board.caption media sanitization",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "Board with local data:/file:// URL in `board.caption` -> `createApiBoard`/`updateApiBoard` calls `sanitizeBoardMedia` (or `CommunicatorDialog.publishBoard` / `Import.container` calls `API.uploadBoardLocalMedia`) -> `src/api/api.js` `uploadBoardLocalMedia` only filters and sanitizes `board.tiles` (`tile.image` and `tile.sound`) and spreads `...board` into `sanitizedBoard` without touching `board.caption` -> raw local/base64 `board.caption` is sent to `/board`, risking 409/413 errors or unpersisted caption media across devices.",
+      "_triage_reason": "Confirmed per REVIEW.md: `uploadBoardLocalMedia` generalizes board media sanitization to `tile.image` and `tile.sound` (and is newly wired into `ImportContainer.updateLoadBoardsIds` as well as existing sync/publish paths), but omits `board.caption`, leaving local/base64 caption media unsanitized."
+    },
+    {
+      "explanation": "In `uploadTarget`, `this.uploadTileImageMedia(tile)` and `this.uploadTileSoundMedia(tile)` are awaited via `Promise.all`. Unlike `uploadFromDataURL` (which catches errors and returns `null`), the Android `isLocalFileURL(tile.image)` branch in `uploadTileImageMedia` awaits `this.uploadFile(file, name)` without a `try/catch`. If `uploadFile` rejects on a tile that also has a base64 `tile.sound`, `Promise.all` rejects and jumps to `catch (e) { hadFailure = true; }`, discarding `sound.url` even when `uploadTileSoundMedia` succeeded, so the base64 sound is not replaced with the uploaded URL in local state.",
+      "file": "src/api/api.js",
+      "line_hint": "uploadTileImageMedia / uploadTarget (lines 483-544)",
+      "severity": "minor",
+      "suggested_fix": "Wrap `this.uploadFile(file, name)` in `uploadTileImageMedia` in a `try/catch` that returns `{ attempted: true, url: null }` on error (or use `Promise.allSettled` in `uploadTarget`) so a failure in one media field does not discard a successful upload for the other field on the same tile.",
+      "title": "Unhandled uploadFile rejection in uploadTileImageMedia discards concurrent sound upload",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "Android tile with local `file://` `tile.image` and `data:` `tile.sound` -> `uploadTarget` awaits `Promise.all([this.uploadTileImageMedia(tile), this.uploadTileSoundMedia(tile)])` -> `uploadTileSoundMedia` succeeds via `uploadFromDataURL` while `uploadTileImageMedia` awaits `this.uploadFile(file, name)` without a `try/catch` -> if `uploadFile` rejects (e.g., network/HTTP error from `axiosInstance.post`), `Promise.all` rejects into `catch (e) { hadFailure = true; }` before `soundUrlByTileId[tile.id] = sound.url` runs -> `sound.url` is discarded and `tile.sound` remains a base64 `data:` URL in `sanitizedBoard` instead of being committed locally.",
+      "_triage_reason": "Confirmed: `uploadFile` has no internal `try/catch` and rejects on request failure (unlike `uploadFromDataURL`), so `Promise.all` in the newly introduced `uploadTarget` aborts before recording the resolved `sound.url` in `soundUrlByTileId`, violating partial-success persistence for concurrent tile media uploads."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 33637,
+    "est_output_tokens_flash": 1097,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg5_review_md",
+    "posthoc_dropped_fps": 0
+  }
+}

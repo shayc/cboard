@@ -1,0 +1,26 @@
+{
+  "case_id": "INC-54",
+  "pr_number": 1104,
+  "kind": "incident",
+  "severity": "minor",
+  "config_id": "cfg0_baseline",
+  "findings": [
+    {
+      "explanation": "Adding `position: absolute; top: 0; left: 0;` directly to `.Symbol` (which already sets `width: 100%; height: 100%;`) applies to all `.Symbol` instances across the application, not only board/fixed-grid tiles. `Symbol.css` itself shows `.Symbol` is used outside `.Tile` (e.g., `.LiveSymbolOutput__value > .Symbol` and `.SymbolOutput .scanner__focused`). Taking `.Symbol` out of normal/flex flow causes non-Tile `.Symbol` elements to stack on top of each other at `(0, 0)` and expand to 100% of their nearest positioned ancestor instead of laying out side-by-side or sizing their container (breaking the symbol output bar and any other non-Tile `.Symbol` usage). In addition, inside `.Tile`, absolute positioning measures against `.Tile`'s padding box and bypasses `.Tile`'s `padding: 10px 5px 0 5px` (which the PR partially compensates for via `.Tile .Symbol` vertical padding and child widths).",
+      "file": "src/components/Board/Symbol/Symbol.css",
+      "line_hint": ".Symbol (lines 1-12)",
+      "severity": "major",
+      "suggested_fix": "Move `position: absolute; top: 0; left: 0;` out of `.Symbol` and scope it to `.Tile .Symbol` (or specifically fixed-grid tiles) so `.Symbol` remains in normal/flex flow in `SymbolOutput`, `LiveSymbolOutput`, and other non-Tile containers.",
+      "title": "Global position: absolute on .Symbol breaks non-Tile layouts such as SymbolOutput"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 2241,
+    "est_output_tokens_flash": 347,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

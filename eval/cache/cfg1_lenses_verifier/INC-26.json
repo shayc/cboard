@@ -1,0 +1,53 @@
+{
+  "case_id": "INC-26",
+  "pr_number": 2152,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "In HairColorSelect.render(), <Tooltip title={...} aria-label={...}> previously wrapped <IconButton> directly, allowing Material-UI Tooltip to forward aria-label onto the <button> via React.cloneElement. Wrapping <IconButton> in <span> causes Tooltip to attach aria-label to the non-interactive <span> instead of <IconButton>. Because <IconButton> only passes label={hairColorLabel} (which neither HTML <button> nor Material-UI IconButton maps to aria-label) and renders only the <Face /> SVG icon, the button has no accessible name for screen readers or assistive technology.",
+      "file": "src/components/UI/ColorSelect/HairColorSelect.js",
+      "line_hint": "render() lines 125-146",
+      "severity": "major",
+      "suggested_fix": "Pass aria-label={hairColorLabel} directly on <IconButton> (and avoid putting aria-label on <Tooltip> / <span>).",
+      "title": "IconButton loses accessible name because Tooltip aria-label is forwarded to <span> wrapper"
+    },
+    {
+      "explanation": "In SkinToneSelect.render(), <Tooltip title={...} aria-label={...}> now wraps <span> around <IconButton> instead of wrapping <IconButton> directly. As a result, Tooltip forwards aria-label onto the <span> wrapper rather than the <button> element, while <IconButton> only receives label={skinToneLabel} (not aria-label) and contains only the <PanTool /> icon. This leaves the button without an accessible name for screen readers.",
+      "file": "src/components/UI/ColorSelect/SkinToneSelect.js",
+      "line_hint": "render() lines 112-133",
+      "severity": "major",
+      "suggested_fix": "Pass aria-label={skinToneLabel} directly on <IconButton> instead of relying on <Tooltip> to forward aria-label through <span>.",
+      "title": "IconButton loses accessible name because Tooltip aria-label is forwarded to <span> wrapper"
+    },
+    {
+      "explanation": "In HairColorSelect, disabled={true} only prevents toggleOpen() from firing and disables the IconButton; it does not close the menu if this.state.open is already true when disabled transitions from false to true (for example, when a keyboard user toggles the ARASAAC FilterBar option with Enter/Space, which does not trigger the mousedown listener in handleClickOutside). The Card remains rendered with className=\"opened\" and an interactive RadioGroup while the trigger button is disabled.",
+      "file": "src/components/UI/ColorSelect/HairColorSelect.js",
+      "line_hint": "toggleOpen() / render() lines 104-149",
+      "severity": "minor",
+      "suggested_fix": "Close the dropdown when disabled becomes true (e.g., via componentDidUpdate checking this.props.disabled && !prevProps.disabled && this.state.open, and/or gating the opened class on !disabled && this.state.open).",
+      "title": "HairColorSelect dropdown stays open if disabled becomes true without a mousedown outside"
+    },
+    {
+      "explanation": "In SkinToneSelect, disabled={true} only prevents toggleOpen() and disables the IconButton; if this.state.open is true when disabled transitions to true via keyboard interaction in FilterBar (no mousedown event to trigger handleClickOutside), the dropdown Card stays open with className=\"opened\" and an active RadioGroup while the trigger button is disabled.",
+      "file": "src/components/UI/ColorSelect/SkinToneSelect.js",
+      "line_hint": "toggleOpen() / render() lines 93-136",
+      "severity": "minor",
+      "suggested_fix": "Close the dropdown when disabled becomes true (e.g., in componentDidUpdate when this.props.disabled && !prevProps.disabled, and/or gating the opened class on !disabled && this.state.open).",
+      "title": "SkinToneSelect dropdown stays open if disabled becomes true without a mousedown outside"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 46345,
+    "est_output_tokens_flash": 2159,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 5,
+    "post_verifier_count": 4
+  }
+}

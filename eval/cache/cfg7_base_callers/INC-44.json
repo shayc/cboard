@@ -1,0 +1,62 @@
+{
+  "case_id": "INC-44",
+  "pr_number": 977,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg7_base_callers",
+  "findings": [
+    {
+      "explanation": "Four Joyride steps in `CommunicatorDialogTour` target elements using hardcoded English `aria-label` attribute selectors: `button:enabled[aria-label=\"Set as Root Board\"]`, `[aria-label=\"Board Information\"]`, `button:enabled[aria-label=\"Edit board name and description\"]`, and `button:enabled[aria-label=\"Publish Board\"],button:enabled[aria-label=\"Unpublish Board\"]`. Because `CommunicatorDialogBoardItem` renders these `aria-label` attributes using `intl.formatMessage(...)`, the rendered labels are translated in every non-English locale, so Joyride cannot find the target elements and those tour steps fail for non-English users.",
+      "file": "src/components/Communicator/CommunicatorDialog/CommunicatorDialogTour.component.js",
+      "line_hint": "commBoardsHelpSteps, publicBoardsHelpSteps, allMyBoardsHelpSteps (targets using aria-label)",
+      "severity": "major",
+      "suggested_fix": "Add language-independent `id`, `className`, or `data-*` attributes on the target buttons in `CommunicatorDialogBoardItem.component.js` (as done for `#CommunicatorDialog__boards__item__image__Btn`) and target those selectors in `CommunicatorDialogTour.component.js`, or build the selector using `intl.formatMessage(...)`.",
+      "title": "Hardcoded English aria-label selectors break tour steps in non-English locales",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "CommunicatorDialogTour.component.js was added in this PR and uses hardcoded English aria-label selectors for four Joyride steps, which breaks the tour in all non-English locales because CommunicatorDialogBoardItem renders localized aria-labels via intl.formatMessage."
+    },
+    {
+      "explanation": "`joyrideStyles` hardcodes light-theme colors (`arrowColor: '#eee'`, `backgroundColor: '#eee'`, `textColor: '#333'`) and `CommunicatorDialogTour` does not receive or apply the `dark` prop (`displaySettings.darkThemeActive`) passed to `CommunicatorDialog`. When dark mode is enabled, the tour tooltips ignore Cboard's dark theme and render light-only colors (and Material-UI `Typography`/`ListItemText` components inside the tooltip can inherit light dark-mode text colors against the `#eee` background, degrading contrast).",
+      "file": "src/components/Communicator/CommunicatorDialog/CommunicatorDialogTour.component.js",
+      "line_hint": "joyrideStyles (lines 33-42) and CommunicatorDialogTour props",
+      "severity": "major",
+      "suggested_fix": "Pass `dark` from `CommunicatorDialog` into `CommunicatorDialogTour` and compute `joyrideStyles` conditionally based on `dark` (using dark background/arrow colors and high-contrast light text color when `dark` is true).",
+      "title": "CommunicatorDialogTour hardcodes light-only Joyride colors and ignores dark mode",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "CommunicatorDialogTour.component.js was added in this PR with hardcoded light-only Joyride tooltip colors and without accepting or applying the dark prop, causing theme and text-contrast regressions when dark mode is active."
+    },
+    {
+      "explanation": "`App.reducer.js` replaced `liveHelp.isCommunicatorTourEnabled` with `liveHelp.communicatorTour` (`{ isCommBoardsEnabled, isPublicBoardsEnabled, isAllMyBoardsEnabled }`). In `login()` (`type === 'local'`), `isCommunicatorTourEnabled: false` was removed from the `disableTour(...)` payload without adding `communicatorTour: { isCommBoardsEnabled: false, isPublicBoardsEnabled: false, isAllMyBoardsEnabled: false }`. As a result, unlike the other onboarding tours, all three communicator builder tours remain enabled after a local login.",
+      "file": "src/components/Account/Login/Login.actions.js",
+      "line_hint": "login (lines 64-74)",
+      "severity": "minor",
+      "suggested_fix": "Include `communicatorTour: { isCommBoardsEnabled: false, isPublicBoardsEnabled: false, isAllMyBoardsEnabled: false }` in the `disableTour(...)` payload inside `login()`.",
+      "title": "Local login no longer disables the communicator builder tours",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR replaced liveHelp.isCommunicatorTourEnabled with liveHelp.communicatorTour in App.reducer.js and removed isCommunicatorTourEnabled: false from Login.actions.js without adding the new communicatorTour flags to disableTour, leaving communicator builder tours enabled after local login."
+    },
+    {
+      "explanation": "In `allMyBoardsHelpSteps`, the legend entry for `walkthroughAllMyBoardsPublishBoard` renders `<HomeIcon />` (which represents \"Set as Root Board\" elsewhere in the dialog and tour) instead of `<PublicIcon />` (which represents public/published boards). Additionally, `walkthroughSearch` and `walkthroughPublicBoardsDetail` in `CommunicatorDialog.messages.js` (and `src/translations/src/cboard.json`) contain the typo `\"buttton\"`.",
+      "file": "src/components/Communicator/CommunicatorDialog/CommunicatorDialogTour.component.js",
+      "line_hint": "allMyBoardsHelpSteps (walkthroughAllMyBoardsPublishBoard ListItemIcon) and CommunicatorDialog.messages.js",
+      "severity": "minor",
+      "suggested_fix": "Use `<PublicIcon />` for the `walkthroughAllMyBoardsPublishBoard` item in `CommunicatorDialogTour.component.js`, and fix `\"buttton\"` -> `\"button\"` in `CommunicatorDialog.messages.js` and `src/translations/src/cboard.json`.",
+      "title": "Incorrect icon for Publish Board in tour legend and copy typos in tour messages",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Added in this PR, allMyBoardsHelpSteps renders HomeIcon instead of PublicIcon for the Publish Board action legend (misrepresenting the icon that sets the root board) alongside copy typos in the newly added tour messages."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 48066,
+    "est_output_tokens_flash": 1428,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

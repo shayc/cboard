@@ -1,0 +1,33 @@
+{
+  "case_id": "INC-19",
+  "pr_number": 1431,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg12_skeptic_pass",
+  "findings": [
+    {
+      "explanation": "`src/history.js` calls `isCordova()` during top-level module evaluation (`const history = isCordova() ? createHashHistory() : createBrowserHistory()`). At module load time, `window.cordova` may not be set yet, and `isCordova()` checks for the Cordova native bridge rather than packaged origins (`file://` or `app://localhost`). If `isCordova()` returns `false` when `src/history.js` is first imported, `history` is permanently created as a `BrowserHistory` singleton. Because this PR also removes the `index.html#` prefix workaround in `src/components/Board/Board.actions.js` (`switchActiveBoard`), `history.replace(\\`/board/${homeBoardId}\\`)` on a `BrowserHistory` instance in a `file://` packaged app overwrites the `file://` path (losing `.../index.html`), breaking route matching, board loading, and relative asset resolution (blank screen / failure to load boards).",
+      "file": "src/history.js",
+      "line_hint": "L2-L4 (top-level history initialization)",
+      "severity": "critical",
+      "suggested_fix": "Use `isPackagedApp()` from `./cordova-util` at module load time instead of `isCordova()` so packaged `file://` and `app://localhost` builds reliably initialize `createHashHistory()` without depending on `window.cordova` being ready during module evaluation:\n\n```js\nimport { createBrowserHistory, createHashHistory } from 'history';\nimport { isPackagedApp } from './cordova-util';\n\nconst history = isPackagedApp()\n  ? createHashHistory()\n  : createBrowserHistory();\nexport default history;\n```",
+      "title": "Calling isCordova() at module load time can initialize BrowserHistory on Cordova/packaged apps",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "App startup imports `src/history.js` at module load time (e.g., via `src/components/Board/Board.actions.js:57`) before `window.cordova` is initialized (or in packaged apps without `window.cordova` set yet) -> `src/history.js:4` evaluates `isCordova() ? createHashHistory() : createBrowserHistory()`, getting `false` and creating a `BrowserHistory` singleton -> later `switchActiveBoard` in `src/components/Board/Board.actions.js:140-143` calls `history.replace(`/board/${homeBoardId}`)` without the removed `index.html#` prefix -> overwrites the `file://` path instead of updating the hash, breaking route matching and asset resolution.",
+      "_triage_reason": "Verified against the diff and Cboard invariants: `src/history.js` calls `isCordova()` during top-level module evaluation, where `window.cordova` may not yet be populated (and packaged origins should be checked with `isPackagedApp()` per REVIEW.md/AGENTS.md). Because the PR also removes the `index.html#` workaround in `Board.actions.js`, initializing `createBrowserHistory()` instead of `createHashHistory()` causes `history.replace('/board/...')` to break `file://` routing and asset loading."
+    }
+  ],
+  "usage": {
+    "llm_calls": 3,
+    "est_input_tokens_flash": 8182,
+    "est_output_tokens_flash": 498,
+    "est_input_tokens_pro": 4449,
+    "est_output_tokens_pro": 411,
+    "high_risk_escalated": true
+  },
+  "trace": {
+    "seeded_from": "cfg10_core_pro",
+    "skeptic_dropped": 0
+  }
+}

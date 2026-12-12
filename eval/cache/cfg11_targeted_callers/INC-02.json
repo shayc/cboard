@@ -1,0 +1,68 @@
+{
+  "case_id": "INC-02",
+  "pr_number": 2246,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg11_targeted_callers",
+  "findings": [
+    {
+      "explanation": "This PR renames `uploadBoardLocalImages` / `sanitizeBoardImages` to `uploadBoardLocalMedia` / `sanitizeBoardMedia` and extends sanitization from `tile.image` to `tile.sound`. However, `uploadBoardLocalMedia` still inspects only `board?.tiles` and returns early when `targets` is empty, completely omitting `board?.caption`. Per Cboard's media-sanitization invariant, user media is also stored in `board.caption`; omitting it leaves local `data:` or local file URLs unsanitized when creating or updating boards, risking 409/413 sync failures on oversized base64 payloads or lost cover/caption media across devices.",
+      "file": "src/api/api.js",
+      "line_hint": "uploadBoardLocalMedia (lines 503-570 in PR head)",
+      "severity": "major",
+      "suggested_fix": "Check `board?.caption` in `uploadBoardLocalMedia` using the same local-media upload logic (`isDataURL` and Android `isLocalFileURL`), set `sanitizedBoard.caption` when an upload succeeds, and set `hadFailure = true` if uploading `board.caption` fails.",
+      "title": "uploadBoardLocalMedia omits board.caption media sanitization",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "Board has local data: or local file URL in board.caption (with or without local media in board.tiles) -> uploadBoardLocalMedia in src/api/api.js only filters board?.tiles and returns early when targets.length === 0, never inspecting or uploading board.caption -> unsanitized local media/base64 remains in board.caption when sent to createBoard/updateBoard, risking 409/413 failures or lost cover media across devices.",
+      "_triage_reason": "Confirmed in src/api/api.js: the PR generalizes uploadBoardLocalImages/sanitizeBoardImages to uploadBoardLocalMedia/sanitizeBoardMedia to handle board media beyond tile.image, but uploadBoardLocalMedia still checks only tile.image and tile.sound while completely omitting board.caption."
+    },
+    {
+      "explanation": "When extracting the Android `isLocalFileURL(tile.image) && isAndroid()` branch into the new `uploadTileImageMedia(tile)` method, the code continues to resolve a Cordova `File` via `fileEntry.file(file => resolve(file), () => resolve(null))` and passes that `File` directly to `this.uploadFile(file, name)` (`formData.append('file', file, filename)`), which can fail on Android WebView with status `0` / `0`-byte uploads. In addition, if the local file is permanently missing (`resolveLocalFileSystemURL` or `fileEntry.file` fails and resolves `null`), `uploadTileImageMedia` returns `{ attempted: true, url: null }`, setting `hadFailure = true` and causing `sanitizeBoardMedia` to throw `'media upload failed'` on every sync cycle\u2014trapping the board `PENDING` indefinitely.",
+      "file": "src/api/api.js",
+      "line_hint": "uploadTileImageMedia (lines 466-492 in PR head)",
+      "severity": "major",
+      "suggested_fix": "Convert Cordova `File` reads into a standard `Blob` (via `FileReader.readAsArrayBuffer`) before calling `uploadFile`, and detect permanently unrecoverable missing local files (e.g., `FileError.NOT_FOUND_ERR`) so they are handled gracefully instead of setting `hadFailure = true` on every cycle.",
+      "title": "uploadTileImageMedia passes Cordova File directly to FormData and traps missing local files in PENDING",
+      "category": "bug",
+      "scope": "pre_existing",
+      "failure_trace": "On Android, tile.image is a file:// URL -> uploadTileImageMedia in src/api/api.js calls window.resolveLocalFileSystemURL -> fileEntry.file(file => resolve(file), () => resolve(null)) and passes the raw Cordova File directly to uploadFile(file, name) -> formData.append('file', file, filename), which can fail on Android WebView with status 0 / 0-byte uploads; additionally, if the local file is permanently missing, resolve(null) causes uploadTileImageMedia to return { attempted: true, url: null } -> hadFailure = true -> sanitizeBoardMedia throws 'media upload failed' on every sync cycle, keeping the board PENDING indefinitely.",
+      "_triage_reason": "Confirmed in src/api/api.js: uploadTileImageMedia passes the raw Cordova File to uploadFile/FormData and treats missing local files as upload failures. However, this exact logic already existed in base-commit uploadBoardLocalImages (lines 485-508) and was only moved into uploadTileImageMedia without expanding its exposure."
+    },
+    {
+      "explanation": "Unlike `Board.actions.js#sanitizeBoardMedia`, which throws when `hadFailure` is true to defer remote writes, `Import.container.js` (including the newly added sanitization call in `updateLoadBoardsIds` and the existing call in `syncBoardsWithAPI`) and `CommunicatorDialog.container.js` (`publishBoard`) destructure only `{ board: sanitized }` and ignore `hadFailure`, calling `API.updateBoard(sanitized)` / `API.createBoard(sanitized)` even when media uploads failed. In `Import.container.js`, if that remote call subsequently fails (for example, due to an unsanitized base64 payload), the `catch` fallback leaves `boardToBeUpdated` / `boardToCreate` un-updated rather than retaining `sanitized`, discarding partial upload successes; if the remote call succeeds with a failed non-base64 local URL (e.g., `file://`), broken local-only URLs are persisted to the server.",
+      "file": "src/components/Settings/Import/Import.container.js",
+      "line_hint": "updateLoadBoardsIds (lines 55-65) and syncBoardsWithAPI (lines 94-110); also CommunicatorDialog.container.js publishBoard (lines 443-452)",
+      "severity": "minor",
+      "suggested_fix": "Retain `sanitized` locally so partial upload successes are not lost (e.g., update `boardToBeUpdated` / `boardToCreate` reference before calling the API), check `hadFailure`, and skip `API.updateBoard(sanitized)` / `API.createBoard(sanitized)` when `hadFailure` is `true` so failed uploads remain pending for retry.",
+      "title": "Import and CommunicatorDialog ignore hadFailure from uploadBoardLocalMedia and discard partial successes on API error",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "In Import.container.js#updateLoadBoardsIds (newly added in this PR) and syncBoardsWithAPI, and CommunicatorDialog.container.js#publishBoard, callers destructure only { board: sanitized } from API.uploadBoardLocalMedia(...) and ignore hadFailure, proceeding to call API.updateBoard(sanitized) / API.createBoard(sanitized). If that API call fails (e.g. due to remaining unsanitized base64 media), Import.container.js catch blocks return boardToBeUpdated / prepareLocalBoard(boardToCreate) instead of sanitized, discarding partial upload successes; if the API call succeeds despite a failed file:// upload, broken local-only URLs are persisted to the server.",
+      "_triage_reason": "Confirmed in Import.container.js and CommunicatorDialog.container.js: hadFailure is ignored at all three call sites, Import.container.js#updateLoadBoardsIds newly adds a uploadBoardLocalMedia call with this bug, and both Import.container.js methods discard sanitized partial successes in their catch branches."
+    },
+    {
+      "explanation": "In `uploadBoardLocalMedia`, `uploadTarget` awaits `[image, sound] = await Promise.all([this.uploadTileImageMedia(tile), this.uploadTileSoundMedia(tile)])`. While `uploadFromDataURL` catches errors internally and returns `null`, `uploadTileImageMedia`'s Android `file://` branch awaits `this.uploadFile(file, name)` without a `try/catch`. On a tile that has both an Android `file://` image and a base64 `sound`, if `uploadFile` rejects, `Promise.all` rejects into `uploadTarget`'s `catch` block and discards a successful `sound` upload URL for that tile.",
+      "file": "src/api/api.js",
+      "line_hint": "uploadBoardLocalMedia / uploadTileImageMedia (lines 483-485 and 522-546 in PR head)",
+      "severity": "minor",
+      "suggested_fix": "Wrap `this.uploadFile(file, name)` inside `uploadTileImageMedia` in a `try/catch` that returns `{ attempted: true, url: null }` on error (matching `uploadFromDataURL`), or use `Promise.allSettled` in `uploadTarget`.",
+      "title": "Promise.all in uploadBoardLocalMedia discards successful sound upload if Android image uploadFile rejects",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "On Android, a tile has both a file:// tile.image (resolved via resolveLocalFileSystemURL) and a data: tile.sound -> uploadTarget in src/api/api.js awaits Promise.all([this.uploadTileImageMedia(tile), this.uploadTileSoundMedia(tile)]) -> uploadTileSoundMedia resolves { attempted: true, url: '<uploaded>' }, while uploadTileImageMedia calls await this.uploadFile(file, name) without try/catch -> if uploadFile rejects, Promise.all rejects into uploadTarget's catch block, skipping soundUrlByTileId[tile.id] = sound.url and discarding the successful sound upload.",
+      "_triage_reason": "Confirmed in src/api/api.js: unlike uploadFromDataURL (which catches internally and returns null), uploadTileImageMedia's Android file:// branch awaits this.uploadFile without try/catch, causing Promise.all in uploadTarget to reject and drop the sibling sound upload result."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 18776,
+    "est_output_tokens_flash": 986,
+    "est_input_tokens_pro": 17113,
+    "est_output_tokens_pro": 1277,
+    "high_risk_escalated": true
+  },
+  "trace": {
+    "posthoc_dropped_fps": 0
+  }
+}

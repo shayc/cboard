@@ -1,0 +1,78 @@
+{
+  "case_id": "INC-53",
+  "pr_number": 1045,
+  "kind": "incident",
+  "severity": "minor",
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [
+    {
+      "category": "bug",
+      "explanation": "In SymbolOutput.render(), the newly added Switch label calls `intl.formatMessage(messages.live)` when `navigationSettings.liveMode` is truthy. However, `intl` is not destructured from `this.props` in the `const { ... , ...other } = this.props` block (lines 59-71), `OutputContainer` does not pass `intl` to `<SymbolOutput />`, and neither `injectIntl` nor `Board.messages` is imported in the visible header of `SymbolOutput.js` (lines 1-11). `SymbolOutput.test.js` still passes only because `navigationSettings.liveMode` is omitted (falsy) in the test props, so this branch never executes in tests. Enabling 'Use the Live Mode' in Navigation settings will throw a `ReferenceError` on the board screen and persist `liveMode: true` in `navigationSettings`.",
+      "file": "src/components/Board/Output/SymbolOutput/SymbolOutput.js",
+      "line_hint": "render() lines 59-71 and line 150",
+      "scope": "introduced_by_pr",
+      "severity": "critical",
+      "suggested_fix": "Import `injectIntl, intlShape` from `react-intl` and `messages` from `../Board.messages`, wrap `SymbolOutput` with `injectIntl`, declare `intl: intlShape.isRequired` in `propTypes`, destructure `intl` from `this.props` in `render()`, and add test coverage in `SymbolOutput.test.js` with `navigationSettings.liveMode: true`.",
+      "title": "Missing `intl` / `messages` wiring in SymbolOutput crashes the board when Live Mode is enabled in settings"
+    },
+    {
+      "category": "bug",
+      "explanation": "`SymbolOutput` keys each item by its array index (`key={index}`), while `Symbol` renders the live `TextField` as an uncontrolled input using `defaultValue={label}`. When multiple items exist in the output bar and an earlier symbol is removed, subsequent live tiles shift to lower indices. React reuses the existing `TextField` instance at that index and ignores the changed `defaultValue`, so the `<textarea>` continues displaying the removed/previous tile's text even though Redux `board.output` now holds a different tile's `label` (causing displayed text and spoken/copied text to diverge). Additionally, `id=\"outlined-multiline-static\"` is hardcoded on every live `TextField`, creating duplicate DOM IDs when multiple live tiles exist.",
+      "file": "src/components/Board/Output/SymbolOutput/SymbolOutput.js",
+      "line_hint": "render() symbols.map key={index} and Symbol.js TextField defaultValue={label}",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Use a controlled `value={label}` on `TextField` in `Symbol.js`, key output items in `SymbolOutput.js` by a stable unique identifier (e.g., `id` or unique key) instead of `index`, and remove the hardcoded duplicate `id=\"outlined-multiline-static\"`.",
+      "title": "Using `key={index}` with uncontrolled `defaultValue` desynchronizes live text inputs when output items are removed"
+    },
+    {
+      "category": "bug",
+      "explanation": "1) `addLiveOutputTile()` dispatches `changeOutput([...this.state.translatedOutput, tile])` instead of `[...this.props.output, tile]`. Because `translatedOutput` already has `intl.formatMessage`-resolved labels, writing it back into Redux `board.output` strips `labelKey` translation reactivity and risks overwriting `board.output` with stale component state. 2) In `handleOutputKeyDown`, pressing Enter inside a live `<textarea>` does not call `event.preventDefault()` (inserting a stray newline) and passes `event.target.value` directly to `this.play(liveText)`. If the textarea is empty (`\"\"`), `if (liveText)` in `play(liveText = '')` is false and falls into the `else` branch, re-speaking the entire output bar instead of doing nothing while still appending another empty live tile.",
+      "file": "src/components/Board/Output/Output.container.js",
+      "line_hint": "play(), handleOutputKeyDown(), addLiveOutputTile() (lines 152-155, 226-250)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "In `addLiveOutputTile()`, use `this.props.output` rather than `this.state.translatedOutput`. In `handleOutputKeyDown()`, call `event.preventDefault()` for Enter on `textarea`, and only invoke `this.play(text)` / `this.addLiveOutputTile()` when `event.target.value.trim()` is non-empty (or distinguish `liveText !== null` from omitted arguments in `play()`).",
+      "title": "`addLiveOutputTile` mutates Redux output from `translatedOutput` and Enter on empty live textarea re-speaks whole output bar"
+    },
+    {
+      "category": "bug",
+      "explanation": "`board.isLiveMode` is stored separately from `navigationSettings.liveMode`. If a user enables Live Mode in Navigation settings, toggles the output bar switch ON (`board.isLiveMode = true`), and later turns off `navigationSettings.liveMode` in Settings, the switch in `SymbolOutput` is hidden (`{navigationSettings.liveMode && ...}`), leaving the user with no way to disable `board.isLiveMode`. Because `BoardContainer.handleTileClick` only checks `if (isLiveMode)`, every tile click continues inserting `liveTile` textfields indefinitely. Moreover, even when Live Mode is active, `handleTileClick` appends a new `liveTile` after every single tile click (even if the output already ends with an empty `liveTile`), and `handleSwitchLiveMode` leaves empty `liveTile`s in `output` when switched off. Combined with `autoFocus={true}` on `TextField`, each board tile tap inserts an empty yellow input and steals focus into the output bar.",
+      "file": "src/components/Board/Board.container.js",
+      "line_hint": "handleTileClick() lines 850-865 and Output.container.js handleSwitchLiveMode() lines 252-259",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Gate live-tile insertion in `BoardContainer.handleTileClick` on `navigationSettings.liveMode && isLiveMode` (and reset `isLiveMode` to `false` when `navigationSettings.liveMode` is disabled). Avoid appending a new `liveTile` when the last item in `output` is already an empty `live` tile, and remove trailing empty `live` tiles when toggling Live Mode off.",
+      "title": "Disabling `liveMode` in Navigation settings strands `board.isLiveMode` ON and every tile tap inserts empty live tiles"
+    },
+    {
+      "category": "nit",
+      "explanation": "`Symbol` marks `onWrite: PropTypes.func.isRequired`, even though `onWrite` is only used when `type === 'live'` inside `SymbolOutput`. All other callers of `Symbol` (board tiles, `TileEditor`, etc.) do not pass `onWrite`, which triggers React `PropTypes` validation warnings in development and tests.",
+      "file": "src/components/Board/Symbol/Symbol.js",
+      "line_hint": "propTypes line 20",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Change `onWrite: PropTypes.func.isRequired` to `onWrite: PropTypes.func`.",
+      "title": "`Symbol` marks `onWrite` prop as required despite most callers not passing it"
+    },
+    {
+      "category": "bug",
+      "explanation": "New `react-intl` message descriptors (`cboard.components.Board.live`, `cboard.components.Settings.Navigation.showLiveMode`, and `cboard.components.Settings.Navigation.showLiveModeSecondary`) were added to `Board.messages.js` and `Navigation.messages.js`, while `src/translations/src/cboard.json` was not updated in this PR. Also, the live `TextField` rendered in `Symbol.js` has `label=\"\"` with no accessible `aria-label` or placeholder message for screen-reader users.",
+      "file": "src/components/Board/Board.messages.js",
+      "line_hint": "live message (line 189) and Navigation.messages.js lines 48-55",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Add the new message entries (and an `aria-label` message for the live `TextField`) to both `*.messages.js` and `src/translations/src/cboard.json`, and verify `node scripts/check-messages.js` reports 0 missing strings.",
+      "title": "New UI messages are missing from `src/translations/src/cboard.json` and live TextField lacks an accessible label"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 15330,
+    "est_output_tokens_flash": 1943,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

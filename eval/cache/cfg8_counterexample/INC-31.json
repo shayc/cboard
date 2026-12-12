@@ -1,0 +1,42 @@
+{
+  "case_id": "INC-31",
+  "pr_number": 1668,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg8_counterexample",
+  "findings": [
+    {
+      "explanation": "`EditToolbar` manages the confirmation dialog visibility in local component state (`openDeleteTiles` via `useState(false)`), and passes `onDeleteClick` directly to the confirmation `<Button>`'s `onClick` without calling `handleClose()` (`setOpenDeleteTiles(false)`). As a result, confirming deletion never resets `openDeleteTiles` to `false`. Depending on whether `onDeleteClick` leaves `isSelecting` as `true` or resets it to `false`, either the confirmation dialog remains open on screen after the tiles are deleted, or `<Dialog>` unmounts while `openDeleteTiles` stays `true` in `EditToolbar` and immediately re-opens on the next Edit session.",
+      "failure_trace": "1. User clicks Edit (`isSelecting === true`), selects a tile (`selectedItemsCount > 0`), and clicks the delete `IconButton`, calling `handleClickOpen()` (`setOpenDeleteTiles(true)`).\n2. In `<Dialog open={openDeleteTiles} onClose={handleClose}>`, user clicks the confirm `<Button onClick={onDeleteClick} variant=\"contained\" color=\"primary\" autoFocus>` (`src/components/Board/EditToolbar/EditToolbar.component.js`, lines 207-214).\n3. `onDeleteClick` runs without calling `handleClose()`. Because `openDeleteTiles` is held in `EditToolbar` outside `{isSelecting && ...}`, `openDeleteTiles` remains `true`: the dialog stays open after deletion if `isSelecting` remains `true`, or immediately pops open the next time `isSelecting` becomes `true` even before clicking Delete.",
+      "file": "src/components/Board/EditToolbar/EditToolbar.component.js",
+      "line_hint": "lines 207-214 (DialogActions confirm Button)",
+      "severity": "major",
+      "suggested_fix": "Close the dialog when confirming deletion, e.g. `onClick={() => { if (onDeleteClick) { onDeleteClick(); } handleClose(); }}`.",
+      "title": "Delete confirmation dialog does not close when deletion is confirmed",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "This is a functional behavioral defect: confirming deletion invokes onDeleteClick without calling handleClose(), leaving openDeleteTiles true so the dialog stays open or re-opens unexpectedly. Both the state and the Dialog were added by this PR."
+    },
+    {
+      "explanation": "Three unused required prop definitions (`open`, `onClose`, and misspelled `onDialogAccecpted`) were added to `EditToolbar.propTypes`, even though `EditToolbar` does not destructure or use those props and instead manages dialog state internally with `useState`. Existing callers do not pass these props, triggering React PropTypes warnings in development and tests.",
+      "failure_trace": "1. A parent component renders `<EditToolbar>` with its standard props (without `open`, `onClose`, or `onDialogAccecpted`).\n2. React validates `EditToolbar.propTypes` (`src/components/Board/EditToolbar/EditToolbar.component.js`, lines 78-80) where `open: PropTypes.bool.isRequired`, `onClose: PropTypes.func.isRequired`, and `onDialogAccecpted: PropTypes.func.isRequired` are marked required.\n3. Because those props are `undefined` and unused by `EditToolbar`, React emits `Failed prop type` console warnings in development and test runs.",
+      "file": "src/components/Board/EditToolbar/EditToolbar.component.js",
+      "line_hint": "lines 78-80 (EditToolbar.propTypes)",
+      "severity": "minor",
+      "suggested_fix": "Remove `open`, `onClose`, and `onDialogAccecpted` from `EditToolbar.propTypes`.",
+      "title": "Unused required PropTypes added to EditToolbar",
+      "category": "nit",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Unused required PropTypes (open, onClose, onDialogAccecpted) cause React PropTypes console warnings without affecting runtime behavior, which falls under PropTypes/lint/React warning. These propTypes were added in this PR diff."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 10928,
+    "est_output_tokens_flash": 940,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

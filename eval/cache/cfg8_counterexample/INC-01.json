@@ -1,0 +1,30 @@
+{
+  "case_id": "INC-01",
+  "pr_number": 2334,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg8_counterexample",
+  "findings": [
+    {
+      "explanation": "`src/cordova-util.js` replaces `isCordova = () => !!window.cordova` with `isCordova = () => IS_PACKAGED_APP`, conflating `isCordova()` (whether the Cordova native bridge `window.cordova` is present) with `isPackagedApp()` (whether the app is served from a non-`http:`/`https:` origin such as `file://` or `app://localhost`). As the PR's own added comment on `isAndroid`/`isElectron`/`isIOS` acknowledges, `window.cordova` may still be `undefined` when `IS_PACKAGED_APP` is `true` (before `cordova.js` initializes / `deviceready`, or when loaded from `file://` without Cordova). Callers that need packaged-origin detection at module load time should use `isPackagedApp()` directly rather than changing `isCordova()` to return `true` when `window.cordova` is missing.",
+      "failure_trace": "1. Runtime state: Cboard runs on a packaged origin (`window.location.protocol` is `'file:'` on Electron/Android or `'app:'` on iOS) at module load / before `cordova.js` defines `window.cordova` (or in a non-Cordova `file://` environment), so `window.cordova` is `undefined`.\n2. Exact diff lines: `src/cordova-util.js` lines 4-9 (`const IS_PACKAGED_APP = isPackagedApp(); export const isCordova = () => IS_PACKAGED_APP;`) and lines 13-19 (`isAndroid`, `isElectron`, `isIOS` guarding `window.cordova?.platformId`).\n3. Observable failure: `isCordova()` returns `true` even though `window.cordova` and Cordova plugin globals do not exist, while `isElectron()`, `isAndroid()`, and `isIOS()` all return `false`. Code guarded by `if (isCordova())` that accesses `window.cordova` or Cordova plugins throws a `TypeError`, and checks like `isCordova() && !isElectron()` (such as the Android/iOS login analytics branch tested in `Login.actions.test.js` calling `window.FirebasePlugin.setUserId`) misclassify Electron (`file://`) as mobile Android/iOS before `window.cordova` is initialized.",
+      "file": "src/cordova-util.js",
+      "line_hint": "lines 4-19 (IS_PACKAGED_APP, isCordova, isAndroid, isElectron, isIOS)",
+      "severity": "major",
+      "suggested_fix": "Keep `export const isCordova = () => !!window.cordova;` (with `isAndroid`, `isElectron`, and `isIOS` checking `isCordova() && window.cordova.platformId === ...`) so `isCordova()` strictly indicates that the Cordova bridge is present, and update any module-load-time callers that only need origin/asset-path detection to call `isPackagedApp()` instead.",
+      "title": "Conflating `isCordova()` with `isPackagedApp()` returns `true` when `window.cordova` is `undefined` and breaks platform checks before `deviceready`",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR directly changes `isCordova()` in `src/cordova-util.js` from `() => !!window.cordova` to `() => IS_PACKAGED_APP` (derived from `isPackagedApp()`), breaking the caller contract of `isCordova()`. When `window.cordova` is `undefined` on a packaged origin (e.g., before `cordova.js` initializes / `deviceready` or in a non-Cordova `file://` context), `isCordova()` now returns `true` while `isAndroid()`/`isElectron()`/`isIOS()` return `false`, causing `isCordova()`-guarded code accessing `window.cordova` or Cordova plugins to fail and misclassifying `isCordova() && !isElectron()` checks on Electron before `window.cordova` is initialized. This is a behavioral/contract defect introduced by the PR."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 7272,
+    "est_output_tokens_flash": 845,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

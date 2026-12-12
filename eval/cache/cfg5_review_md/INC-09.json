@@ -1,0 +1,73 @@
+{
+  "case_id": "INC-09",
+  "pr_number": 2016,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg5_review_md",
+  "findings": [
+    {
+      "explanation": "In `login()`, the `changeElevenLabsApiKey` dispatch and `tts.initElevenLabsInstance` call were placed inside `setAVoice` under `if (userVoiceUri && appLanguageCode === userVoiceLanguageCode && uris.includes(userVoiceUri))`. First, `setAVoice` returns early at lines 93-99 whenever Redux already has a `deviceVoiceUri` matching `appLanguageCode` (which is already populated by `SpeechProvider` on startup). Second, because `elevenLabsSynthesizer` has not been initialized and `getVoices()` has not run before `setAVoice`, `voices` does not yet contain ElevenLabs voices\u2014so if the user's saved `voiceURI` is an ElevenLabs voice, `uris.includes(userVoiceUri)` is `false` and the block is skipped. Even when reached, `getVoices()` is never dispatched afterward, so ElevenLabs voices are not loaded into `state.speech.voices` upon login.",
+      "file": "src/components/Account/Login/Login.actions.js",
+      "line_hint": "setAVoice / lines 93-131",
+      "severity": "major",
+      "suggested_fix": "Load `loginData?.settings?.speech?.elevenLabsApiKey` in the `login` thunk before calling `setAVoice`: dispatch `changeElevenLabsApiKey(apiKey)`, call `tts.initElevenLabsInstance(apiKey)`, and await `dispatch(getVoices())` so ElevenLabs voices are present in Redux when `setAVoice` runs.",
+      "title": "ElevenLabs API key is skipped during login and voices are not refreshed",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR newly added ElevenLabs API key loading and initialization inside `setAVoice` in `src/components/Account/Login/Login.actions.js`, where early returns, missing `getVoices()` refresh, and pre-existing `voices` checks cause the ElevenLabs key and voices to be skipped during login."
+    },
+    {
+      "explanation": "When the user clears the ElevenLabs API key in `Speech.container.js`, `validateElevenLabsApiKey` calls `tts.initElevenLabsInstance(null)` before `changeElevenLabsApiKey(null)` updates Redux. Inside `initElevenLabsSynthesizer(apiKey)`, `const elevenLabsApiKey = apiKey || getStoreApiKey()` treats `null` as falsy and falls back to `getStoreApiKey()`, which still returns the previous key from the Redux store. As a result, `elevenLabsSynthesizer` is re-created with the old API key instead of being cleared to `null`, and the subsequent `getVoices()` call continues fetching and displaying the removed account's ElevenLabs voices.",
+      "file": "src/providers/SpeechProvider/tts.js",
+      "line_hint": "initElevenLabsSynthesizer / initElevenLabsInstance (lines 59-77, 120-123)",
+      "severity": "major",
+      "suggested_fix": "Only fall back to `getStoreApiKey()` when `apiKey === undefined` (e.g., `const elevenLabsApiKey = apiKey === undefined ? getStoreApiKey() : apiKey;`), so passing `null` or `''` resets `elevenLabsSynthesizer` to `null`. Also dispatch `changeElevenLabsApiKey(null)` before calling `tts.initElevenLabsInstance(null)`.",
+      "title": "Clearing the ElevenLabs API key fails to reset elevenLabsSynthesizer",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR changed `initElevenLabsSynthesizer(apiKey)` in `src/providers/SpeechProvider/tts.js` to use `apiKey || getStoreApiKey()` and called `tts.initElevenLabsInstance(null)` before `changeElevenLabsApiKey(null)` in `Speech.container.js`, so clearing the key falls back to the old Redux key instead of resetting `elevenLabsSynthesizer` to `null`."
+    },
+    {
+      "explanation": "`validateElevenLabsApiKey` calls `tts.initElevenLabsInstance(apiKey)` before `tts.testElevenLabsConnection()` completes. When validation fails (`!result.isValid`), `changeElevenLabsApiKey` is not dispatched so Redux retains the previously saved valid key, yet the global `elevenLabsSynthesizer` singleton remains overwritten with the rejected/unvalidated key\u2014breaking speech for any previously selected ElevenLabs voice. Additionally, there is no stale-response guard if `elevenLabsApiKeyInput` changes or is cleared while `testElevenLabsConnection()` is in flight, and the debounced validator is not cancelled in `componentWillUnmount`.",
+      "file": "src/components/Settings/Speech/Speech.container.js",
+      "line_hint": "validateElevenLabsApiKey (lines 71-120)",
+      "severity": "major",
+      "suggested_fix": "Test the candidate key without overwriting the active `elevenLabsSynthesizer` until `testElevenLabsConnection()` succeeds (or restore `tts.initElevenLabsInstance(this.props.elevenLabsApiKey || null)` on failure), verify `this.state.elevenLabsApiKeyInput === apiKey` before applying async results, and call `this.validateElevenLabsApiKey.cancel()` in `componentWillUnmount`.",
+      "title": "Failed API key validation leaves elevenLabsSynthesizer overwritten and races with concurrent edits",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR added `validateElevenLabsApiKey` in `src/components/Settings/Speech/Speech.container.js`, which overwrites the global `elevenLabsSynthesizer` singleton before validation succeeds, lacks stale-response guards for concurrent edits, and does not cancel the debounced call on unmount, breaking speech on failed validation or races."
+    },
+    {
+      "explanation": "When `updateUserDataFromAPI` receives `newUserData.settings?.speech?.elevenLabsApiKey`, it dispatches `changeElevenLabsApiKey` and calls `tts.initElevenLabsInstance`, but does not dispatch `getVoices()`. If `SpeechProvider` already ran `getVoices()` on mount before `updateUserDataFromAPI` resolved, the user's ElevenLabs voices will not be added to `state.speech.voices`.",
+      "file": "src/components/App/App.actions.js",
+      "line_hint": "updateUserDataFromAPI (lines 113-127)",
+      "severity": "major",
+      "suggested_fix": "Dispatch `getVoices()` (imported from `SpeechProvider.actions`) after initializing the ElevenLabs instance in `updateUserDataFromAPI`.",
+      "title": "updateUserDataFromAPI initializes ElevenLabs without refreshing voices",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR added ElevenLabs initialization in `updateUserDataFromAPI` in `src/components/App/App.actions.js` without dispatching `getVoices()`, leaving ElevenLabs voices missing from `state.speech.voices` if `SpeechProvider` already fetched voices on mount."
+    },
+    {
+      "explanation": "`.Speech__HelpText` hardcodes `border-top: 1px solid #eee` and `color: #777` (and `Speech.component.js` hardcodes `#1976d2` and `#f44336`), which degrades contrast and creates a bright border on dark-theme `Paper` surfaces instead of honoring Cboard's MUI theme palette.",
+      "file": "src/components/Settings/Speech/Speech.css",
+      "line_hint": ".Speech__HelpText (lines 5-11)",
+      "severity": "minor",
+      "suggested_fix": "Move the help text styles into `styles = theme => (...)` in `Speech.component.js` using `theme.palette.divider` and `theme.palette.text.secondary` (and `theme.palette.primary.main` / `theme.palette.error.main` for status messages).",
+      "title": "Hardcoded light-mode colors in .Speech__HelpText reduce dark-mode contrast",
+      "category": "nit",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR added `.Speech__HelpText` in `src/components/Settings/Speech/Speech.css` and inline status colors in `src/components/Settings/Speech/Speech.component.js` using hardcoded light-mode hex colors instead of MUI theme palette tokens; this is a cosmetic/theming polish issue introduced by the PR."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 39817,
+    "est_output_tokens_flash": 1841,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

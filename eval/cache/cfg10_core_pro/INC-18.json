@@ -1,0 +1,45 @@
+{
+  "case_id": "INC-18",
+  "pr_number": 1542,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg10_core_pro",
+  "findings": [
+    {
+      "explanation": "In `AppContainer.componentDidMount()`, `initCVAGa4()` calls `window.FirebasePlugin.setUserId(userId)` and `window.FirebasePlugin.logEvent('page_view')` whenever `isCordova()` and `!isElectron()`, without waiting for Cordova's `deviceready` event, checking whether `window.FirebasePlugin` is defined, or wrapping the calls in `try/catch`. Because `AppContainer` can mount before Cordova plugins finish attaching (or on Cordova builds/targets/test environments where `FirebasePlugin` is absent or fails to load), an undefined `window.FirebasePlugin` throws an uncaught `TypeError` inside `componentDidMount`, crashing the root app to a blank screen. By contrast, all other Cordova plugin calls in `src/cordova-util.js` (`initCordovaPlugins`, `cvaTrackEvent`) are guarded with `try/catch` and initialized via `onCordovaReady`.",
+      "file": "src/components/App/App.container.js",
+      "line_hint": "componentDidMount / initCVAGa4 (lines 65-83)",
+      "severity": "critical",
+      "suggested_fix": "Guard `window.FirebasePlugin` existence and wrap the analytics calls in `try/catch` (and schedule initialization after `deviceready` via `onCordovaReady` if `window.FirebasePlugin` may not be attached at mount time), e.g.:\n```js\nconst initCVAGa4 = () => {\n  const { isLogged, userId } = this.props;\n  if (!isElectron() && window.FirebasePlugin) {\n    try {\n      if (isLogged && userId) {\n        window.FirebasePlugin.setUserId(userId);\n      }\n      window.FirebasePlugin.logEvent('page_view');\n    } catch (err) {\n      console.log(err.message);\n    }\n  }\n};\n```",
+      "title": "Unguarded window.FirebasePlugin calls in AppContainer.componentDidMount can crash app on mount",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "In a Cordova environment (isCordova() === true && !isElectron()) where window.FirebasePlugin is undefined (e.g., AppContainer mounts before deviceready attaches plugins or FirebasePlugin is unavailable), AppContainer.componentDidMount() calls initCVAGa4() -> window.FirebasePlugin.setUserId(userId) / window.FirebasePlugin.logEvent('page_view') (src/components/App/App.container.js:65-73, 82) without checking window.FirebasePlugin or wrapping in try/catch, throwing an uncaught TypeError that crashes the root React component.",
+      "_triage_reason": "Verified directly in the diff for src/components/App/App.container.js: componentDidMount invokes initCVAGa4() immediately when isCordova() is true without waiting for deviceready, checking window.FirebasePlugin existence, or catching errors."
+    },
+    {
+      "explanation": "Both `loginSuccess` and `logout` call `window.FirebasePlugin.setUserId(...)` when `isCordova() && !isElectron()` without checking that `window.FirebasePlugin` is defined or catching errors:\n- In `loginSuccess`, `dispatch(loginSuccess(loginData))` is called inside `login()`'s `try/catch` block (line 166 of the base file). If `window.FirebasePlugin` is undefined or `setUserId` throws, `login()` catches the `TypeError`, sees `e.response == null`, and rejects with `'Unable to contact server. Try in a moment'` even though `LOGIN_SUCCESS` was already dispatched.\n- In `logout`, `window.FirebasePlugin.setUserId(undefined)` runs synchronously outside the returned thunk before any action is dispatched, so if `window.FirebasePlugin` is missing or throws, `logout()` throws and prevents logging out altogether. Passing `undefined` instead of `null` can also cause issues for Cordova native bridge plugins expecting a string or `null` to clear the user ID.",
+      "file": "src/components/Account/Login/Login.actions.js",
+      "line_hint": "loginSuccess (lines 17-27) and logout (lines 34-42)",
+      "severity": "major",
+      "suggested_fix": "Check `window.FirebasePlugin` and wrap `setUserId` in `try/catch` (ideally via a shared helper in `src/cordova-util.js`), move the `logout` call inside the returned thunk, and pass `null` rather than `undefined` when clearing the user ID:\n```js\nif (isCordova() && !isElectron() && window.FirebasePlugin) {\n  try {\n    window.FirebasePlugin.setUserId(payload.id);\n  } catch (err) {\n    console.log(err.message);\n  }\n}\n```\nand inside `logout`'s thunk:\n```js\nif (isCordova() && !isElectron() && window.FirebasePlugin) {\n  try {\n    window.FirebasePlugin.setUserId(null);\n  } catch (err) {\n    console.log(err.message);\n  }\n}\n```",
+      "title": "Unguarded window.FirebasePlugin.setUserId breaks login/logout error handling when plugin is unavailable",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "When isCordova() && !isElectron() and window.FirebasePlugin is undefined or throws: (1) login() calls dispatch(loginSuccess(loginData)) at src/components/Account/Login/Login.actions.js:166 inside try/catch; loginSuccess dispatches LOGIN_SUCCESS (lines 19-22) and then calls window.FirebasePlugin.setUserId(payload.id) unguarded (lines 24-25), throwing a TypeError caught at lines 168-176 where e.response == null causes login() to reject with 'Unable to contact server. Try in a moment'. (2) logout() calls window.FirebasePlugin.setUserId(undefined) synchronously outside the returned thunk (line 36), throwing before setUnloggedUserLocation/logoutSuccess can be dispatched and preventing logout.",
+      "_triage_reason": "Verified directly in the diff and base context for src/components/Account/Login/Login.actions.js: both loginSuccess and logout make unguarded window.FirebasePlugin.setUserId calls without checking plugin existence or catching exceptions, breaking login error handling and blocking logout."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 16291,
+    "est_output_tokens_flash": 1401,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg5_review_md",
+    "posthoc_dropped_fps": 0
+  }
+}

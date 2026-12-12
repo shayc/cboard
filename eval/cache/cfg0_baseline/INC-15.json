@@ -1,0 +1,50 @@
+{
+  "case_id": "INC-15",
+  "pr_number": 1797,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg0_baseline",
+  "findings": [
+    {
+      "explanation": "The regex in the new `location` block uses nested quantifiers `(/.*)*` (`^/(images|symbols|ogv)(/.*)*\\.(svg|png|jpe?g|gif|webp|ico|js|css|woff2?)$`). Because `.*` can match `/` characters, a request path starting with `/images/`, `/symbols/`, or `/ogv/` that contains multiple `/` segments and does not end in one of the listed extensions (for example, `/images/a/b/c/.../x.txt`) triggers catastrophic backtracking (ReDoS), which can peg nginx worker CPU at 100%. Additionally, omitting the `/` separator after the group allows unintended matches like `/images.png`.",
+      "file": "rootfs/etc/nginx/conf.d/default.conf",
+      "line_hint": "line 10 (location ~* ^/(images|symbols|ogv)(/.*)*\\....)",
+      "severity": "major",
+      "suggested_fix": "Replace the nested quantifier `(/.*)*` with a single `/.*` match: `location ~* ^/(images|symbols|ogv)/.*\\.(svg|png|jpe?g|gif|webp|ico|js|css|woff2?)$`.",
+      "title": "Catastrophic backtracking (ReDoS) in nginx location regex"
+    },
+    {
+      "explanation": "The PR description states that long-term `immutable` caching is safe because Create React App assets are fingerprinted (`.hash.ext`), but the `location` block only matches `/images`, `/symbols`, and `/ogv` (unhashed files from `public/`) and does not match `/static/` (where CRA puts fingerprinted bundles and media). As a result: (1) fingerprinted `/static/` assets do not receive the long-term `Cache-Control` header, while unhashed `/images`, `/symbols`, and `/ogv` assets are marked `max-age=31536000, immutable`, preventing browsers and CDNs from revalidating updated symbols/images for up to a year; and (2) using `always` on `add_header` attaches `Cache-Control: public, max-age=31536000, immutable` to error responses (such as `404` or `5xx`), causing browsers and intermediaries to cache transient errors for a year.",
+      "file": "rootfs/etc/nginx/conf.d/default.conf",
+      "line_hint": "lines 10-14 (location block / add_header Cache-Control ... always)",
+      "severity": "major",
+      "suggested_fix": "Move the 1-year `immutable` `Cache-Control` header (without `always`, so error responses are not cached) to fingerprinted CRA assets under `^/static/`, and use a shorter max-age or revalidating cache policy (without `immutable` and without `always`) for unhashed `/images`, `/symbols`, and `/ogv` assets.",
+      "title": "Immutable caching applied to unhashed public assets and error responses instead of fingerprinted /static/ assets"
+    },
+    {
+      "explanation": "Changing `dontCacheBustUrlsMatching` from `/\\.\\w{8}\\./` (8-character content hashes) to `/\\.(js|css|json|jpg|jpeg|png|svg|ico)$/` disables `sw-precache`'s `?_sw-precache=<hash>` query-string cache-busting for all unhashed precached files in `staticFileGlobs`, including `build/manifest.json` and all `boardImages` (`/symbols/...` `.svg`/`.png`/`.jpg` files). When the service worker updates after a deployment, it will fetch these unhashed files without a cache-buster, allowing the browser HTTP cache or CDN (especially given the new 1-year `immutable` header on `/symbols`) to return stale versions that `sw-precache` then stores under the new revision key.",
+      "file": "sw-precache-config.js",
+      "line_hint": "line 76 (dontCacheBustUrlsMatching)",
+      "severity": "major",
+      "suggested_fix": "Restore `dontCacheBustUrlsMatching: /\\.\\w{8}\\./` (or a pattern that only matches content-hashed filenames, such as CRA's `/static/` fingerprinted assets) so unhashed precached assets like `manifest.json` and `boardImages` continue to be cache-busted during service worker updates.",
+      "title": "dontCacheBustUrlsMatching disables cache-busting for unhashed precached assets"
+    },
+    {
+      "explanation": "Changing `'build/static/**/!(*map*)'` to `'build/static/**/*.*'` causes `sw-precache` to include Webpack source map files (`*.js.map`, `*.css.map`) in `staticFileGlobs`. Source maps are not used at runtime and are often several megabytes each; precaching them wastes bandwidth during service worker installation, triggers `maximumFileSizeToCacheInBytes` warnings for large maps, and consumes browser Cache Storage quota on mobile/tablet devices.",
+      "file": "sw-precache-config.js",
+      "line_hint": "line 31 (staticFileGlobs)",
+      "severity": "minor",
+      "suggested_fix": "Keep source maps excluded from precaching by retaining `'build/static/**/!(*map*)'` (or explicitly excluding `*.map` files).",
+      "title": "Precaching source map files bloats service worker cache and install payload"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 2385,
+    "est_output_tokens_flash": 1103,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

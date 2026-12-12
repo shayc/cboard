@@ -1,0 +1,68 @@
+{
+  "case_id": "CTRL-12",
+  "pr_number": 2133,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [
+    {
+      "category": "bug",
+      "explanation": "`handleLockNotify` only opens the PIN dialog when `pinLockEnabled && pinCode && pinCode.length === 4`, falling back to the multi-click countdown otherwise. Once the countdown reaches zero, `handleLockClick` is invoked, which checks `if (pinLockEnabled && this.state.isLocked)` without checking `hasValidPinCode`. When `pinLockEnabled` is `true` but `pinCode` is empty or not 4 digits (e.g., from synced or partial saved settings), `handleLockClick` opens `PinDialog` with `pinError: true`. Because `PinDialog` disables submission unless `value.length === 4` and `handlePinSubmit` requires `this.state.pinAttempt === pinCode`, no user input can ever match `pinCode`, permanently preventing the user from unlocking the board and accessing settings. Additionally, `handleLockNotify` checks `pinCode.length === 4` instead of `/^\\\\d{4}$/.test(pinCode)`, which would fail similarly if `pinCode` contained non-digit characters since `PinDialog` strips non-digits.",
+      "file": "src/components/Board/Board.container.js",
+      "line_hint": "handleLockClick (lines 791-807) and handleLockNotify (lines 933-954)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "In `handleLockClick`, require `hasValidPinCode` before opening the PIN dialog: `if (pinLockEnabled && hasValidPinCode && this.state.isLocked)`. Use the same `typeof pinCode === 'string' && /^\\\\d{4}$/.test(pinCode)` check in `handleLockNotify` instead of `pinCode.length === 4`.",
+      "title": "Board permanently locked out when pinLockEnabled is true with missing or invalid pinCode"
+    },
+    {
+      "category": "bug",
+      "explanation": "If a user enables PIN lock with a valid 4-digit PIN and later turns on Quick Unlock (`quickUnlockActive`) in Navigation settings, the PIN lock switch becomes disabled while remaining checked (`pinLockEnabled: true`). On the board, `handleLockNotify` checks `if (quickUnlockActive)` and delegates to `this.handleLockClick()`, which still sees `pinLockEnabled && this.state.isLocked` and opens `PinDialog` instead of unlocking with a single click. Thus Quick Unlock breaks whenever `pinLockEnabled` was previously enabled, and the user cannot turn off PIN lock without first disabling Quick Unlock.",
+      "file": "src/components/Board/Board.container.js",
+      "line_hint": "handleLockClick (lines 791-807) and handleLockNotify (lines 933-944)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Bypass the PIN dialog in `handleLockClick` when `quickUnlockActive` is `true` (e.g. `if (!quickUnlockActive && pinLockEnabled && hasValidPinCode && this.state.isLocked)`), or clear/ignore `pinLockEnabled` when `quickUnlockActive` is enabled.",
+      "title": "Quick Unlock is blocked by PIN lock when both quickUnlockActive and pinLockEnabled are true"
+    },
+    {
+      "category": "bug",
+      "explanation": "When the user toggles \"Enable PIN lock\" on in Navigation settings and clicks Save without entering a 4-digit PIN (including leaving the PIN field empty, where no error helper text is shown), `onSubmit` computes `pinLockEnabled: navigationSettings.pinLockEnabled && hasValidPinCode` and silently saves `pinLockEnabled: false` while closing the dialog. The user receives no warning that PIN lock was disabled, leaving them believing the board and settings are PIN-protected when they are not.",
+      "file": "src/components/Settings/Navigation/Navigation.component.js",
+      "line_hint": "onSubmit (lines 120-130) and TextField error/helperText (lines 360-373)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Show validation feedback when `pinLockEnabled` is `true` and `pinCode` is not 4 digits (including when empty) and prevent `onSubmit` from saving/closing until a valid 4-digit PIN is entered or PIN lock is turned off.",
+      "title": "Enabling PIN lock without a 4-digit PIN silently disables it on save without warning"
+    },
+    {
+      "category": "bug",
+      "explanation": "The new PIN `TextField` inside `ListItemSecondaryAction` only has a `placeholder=\"****\"` and an adjacent `ListItemText`, without `label`, `aria-label`, or `aria-labelledby` connecting it to the visible label. Screen readers focusing this input will not announce what the field is for.",
+      "file": "src/components/Settings/Navigation/Navigation.component.js",
+      "line_hint": "render (lines 324-377)",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Add `inputProps={{ 'aria-label': this.props.intl.formatMessage(messages.pinCodeLabel), ... }}` (or associate `ListItemText` via `id` and `aria-labelledby`) on the PIN `TextField`.",
+      "title": "PIN TextField in Navigation settings lacks an accessible label"
+    },
+    {
+      "category": "bug",
+      "explanation": "The PR adds new i18n message definitions in `Navigation.messages.js` and `PinDialog.messages.js` without adding them to `src/translations/src/cboard.json`, which is required so Crowdin can pick up new English strings for translation.",
+      "file": "src/components/Settings/Navigation/Navigation.messages.js",
+      "line_hint": "defineMessages (lines 24-40, 119-122) and src/components/UI/PinDialog/PinDialog.messages.js",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Add all new message entries from `Navigation.messages.js` and `PinDialog.messages.js` to `src/translations/src/cboard.json` and run `node scripts/check-messages.js` to verify 0 missing messages.",
+      "title": "New UI messages are missing from src/translations/src/cboard.json"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 14163,
+    "est_output_tokens_flash": 1353,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

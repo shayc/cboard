@@ -1,0 +1,51 @@
+{
+  "case_id": "CTRL-15",
+  "pr_number": 2082,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg7_base_callers",
+  "findings": [
+    {
+      "explanation": "In `SpeechProvider.container.js`, the guard around `setTtsEngine(ttsEngine.name)` now requires `defaultEngine && defaultEngine.name` to be truthy before comparing `ttsEngine.name !== defaultEngine.name`. However, `tts.getTtsDefaultEngine()` explicitly falls back to `{}` when `synth.getDefaultEngine()` is falsy (and returns `undefined` if not supported). When `defaultEngine` or `defaultEngine.name` is missing, `setTtsEngine(ttsEngine.name)` is skipped even though the user has a saved `ttsEngine.name` that may exist in `getTtsEngines()` (whereas previously `setTtsEngine(ttsEngine.name)` was called whenever `ttsEngine && ttsEngine.name` was set).",
+      "file": "src/providers/SpeechProvider/SpeechProvider.container.js",
+      "line_hint": "SpeechProvider.componentDidMount (lines 43-55)",
+      "severity": "major",
+      "suggested_fix": "Only skip `setTtsEngine` when `defaultEngine.name` is known to match `ttsEngine.name`, e.g.: `if (ttsEngine && ttsEngine.name && (!defaultEngine || !defaultEngine.name || ttsEngine.name !== defaultEngine.name))` (or `ttsEngine && ttsEngine.name && ttsEngine.name !== defaultEngine?.name`).",
+      "title": "User-selected Android TTS engine is skipped when getTtsDefaultEngine() has no name",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR added a guard requiring `defaultEngine && defaultEngine.name` before calling `setTtsEngine(ttsEngine.name)` in `SpeechProvider.container.js`. Because `tts.getTtsDefaultEngine()` falls back to `{}` when `synth.getDefaultEngine()` is falsy, a valid user-selected `ttsEngine.name` is skipped whenever `defaultEngine.name` is missing, whereas the base commit called `setTtsEngine(ttsEngine.name)` whenever `ttsEngine && ttsEngine.name` was set."
+    },
+    {
+      "explanation": "In `tts.js`, `getPlatformVoicesAsync()` evaluates `'onvoiceschanged' in synth` before `this._getPlatformVoices()` and without checking whether `synth` is defined (`synth` is captured at module load time via `let synth = window.speechSynthesis`, which can be `undefined` before Cordova `deviceready`). Although `_getPlatformVoices()` catches errors and refreshes `synth = window.speechSynthesis`, `'onvoiceschanged' in synth` executes first and throws a `TypeError` when `synth` is `undefined` or `null`, causing `getPlatformVoicesAsync()` to reject and `getVoices()` to drop all platform voices (`[]`) \u2014 particularly on iOS Cordova where `getTtsEngines()` is not called beforehand. Additionally, removing `isCordova()` exposes environments where `synth` may define `onvoiceschanged` without implementing `addEventListener`/`removeEventListener`, which would throw on `synth.addEventListener` and again inside the 7-second `setTimeout` callback.",
+      "file": "src/providers/SpeechProvider/tts.js",
+      "line_hint": "getPlatformVoicesAsync (lines 199-231)",
+      "severity": "major",
+      "suggested_fix": "Initialize and guard `synth` at the start of `getPlatformVoicesAsync()`: `if (!synth) { synth = window.speechSynthesis; } if (!synth) { platformVoices = []; resolve([]); return; }`, and check both properties before registering a listener: `const supportsVoicesChanged = 'onvoiceschanged' in synth && typeof synth.addEventListener === 'function';`.",
+      "title": "getPlatformVoicesAsync crashes on uninitialized synth or missing addEventListener",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "In `tts.js`, `getPlatformVoicesAsync` evaluates `'onvoiceschanged' in synth` before `synth` is guarded/initialized (causing a `TypeError` if `synth` is `undefined`/`null`), and the PR removes `isCordova()` from the early-return guard, activating the `synth.addEventListener('voiceschanged', ...)` / `removeEventListener` code path on Cordova environments where `synth` may not implement those methods, crashing voice retrieval."
+    },
+    {
+      "explanation": "In `tts.js`, `setTtsEngine()` schedules the 7-second `timeoutId = setTimeout(...)` before calling `synth.setEngine(...)`. If `synth` is still `undefined`/`null` (when `window.speechSynthesis` is unavailable) or `synth.setEngine` throws synchronously, the Promise rejects immediately without calling `clearTimeout(timeoutId)`, leaving the 7-second timer running to fire later and log a misleading timeout warning.",
+      "file": "src/providers/SpeechProvider/tts.js",
+      "line_hint": "setTtsEngine (lines 265-296)",
+      "severity": "minor",
+      "suggested_fix": "Check `if (!synth || typeof synth.setEngine !== 'function')` before scheduling the timer, and wrap `synth.setEngine(...)` in a `try/catch` that sets `callbackExecuted = true`, calls `clearTimeout(timeoutId)`, and rejects with the caught error.",
+      "title": "Synchronous failure in setTtsEngine leaves 7-second timeout timer dangling",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR rewrote `tts.setTtsEngine` in `tts.js` and replaced the `Promise.race(...).finally(() => clearTimeout(timer))` cleanup with a `setTimeout` scheduled before `synth.setEngine(...)` without a `try/catch` or `finally` cleanup. If `synth` is `undefined`/`null` or `synth.setEngine` throws synchronously, the promise rejects immediately while leaving the 7-second timer dangling to fire and log a spurious timeout warning."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 18091,
+    "est_output_tokens_flash": 1315,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

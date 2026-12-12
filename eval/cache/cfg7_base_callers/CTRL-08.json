@@ -1,0 +1,40 @@
+{
+  "case_id": "CTRL-08",
+  "pr_number": 2286,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg7_base_callers",
+  "findings": [
+    {
+      "explanation": "In `SubscriptionPlans.js`, the \"Fix Payment on PayPal\" button is gated on `!isCordova() && isLogged && status === SUSPENDED` (line 194), while `{status !== SUSPENDED && plans.map(...)}` (line 222) hides all plan cards\u2014including the `isElectron()` card and Android/iOS IAP cards\u2014for every platform whenever `status === SUSPENDED`. Because `isCordova()` returns `true` on Windows (Electron), Android, and iOS, and subscription status is fetched per user account via `API.getSubscriber(userId)`, a user whose PayPal subscription is suspended who opens Cboard on Electron/Windows or mobile sees the red alert instructing them to fix their payment on PayPal, with no button or link rendered anywhere on the screen.",
+      "file": "src/components/Settings/Subscribe/SubscriptionPlans.js",
+      "line_hint": "lines 194-223",
+      "severity": "major",
+      "suggested_fix": "Handle `isCordova()` / `isElectron()` when `isLogged && status === SUSPENDED`\u2014for example, render the \"Fix Payment on PayPal\" button on Electron/Cordova using `window.cordova.plugins.DefaultBrowser.open(paypalFixPaymentUrl || 'https://www.paypal.com/myaccount/autopay/')` (matching the existing `isElectron()` pattern on lines 252-265) instead of omitting the action entirely when `isCordova()` is true.",
+      "title": "Cordova/Electron users with a suspended PayPal subscription get no action button",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "In the PR diff for SubscriptionPlans.js, the new 'Fix Payment on PayPal' button is gated on `!isCordova() && isLogged && status === SUSPENDED`, while `{status !== SUSPENDED && plans.map(...)}` hides all plan cards across every platform. Consequently, Electron, Android, and iOS users (where `isCordova()` is true) with a suspended PayPal subscription get neither an action button nor plan cards, which is a packaged-app/functional bug introduced directly by the PR's new JSX blocks."
+    },
+    {
+      "explanation": "In `SubscriptionPlans.js`, `subscriptionStatus` evaluates `if (isOnTrialPeriod && !isSubscribed && status !== PROCCESING) return ON_TRIAL_PERIOD;` before falling through to `status`. If a user subscribes during their 15-day free trial (`isOnTrialPeriod === true`) and the PayPal subscription becomes `SUSPENDED` (`isSubscribed === false`), `subscriptionStatus` resolves to `ON_TRIAL_PERIOD` instead of `SUSPENDED`. This causes the Alert to render as a blue info banner (\"You are on the 15 day free trial...\") rather than the red `suspended` error message, even while the plan cards are hidden (`status !== SUSPENDED`) and the \"Fix Payment on PayPal\" button is shown (`status === SUSPENDED`).",
+      "file": "src/components/Settings/Subscribe/SubscriptionPlans.js",
+      "line_hint": "subscriptionStatus (lines 97-105)",
+      "severity": "minor",
+      "suggested_fix": "Check `if (status === SUSPENDED) return SUSPENDED;` before the `isOnTrialPeriod` branch in `subscriptionStatus`, matching the existing `if (status === UNVERIFIED) return UNVERIFIED;` check on line 99.",
+      "title": "ON_TRIAL_PERIOD masks the SUSPENDED alert message and severity during trial period",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "This PR introduces the `SUSPENDED` status handling (alert message, error severity, hiding plan cards on `status !== SUSPENDED`, and showing the fix-payment button on `status === SUSPENDED`), but omits a `status === SUSPENDED` check before the `isOnTrialPeriod` branch in `subscriptionStatus`. As a result, a trial user whose PayPal subscription is suspended sees the blue trial info banner while plan cards are hidden and the 'Fix Payment on PayPal' button is displayed, which is an incomplete mechanism/behavioral bug introduced by the PR."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 31933,
+    "est_output_tokens_flash": 943,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

@@ -1,0 +1,37 @@
+{
+  "case_id": "INC-02",
+  "pr_number": 2246,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "In `uploadTileImageMedia`, the Android `file://` branch calls `await this.uploadFile(file, name)` without a `try/catch` (unlike `uploadFromDataURL`, which catches errors and returns `null`). Because `uploadTarget` awaits `[this.uploadTileImageMedia(tile), this.uploadTileSoundMedia(tile)]` with `Promise.all`, a rejection from `this.uploadFile` on Android causes `Promise.all` to reject immediately into `catch (e)` even if `uploadTileSoundMedia` succeeded for the same tile. As a result, `soundUrlByTileId[tile.id]` is never populated and the uploaded sound URL is omitted from `sanitizedBoard` (so callers such as `sanitizeBoardMedia` do not persist it locally), forcing the sound to be re-uploaded on the next sync cycle.",
+      "file": "src/api/api.js",
+      "line_hint": "uploadTileImageMedia / uploadTarget (lines 467-546)",
+      "severity": "minor",
+      "suggested_fix": "Use `Promise.allSettled` in `uploadTarget` (or wrap `this.uploadFile` in `try/catch` inside `uploadTileImageMedia` returning `{ attempted: true, url: null }` on failure) so a failed `file://` image upload on Android still records a concurrent sound upload's URL while setting `hadFailure = true`.",
+      "title": "Promise.all discards concurrent tile sound upload result if Android file:// image upload rejects"
+    },
+    {
+      "explanation": "In `ImportContainer.updateLoadBoardsIds` (newly added call in this PR), `ImportContainer.syncBoardsWithAPI`, and `CommunicatorDialogContainer.publishBoard` (`src/components/Communicator/CommunicatorDialog/CommunicatorDialog.container.js`), callers destructure only `{ board: sanitized }` from `API.uploadBoardLocalMedia` and ignore `hadFailure`. When one or more image/sound uploads fail (`hadFailure: true`), `API.updateBoard(sanitized)` / `API.createBoard(sanitized)` is still called with remaining local/base64 URLs rather than deferring the server write. Additionally, in `ImportContainer.updateLoadBoardsIds`, `boardToBeUpdated` is only reassigned to the result of `API.updateBoard(sanitized)`, so if `updateBoard` fails (e.g., due to remaining base64 media or offline state), any media URLs that were successfully uploaded in `sanitized` are discarded and will be re-uploaded later; the same occurs in `syncBoardsWithAPI` when the `catch` block creates `localBoard` from `boardToCreate` rather than `sanitized`.",
+      "file": "src/components/Settings/Import/Import.container.js",
+      "line_hint": "updateLoadBoardsIds (lines 55-67) and syncBoardsWithAPI (lines 96-113); also CommunicatorDialog.container.js publishBoard (lines 443-450)",
+      "severity": "minor",
+      "suggested_fix": "Check `hadFailure` before calling `API.updateBoard`/`API.createBoard` and preserve `sanitized` locally (e.g., assign `boardToBeUpdated = sanitized` in `updateLoadBoardsIds` and pass `sanitized` to `prepareLocalBoard` in `syncBoardsWithAPI`) so partial media uploads are retained locally and the server write is skipped when media uploads fail.",
+      "title": "ImportContainer and CommunicatorDialog ignore hadFailure and ImportContainer discards partial uploads on error"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 58431,
+    "est_output_tokens_flash": 1795,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 3,
+    "post_verifier_count": 2
+  }
+}

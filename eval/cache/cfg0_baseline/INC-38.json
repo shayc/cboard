@@ -1,0 +1,66 @@
+{
+  "case_id": "INC-38",
+  "pr_number": 1513,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg0_baseline",
+  "findings": [
+    {
+      "explanation": "In `SymbolOutput.js`, both the improved phrase display and `<ImprovePhraseControls>` evaluate `improvePhraseActive && improvedPhrase.length > 0`. However, `board.improvedPhrase` can be `undefined` in two cases: (1) existing users with persisted Redux state from before this PR will not have the new `improvedPhrase` key in their saved `board` slice (no migration or fallback is provided), and (2) in `Board.actions.js`, `improvePhrase` returns `improvedPhrase.phrase` without checking that it is a string, so an unexpected API response sets `state.improvedPhrase` to `undefined` in `Board.reducer.js`. When `improvePhraseActive` is enabled and `improvedPhrase` is `undefined`, `improvedPhrase.length` throws a `TypeError` and crashes the Board view to a blank screen.",
+      "file": "src/components/Board/Output/SymbolOutput/SymbolOutput.js",
+      "line_hint": "render() -> improvePhraseActive && improvedPhrase.length > 0",
+      "severity": "critical",
+      "suggested_fix": "Guard against `undefined` in `SymbolOutput.js` (e.g., `improvePhraseActive && Boolean(improvedPhrase)` or `improvedPhrase && improvedPhrase.length > 0`), default `improvedPhrase = ''` in `SymbolOutput` / `Board.reducer.js` (`improvedPhrase: action.improvedPhrase || ''`), and validate `typeof improvedPhrase?.phrase === 'string'` in `Board.actions.js`.",
+      "title": "Unchecked `improvedPhrase.length` crashes board to blank screen when `improvedPhrase` is `undefined`"
+    },
+    {
+      "explanation": "In `updateIsOnTrialPeriod()`, when `!isOnTrialPeriod` is true, `disablePremiumFeaturesOnTrialPeriodEnded()` unconditionally dispatches `updateNavigationSettings({ improvePhraseActive: false })`. However, `isOnTrialPeriod` only checks `userData.createdAt` against the trial limit date and does not check whether the user is an active paid subscriber (`isSubscribed`) or in a free country (`isInFreeCountry`). Any paying subscriber whose initial trial period has expired will have `improvePhraseActive` forced back to `false` whenever `updateIsOnTrialPeriod()` runs.",
+      "file": "src/providers/SubscriptionProvider/SubscriptionProvider.actions.js",
+      "line_hint": "updateIsOnTrialPeriod / disablePremiumFeaturesOnTrialPeriodEnded",
+      "severity": "major",
+      "suggested_fix": "Only disable `improvePhraseActive` when the user is neither on trial, subscribed, nor in a free country (for example, check `subscription.isSubscribed` and `subscription.isInFreeCountry` from Redux state or perform the reset after subscription status is resolved).",
+      "title": "`updateIsOnTrialPeriod` disables `improvePhraseActive` for paid subscribers after trial expiration"
+    },
+    {
+      "explanation": "Two issues cause `board.improvedPhrase` to become out of sync with the current output bar: (1) `API.improvePhrase` in `src/api/api.js` catches request errors (such as being offline or receiving a server error) and returns `undefined` instead of throwing. In `Board.actions.js`, `improvedPhrase.phrase` then throws a `TypeError` that is caught in `improvePhrase` without clearing `state.improvedPhrase`, leaving the previous phrase visible and playable. (2) Every `changeOutput` call dispatches `improvePhrase(output)` concurrently without cancellation or staleness checks. If a user taps tiles quickly or clears/reduces the output (`output.length <= 1`, which resolves immediately to `''`), an earlier in-flight `/gpt/edit` request can resolve later and overwrite `board.improvedPhrase` with a stale phrase even when the output is empty.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "changeOutput, improvePhrase (and API.improvePhrase in src/api/api.js)",
+      "severity": "major",
+      "suggested_fix": "Let `API.improvePhrase` throw on request failure, dispatch `CHANGE_IMPROVED_PHRASE` with `''` on error so stale phrases are cleared, and verify before dispatching that `getState().board.output` still matches the `output` (or latest request sequence) that initiated the request.",
+      "title": "Swallowed API errors and async race conditions leave stale `improvedPhrase` in output bar"
+    },
+    {
+      "explanation": "`ImprovePhraseControls` renders an icon-only `<IconButton>` with `<PlayArrowIcon />` and no `aria-label`. Screen readers and assistive technologies cannot identify the button's action, regressing accessibility on a primary speech output control.",
+      "file": "src/components/Board/Output/SymbolOutput/ImprovePhraseControls.js",
+      "line_hint": "ImprovePhraseControls -> <IconButton>",
+      "severity": "major",
+      "suggested_fix": "Add a localized `aria-label` (defined in `Board.messages.js` and `src/translations/src/cboard.json`) to the `<IconButton>` in `ImprovePhraseControls.js`.",
+      "title": "Play button in `ImprovePhraseControls` is missing an accessible `aria-label`"
+    },
+    {
+      "explanation": "`SymbolOutput.js` applies `improvePhrase_active` (and `improvePhrase_big_controlls` on `SymbolOutput__scroll_improved`) whenever `navigationSettings.improvePhraseActive` is `true`, setting `--improve-phrase-widht` to `67px` or `105px`. Because `.Scroll__container` in `Scroll.css` uses `width: calc(100% - var(--improve-phrase-widht))`, the symbol scroll area shrinks even when `<ImprovePhraseControls>` is not rendered (e.g., when `improvedPhrase` is empty with 0 or 1 symbols). Note also the CSS custom property typo `--improve-phrase-widht`.",
+      "file": "src/components/Board/Output/SymbolOutput/SymbolOutput.css",
+      "line_hint": ".improvePhrase_active / .improvePhrase_big_controlls and Scroll.css .Scroll__container",
+      "severity": "minor",
+      "suggested_fix": "Only apply the width-offset classes when `improvePhraseActive && Boolean(improvedPhrase)` (when `<ImprovePhraseControls>` is actually rendered), and rename `--improve-phrase-widht` to `--improve-phrase-width`.",
+      "title": "Output scroll area reserves space for `ImprovePhraseControls` even when controls are hidden"
+    },
+    {
+      "explanation": "`Board.actions.js` leaves `console.log('improvedPhrase', improvedPhrase)` and `console.log('error', err)` in production code, `Board.actions.test.js` leaves `console.log(dispatchedActions)`, and `Navigation.messages.js` (and `src/translations/src/cboard.json`) contains the typo `\"gramatically\"` instead of `\"grammatically\"` in `activeImprovePhraseSecondary`.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "improvePhrase (also Board.actions.test.js and Navigation.messages.js)",
+      "severity": "minor",
+      "suggested_fix": "Remove the leftover `console.log` calls from `Board.actions.js` and `Board.actions.test.js`, and fix `\"gramatically\"` to `\"grammatically\"` in `Navigation.messages.js` and `src/translations/src/cboard.json`.",
+      "title": "Leftover `console.log` debug statements and copy typo in settings description"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 17313,
+    "est_output_tokens_flash": 1666,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

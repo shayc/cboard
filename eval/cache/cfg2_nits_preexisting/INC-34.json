@@ -1,0 +1,48 @@
+{
+  "case_id": "INC-34",
+  "pr_number": 1626,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [
+    {
+      "category": "bug",
+      "explanation": "`handleRepeatLastSpokenSentence` calls `output.findLast(...)`. `Array.prototype.findLast` was introduced after Chromium 93 (Chrome 97 / ES2023). Per the project's platform constraints, the Windows Electron app runs Chromium 93 and the build does not polyfill `findLast`, so pressing `Ctrl+Shift+Z` or `Ctrl+Y` throws `TypeError: output.findLast is not a function` and breaks the repeat-last-spoken-sentence feature on Windows (and other older WebViews/browsers).",
+      "file": "src/components/Board/Output/Output.container.js",
+      "line_hint": "handleRepeatLastSpokenSentence (diff lines 239-241)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Replace `output.findLast(...)` with a Chromium 93-compatible backwards loop (e.g., iterating from `output.length - 2` down to `0` and checking `output[i]?.label`).",
+      "title": "Array.prototype.findLast breaks on Windows Electron (Chromium 93)"
+    },
+    {
+      "category": "bug",
+      "explanation": "`handleRepeatLastSpokenSentence` skips the last element (`index !== output.length - 1`) and reads only a single `element.label` from `this.props.output`. That assumption only matches live mode right after `addLiveOutputTile()` appends an empty trailing tile. When `isLiveMode` is `false` (standard symbol board mode), `output` has no trailing empty tile, so this drops the final symbol in the sentence (speaking nothing if only one symbol is in `output`), speaks only a single symbol instead of the full sentence, and bypasses `this.state.translatedOutput` (for `labelKey` symbols) and `vocalization`/`action` formatting used by `play()`. Additionally, the global `document` `keydown` listener fires regardless of `isLiveMode` or whether an unrelated `<input>`/`<textarea>` (e.g., search or symbol editor) currently has focus.",
+      "file": "src/components/Board/Output/Output.container.js",
+      "line_hint": "componentDidMount, handleRepeatLastSpokenSentence (diff lines 67-75, 231-245)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Check `this.props.isLiveMode` before running the live-mode trailing-tile lookup (or call `this.play()` in non-live mode if repeating the output bar is intended there), and guard against intercepting redo shortcuts when focus is inside unrelated inputs/modals.",
+      "title": "Repeat logic assumes live mode trailing tile and breaks on standard symbol output"
+    },
+    {
+      "category": "bug",
+      "explanation": "When no matching symbol is found (`lastSpokenSymbol` is `undefined`, such as when `output` is empty or contains only one item), `text` defaults to `''` and `this.speakOutput('')` is still called. Looking at `speakOutput` (base lines 102-114), this dispatches `this.props.clickOutput('')`, interrupts any active TTS playback via `cancelSpeech()`, and invokes `speak('', onend)`.",
+      "file": "src/components/Board/Output/Output.container.js",
+      "line_hint": "handleRepeatLastSpokenSentence (diff lines 242-243)",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Only call `this.speakOutput(lastSpokenSymbol.label)` when `lastSpokenSymbol` (and a non-empty `label`) exists, e.g., `if (lastSpokenSymbol && lastSpokenSymbol.label) { this.speakOutput(lastSpokenSymbol.label); }`.",
+      "title": "Calls speakOutput('') and cancelSpeech() when no prior spoken symbol exists"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 3693,
+    "est_output_tokens_flash": 828,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

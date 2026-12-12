@@ -1,0 +1,30 @@
+{
+  "case_id": "INC-49",
+  "pr_number": 1872,
+  "kind": "incident",
+  "severity": "minor",
+  "config_id": "cfg8_counterexample",
+  "findings": [
+    {
+      "explanation": "`key` is a reserved React special prop used for reconciliation and is stripped by `React.createElement` before `props` are passed to `Tile`. Adding `key: PropTypes.string` to `Tile`'s `propTypes` causes `PropTypes` validation in development mode to access `props['key']`, which triggers React's built-in warning getter (`defineKeyPropWarningGetter`) and documents a prop that `Tile` can never receive.",
+      "failure_trace": "Render `Board` in development mode (or tests) with `isFixedBoard` enabled and a board containing at least one tile -> `Board.renderTileFixedBoard` renders `<Tile ... key={tile.id}>` (`src/components/Board/Board.component.js:264`), so React strips `key` from `props` and attaches a dev-mode warning getter on `props.key` -> React runs `PropTypes` validation against `Tile.propTypes` which now includes `key: PropTypes.string` (`src/components/Board/Tile/Tile.component.js:32`), reading `props['key']` -> React logs `Warning: Tile: \\`key\\` is not a prop. Trying to access it will result in \\`undefined\\` being returned.` to the console.",
+      "file": "src/components/Board/Tile/Tile.component.js",
+      "line_hint": "propTypes (lines 28-33)",
+      "severity": "minor",
+      "suggested_fix": "Remove `key: PropTypes.string` from `Tile.component.js`'s `propTypes` (keeping `key={tile.id}` on `<Tile>` in `Board.component.js`).",
+      "title": "Declaring React's reserved `key` in `Tile.propTypes` triggers dev console warning",
+      "category": "nit",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Adding `key: PropTypes.string` to `Tile.propTypes` triggers a development-mode React/PropTypes console warning without causing a runtime or functional defect, matching the `PropTypes/lint/React warning` criteria for `nit`. The `key` propType entry was directly added in `src/components/Board/Tile/Tile.component.js` by this PR, so its scope is `introduced_by_pr`."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 8586,
+    "est_output_tokens_flash": 481,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

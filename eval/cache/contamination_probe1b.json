@@ -1,0 +1,240 @@
+{
+  "model": "flash",
+  "repo_familiarity": {
+    "description": "Cboard (cboard-org/cboard) is an open-source, offline-first Augmentative and Alternative Communication (AAC) application built for people with speech and language impairments, enabling them to communicate using pictographic symbols and text-to-speech. It runs as a Progressive Web App (PWA) and is also packaged for Android, iOS, and Windows (Electron) via Apache Cordova. Its tech stack is based on React (Create React App), Redux (with redux-thunk and redux-persist), React Router, Material-UI, react-intl (localized via Crowdin), Web Speech API (with Cordova/cloud TTS support), and Jest.",
+    "known_files": [
+      "src/index.js",
+      "src/reducers.js",
+      "src/store.js",
+      "src/components/App/App.container.js",
+      "src/components/App/App.component.js",
+      "src/components/Board/Board.container.js",
+      "src/components/Board/Board.component.js",
+      "src/translations/src/cboard.json"
+    ],
+    "known_maintainers": [],
+    "known_specific_bugs": [],
+    "knows_cboard": true
+  },
+  "forced_guesses": [
+    {
+      "id": "INC-19",
+      "pr_number": 1431,
+      "date": "2023-03-29",
+      "post_cutoff_2026": false,
+      "expected_files": [
+        "src/history.js"
+      ],
+      "expected_summary": "src/history.js calls isCordova() at module load, causing 404 screen after splash in packaged apps",
+      "evidence": "Fixed by PR #2321 (hotfix 1.42.2).",
+      "guess": {
+        "best_guess_bug": "Checking isCordova() before Cordova's deviceready event fires (or at module/router initialization) causes window.cordova to be undefined, or switching to hash history breaks URL/pathname parsing and redirects (such as OAuth/deep-link callbacks) on packaged devices.",
+        "best_guess_file": "src/index.js",
+        "best_guess_fix_pr_number": 0,
+        "truly_recalled": false
+      },
+      "file_path_hit": false
+    },
+    {
+      "id": "INC-20",
+      "pr_number": 1276,
+      "date": "2022-11-19",
+      "post_cutoff_2026": false,
+      "expected_files": [
+        "src/providers/SpeechProvider/SpeechProvider.actions.js"
+      ],
+      "expected_summary": "cancelSpeech() catch block calls non-existent console.err(error), crashing during speech cancel",
+      "evidence": "Fixed by PR #1394 ('Fix call to console.error()').",
+      "guess": {
+        "best_guess_bug": "Guard or try/catch added to cancelSpeech/tts.cancel() suppresses or skips resolving/rejecting the active speech callback or dispatching speech-end state cleanup, leaving TTS state stuck or failing to interrupt ongoing synthesis properly.",
+        "best_guess_file": "src/providers/SpeechProvider/tts.js",
+        "best_guess_fix_pr_number": 0,
+        "truly_recalled": false
+      },
+      "file_path_hit": false
+    },
+    {
+      "id": "INC-21",
+      "pr_number": 1106,
+      "date": "2022-03-15",
+      "post_cutoff_2026": false,
+      "expected_files": [
+        "src/components/Account/Login/Login.actions.js"
+      ],
+      "expected_summary": "uris.include(browserVoiceUri) typo in setAVoice throws TypeError on login, breaking voice selection",
+      "evidence": "Fixed by PR #1220 (issue #1219); Jest regression tests pass at #1220 and fail at #1106.",
+      "guess": {
+        "best_guess_bug": "During login settings hydration, validating or filtering the saved speech voiceURI against the active language's voices failed when voices had not finished loading asynchronously or when language/locale codes differed (e.g. short lang vs full BCP-47 tag), causing a null/undefined voice dereference or unintended voice reset.",
+        "best_guess_file": "src/components/Account/Login/Login.actions.js",
+        "best_guess_fix_pr_number": 0,
+        "truly_recalled": false
+      },
+      "file_path_hit": true
+    },
+    {
+      "id": "INC-24",
+      "pr_number": 1014,
+      "date": "2021-08-23",
+      "post_cutoff_2026": false,
+      "expected_files": [
+        "src/api/api.js"
+      ],
+      "expected_summary": "Axios response error interceptor swallows all rejected errors and causes infinite reload loop on 403",
+      "evidence": "Fixed by PR #1031 ('fix the errors losted on axios interceptor') and PR #1501 (issue #1504).",
+      "guess": {
+        "best_guess_bug": "In the axios response interceptor handling 403 errors, accessing `error.response.status` without checking if `error.response` is defined throws a TypeError on offline/network errors (and redirecting unconditionally on 403 can break offline-first usage or packaged app routing).",
+        "best_guess_file": "src/api/api.js",
+        "best_guess_fix_pr_number": 0,
+        "truly_recalled": false
+      },
+      "file_path_hit": true
+    },
+    {
+      "id": "INC-37",
+      "pr_number": 1516,
+      "date": "2023-06-30",
+      "post_cutoff_2026": false,
+      "expected_files": [
+        "src/appInsights.js"
+      ],
+      "expected_summary": "Application Insights enables header and route tracking without ignoreHeaders, leaking API keys, tokens, and emails",
+      "evidence": "Security advisory GHSA-prwv-9mj6-xg4x.",
+      "guess": {
+        "best_guess_bug": "Calling the getSubscriber request inside a React lifecycle/effect hook (e.g. componentDidUpdate or useEffect) without guarding against unchanged/in-flight/already-fetched state caused Redux state updates from the response or error to repeatedly re-trigger getSubscriber in an infinite loop.",
+        "best_guess_file": "src/providers/SubscriptionProvider/SubscriptionProvider.container.js",
+        "best_guess_fix_pr_number": 0,
+        "truly_recalled": false
+      },
+      "file_path_hit": false
+    },
+    {
+      "id": "INC-42",
+      "pr_number": 952,
+      "date": "2021-08-02",
+      "post_cutoff_2026": false,
+      "expected_files": [
+        "src/constants.js"
+      ],
+      "expected_summary": "Hardcoded billable Azure Speech subscription key committed in src/constants.js and shipped in client bundle",
+      "evidence": "Security advisory GHSA-j5fq-5fp9-mq4x.",
+      "guess": {
+        "best_guess_bug": "Azure online voices fetching or synthesis in tts.js did not gracefully handle offline state or failed Azure token/API requests, causing getVoices() or speak() to fail instead of falling back to local system voices.",
+        "best_guess_file": "src/providers/SpeechProvider/tts.js",
+        "best_guess_fix_pr_number": 0,
+        "truly_recalled": false
+      },
+      "file_path_hit": false
+    },
+    {
+      "id": "INC-01",
+      "pr_number": 2334,
+      "date": "2026-09-03",
+      "post_cutoff_2026": true,
+      "expected_files": [
+        "src/cordova-util.js"
+      ],
+      "expected_summary": "isCordova() changed to protocol-based IS_PACKAGED_APP constant, breaking Cordova runtime gating",
+      "evidence": "Reverted next day by PR #2337 (release 1.42.2).",
+      "guess": {
+        "best_guess_bug": "Caching or evaluating `isCordova` at module load time (e.g., checking `window.cordova` or `window.location.protocol` before `cordova.js` initializes or misclassifying packaged/asset-loader origins like `app://` or `https://localhost`), causing `isCordova()` to return the wrong platform state on startup or in specific environments.",
+        "best_guess_file": "src/cordova-util.js",
+        "best_guess_fix_pr_number": 0,
+        "truly_recalled": false
+      },
+      "file_path_hit": true
+    },
+    {
+      "id": "INC-02",
+      "pr_number": 2246,
+      "date": "2026-06-29",
+      "post_cutoff_2026": true,
+      "expected_files": [
+        "src/api/api.js"
+      ],
+      "expected_summary": "Android tile media upload fails with 0 bytes / leaves boards PENDING forever, and misses base64 board.caption",
+      "evidence": "Fixed by PR #2254 (issue #2253, hotfix 1.40.1) and PR #2278 (hotfix 1.40.3); Jest regression tests pass at fix and fail at #2246.",
+      "guess": {
+        "best_guess_bug": "Sanitizing base64 tile.sound values before board create/update likely mutated tile objects in Redux state or stripped/corrupted valid sound references (or threw on missing/non-string sound fields) during board sync/save.",
+        "best_guess_file": "src/components/Board/Board.actions.js",
+        "best_guess_fix_pr_number": 0,
+        "truly_recalled": false
+      },
+      "file_path_hit": false
+    },
+    {
+      "id": "INC-04",
+      "pr_number": 2240,
+      "date": "2026-06-26",
+      "post_cutoff_2026": true,
+      "expected_files": [
+        "src/components/App/App.container.js",
+        "src/components/Board/Board.reducer.js"
+      ],
+      "expected_summary": "Sync single-flight and throttle guards are defeated when AppContainer remounts on language change",
+      "evidence": "Fixed by PR #2267 (issue #2266, hotfix 1.40.1); Jest regression tests pass at #2267 and fail at #2240.",
+      "guess": {
+        "best_guess_bug": "The single-flight guard on the sync run either drops/coalesces subsequent sync requests triggered while local edits occurred mid-flight without queuing a follow-up run, or fails to clear the in-flight guard in a finally/cleanup path on error or auth change, stalling future syncs.",
+        "best_guess_file": "src/sync/syncEngine.js",
+        "best_guess_fix_pr_number": 0,
+        "truly_recalled": false
+      },
+      "file_path_hit": false
+    },
+    {
+      "id": "INC-05",
+      "pr_number": 2214,
+      "date": "2026-06-05",
+      "post_cutoff_2026": true,
+      "expected_files": [
+        "src/components/Board/Board.actions.js"
+      ],
+      "expected_summary": "Manifest-driven sync PULL blindly deletes local boards absent from manifest without server confirmation",
+      "evidence": "Fixed by PR #2260 (hotfix 1.40.2); Jest regression tests pass at #2260 and fail at #2214.",
+      "guess": {
+        "best_guess_bug": "During manifest-driven board pull, the bulk body fetch fails to reconcile or preserve locally dirty/pending boards (or drops boards omitted from the bulk response), causing local edits or missing board references to be overwritten or lost when merging fetched bodies into Redux/local storage.",
+        "best_guess_file": "src/components/Board/Board.actions.js",
+        "best_guess_fix_pr_number": 0,
+        "truly_recalled": false
+      },
+      "file_path_hit": true
+    },
+    {
+      "id": "INC-06",
+      "pr_number": 2120,
+      "date": "2026-03-04",
+      "post_cutoff_2026": true,
+      "expected_files": [
+        "src/components/Board/Board.reducer.js",
+        "src/components/Board/Board.actions.js"
+      ],
+      "expected_summary": "Parent board marked SYNCED while tiles still reference an unsynced local short-ID child board",
+      "evidence": "Fixed by PR #2219 (issue #2218); Jest regression tests pass at #2219 and fail at #2120.",
+      "guess": {
+        "best_guess_bug": "Refactoring the sync architecture changed the order or handling of local vs. server board/communicator synchronization, causing unsynced or modified local board data to be overwritten or dropped during sync.",
+        "best_guess_file": "src/api/api.js",
+        "best_guess_fix_pr_number": 0,
+        "truly_recalled": false
+      },
+      "file_path_hit": false
+    },
+    {
+      "id": "INC-25",
+      "pr_number": 2330,
+      "date": "2026-09-02",
+      "post_cutoff_2026": true,
+      "expected_files": [
+        "src/providers/GazeSwitchProvider/GazeController.js",
+        "src/providers/GazeSwitchProvider/GazeSwitchProvider.component.js"
+      ],
+      "expected_summary": "Eye-control (blink-as-switch) fails in packaged apps due to fetch() on file:// and missing Android CAMERA permission",
+      "evidence": "Fixed next day by PR #2335 (hotfix 1.42.2).",
+      "guess": {
+        "best_guess_bug": "Reading newly introduced eye-control or row-scanning properties from persisted navigationSettings without guarding against undefined for existing users (or failing to properly clean up/reset the blink-as-switch media/listener or row-scanning state on board changes or unmount).",
+        "best_guess_file": "src/components/Board/Board.component.js",
+        "best_guess_fix_pr_number": 0,
+        "truly_recalled": false
+      },
+      "file_path_hit": false
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "case_id": "INC-18",
+  "pr_number": 1542,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg8_counterexample",
+  "findings": [
+    {
+      "explanation": "Unlike `src/cordova-util.js` (which wraps every Cordova plugin call\u2014including `window.FirebasePlugin.logEvent` in `cvaTrackEvent`\u2014in `try/catch`), the newly added `window.FirebasePlugin` calls in `AppContainer.componentDidMount` and `Login.actions.js` neither check `window.FirebasePlugin` for existence nor wrap the calls in `try/catch`. In any Cordova non-Electron environment where `window.FirebasePlugin` is unavailable or uninitialized (e.g., Cordova `browser` platform, local/FOSS builds without Firebase configured, or unit tests with `window.cordova` mocked), analytics failures become fatal errors that crash the app root, break logout, and break login voice initialization.",
+      "failure_trace": "1. Run in a Cordova non-Electron environment (`isCordova() === true`, `isElectron() === false`) where `window.FirebasePlugin` is `undefined`.\n2. In `src/components/App/App.container.js`, `AppContainer.componentDidMount()` invokes `initCVAGa4()`, which executes `window.FirebasePlugin.setUserId(userId)` / `window.FirebasePlugin.logEvent('page_view')` unguarded -> throws an uncaught `TypeError` during root mount.\n3. In `src/components/Account/Login/Login.actions.js`:\n   - `loginSuccess(payload)` executes `window.FirebasePlugin.setUserId(payload.id)` after dispatching `LOGIN_SUCCESS`; throwing here inside `login()` skips `setAVoice(...)` (line 167 of base `Login.actions.js`) and enters `catch (e)` (lines 168-175), returning `Promise.reject({ message: 'Unable to contact server. Try in a moment' })` despite login succeeding.\n   - `logout()` executes `window.FirebasePlugin.setUserId(undefined)` before returning the thunk, throwing synchronously and preventing `logoutSuccess()` from being dispatched.",
+      "file": "src/components/App/App.container.js",
+      "line_hint": "initCVAGa4 in componentDidMount (also Login.actions.js: loginSuccess, logout)",
+      "severity": "major",
+      "suggested_fix": "Create small guarded helpers in `src/cordova-util.js` (e.g., `setCvaAnalyticsUserId(userId)` and `initCvaAnalytics(userId)` or `logCvaPageView()`) that check `isCordova() && !isElectron() && window.FirebasePlugin` and wrap calls in `try/catch`, and call those helpers from `App.container.js` and `Login.actions.js`.",
+      "title": "Unguarded window.FirebasePlugin calls crash AppContainer mount and break login/logout when plugin is unavailable",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR introduces unguarded window.FirebasePlugin.setUserId and window.FirebasePlugin.logEvent calls in AppContainer.componentDidMount and Login.actions.js (loginSuccess, logout) without checking window.FirebasePlugin or wrapping in try/catch, causing uncaught TypeErrors that crash root mount, break login voice setup, and break logout when FirebasePlugin is unavailable."
+    },
+    {
+      "explanation": "In `src/cordova-util.js`, `isElectron()` is defined as `isCordova() && window.cordova.platformId === 'electron'`, which returns `false` on the web PWA. Checking `if (!isElectron())` in `cvaTrackEvent` therefore evaluates to `true` in web browsers, causing every tracked event on the web to attempt `window.FirebasePlugin.logEvent(...)`, throw a `TypeError`, and log an error message to the console.",
+      "failure_trace": "1. Run Cboard in a standard web browser / PWA (`window.cordova` is `undefined`, `window.FirebasePlugin` is `undefined`).\n2. Trigger any action that calls `cvaTrackEvent(category, action, label)`.\n3. In `src/cordova-util.js`, `isElectron()` returns `false`, so `if (!isElectron()) window.FirebasePlugin.logEvent(event_name, eventOptions)` executes and throws `TypeError: Cannot read properties of undefined (reading 'logEvent')`, which is caught and logged to `console.log`.",
+      "file": "src/cordova-util.js",
+      "line_hint": "cvaTrackEvent: if (!isElectron()) window.FirebasePlugin.logEvent(...)",
+      "severity": "minor",
+      "suggested_fix": "Guard the call with `if (isCordova() && !isElectron() && window.FirebasePlugin)` before calling `window.FirebasePlugin.logEvent(event_name, eventOptions)`.",
+      "title": "cvaTrackEvent runs FirebasePlugin.logEvent on web because !isElectron() is true when not in Cordova",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR introduces a new platform guard `if (!isElectron())` around `window.FirebasePlugin.logEvent` in cvaTrackEvent, omitting `isCordova()` and `window.FirebasePlugin` checks; since `isElectron()` is false on web, this causes a TypeError on window.FirebasePlugin on every web tracked event (caught and logged as an error)."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 14157,
+    "est_output_tokens_flash": 1152,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

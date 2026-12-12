@@ -1,0 +1,84 @@
+{
+  "case_id": "INC-08",
+  "pr_number": 2097,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg7_base_callers",
+  "findings": [
+    {
+      "explanation": "`classifyRemoteBoards` does not exclude boards with `syncStatus === SYNC_STATUS.PENDING` or `isDeleted: true`. If `moment(remote.lastEdited).isAfter(local.lastEdited)` evaluates to `true`, `remote` is added to `boardsToUpdate` and `applyRemoteChangesToState` dispatches `updateBoard(board, true)`, overwriting unsynced local edits or resurrecting a locally deleted board and setting `syncStatus: SYNCED`. In addition, `classifyRemoteBoards` adds any synced or pending long-ID local board absent from `remoteBoards` (which can occur when `getMyBoards` hits `BOARDS_PAGE_LIMIT = 500` or reads lag) to `boardIdsToDelete`. During `applyRemoteChangesToState`, awaiting `API.getBoard(boardId)` unconditionally dispatches `updateBoard(res, true)` when found or `deleteApiBoardSuccess({ id: boardId })` on 404\u2014without checking whether the local board was already `PENDING` or became `PENDING` while `API.getBoard` was in flight, or whether `local.lastEdited` is newer than `res.lastEdited`.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "classifyRemoteBoards, applyRemoteChangesToState",
+      "severity": "critical",
+      "suggested_fix": "In `classifyRemoteBoards`, skip local boards with `syncStatus === SYNC_STATUS.PENDING` or `isDeleted === true` for both `boardsToUpdate` and `boardIdsToDelete`. In `applyRemoteChangesToState`, pass/use `(dispatch, getState)` and re-read the local board from `getState().board.boards` after `await API.getBoard(boardId)` so a board that is `PENDING`, `isDeleted`, or locally newer is never overwritten or deleted by PULL.",
+      "title": "Remote PULL overwrites and deletes PENDING or locally deleted boards",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "`classifyRemoteBoards` and `applyRemoteChangesToState` can overwrite unsynced local edits (`PENDING`) or resurrect/delete locally deleted boards, causing data loss and sync corruption. Both functions were newly introduced by this PR."
+    },
+    {
+      "explanation": "`DELETE_BOARD` was changed from removing deleted boards from `state.boards` to marking them `{ ...board, isDeleted: true, syncStatus: SYNC_STATUS.PENDING }`. However, no UI components, selectors, or other reducer cases (`ADD_BOARDS`, `CHANGE_BOARD`, `downloadImages`) were updated to filter out `board.isDeleted === true`. Whenever a user deletes a board while logged out, offline, or before a sync completes, the deleted board remains in `state.boards`\u2014still visible to UI consumers, still navigable via `CHANGE_BOARD`, and blocking re-addition of the same board ID in `ADD_BOARDS`. Additionally, `boardsToDelete` in `pushLocalChangesToApi` does not check `b.email === userEmail`, so a deleted non-user board with a long ID (e.g., default/shared board) will repeatedly fail `deleteApiBoard` unless it returns 404, leaving it permanently stuck with `isDeleted: true`.",
+      "file": "src/components/Board/Board.reducer.js",
+      "line_hint": "case DELETE_BOARD, case ADD_BOARDS, case CHANGE_BOARD",
+      "severity": "major",
+      "suggested_fix": "Either move pending deletions into a dedicated state array (e.g., `pendingDeleteBoardIds`) and remove deleted boards from `state.boards` immediately in `DELETE_BOARD`, or filter `!board.isDeleted` across all board selectors/UI consumers and reducer cases (`ADD_BOARDS`, `CHANGE_BOARD`, `CREATE_API_BOARD_SUCCESS`). In `pushLocalChangesToApi`, only call `deleteApiBoard` when `b.email === userEmail`, and hard-delete other boards locally with `deleteApiBoardSuccess`.",
+      "title": "Soft-deleted boards remain in state.boards without being filtered by reducers or UI consumers",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Changing `DELETE_BOARD` to keep soft-deleted boards (`isDeleted: true`) in `state.boards` without filtering them in reducers/UI consumers, combined with `pushLocalChangesToApi` not filtering `boardsToDelete` by `userEmail`, causes deleted boards to remain visible/navigable and non-user boards to get stuck. Both changes were introduced by this PR."
+    },
+    {
+      "explanation": "`resolveLastEdited` changed `oldDate.isBefore(newDate)` to `oldDate.isSameOrBefore(newDate)`. Local edit callers of `updateBoard` (such as `handleEditBoardTitle` in `Board.container.js`) pass `{ ...board, ...updates }`, which preserves the board's existing `lastEdited` value. Because `oldDate` and `newDate` are equal, `oldDate.isSameOrBefore(newDate)` returns `true` and keeps the stale `lastEdited` timestamp instead of updating it to `moment().format()`. On a subsequent `syncBoards`, `classifyRemoteBoards` can then see `remote.lastEdited` as newer than the unbumped `local.lastEdited` and overwrite the local edit.",
+      "file": "src/components/Board/Board.reducer.js",
+      "line_hint": "resolveLastEdited, case UPDATE_BOARD",
+      "severity": "major",
+      "suggested_fix": "Only preserve an equal timestamp when `action.fromRemote` is `true`; for local updates (`!action.fromRemote`), use `oldDate.isBefore(newDate)` (or always stamp `moment().format()`) so local edits advance `lastEdited`.",
+      "title": "resolveLastEdited fails to advance lastEdited on local updateBoard edits",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Changing `oldDate.isBefore(newDate)` to `oldDate.isSameOrBefore(newDate)` in `resolveLastEdited` prevents `lastEdited` from advancing on local `updateBoard` edits that preserve the existing timestamp, causing subsequent syncs to overwrite local edits. This change was made in this PR."
+    },
+    {
+      "explanation": "`pushLocalChangesToApi` reads `const { boards, activeBoardId } = getState().board;` once before the `for (const board of boardsToSync)` loop and pushes the stale `board` objects from `boardsToSync`. If a short-ID child board is created earlier in the loop, `CREATE_API_BOARD_SUCCESS` updates `tile.loadBoard` to the new server ID in Redux state, not in the stale `board` objects inside `boardsToSync`, so pushing the parent later sends the old short-ID `loadBoard` reference to the server. Conversely, if a parent board is pushed before its short-ID child board is created, the parent is pushed with an unsynced short-ID `tile.loadBoard` and `CREATE_API_BOARD_SUCCESS` / `UPDATE_API_BOARD_SUCCESS` unconditionally marks the parent `syncStatus: SYNC_STATUS.SYNCED`, persisting dangling folder links on the server. Also, `CREATE_API_BOARD_SUCCESS` sets `markToUpdate = true` on affected parent boards instead of `syncStatus = SYNC_STATUS.PENDING`.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "pushLocalChangesToApi",
+      "severity": "major",
+      "suggested_fix": "Order pushes so short-ID child boards are created before parent boards that reference them, re-read each board by ID from `getState().board.boards` (and `activeBoardId` from `getState().board`) inside the loop before pushing, set `syncStatus: SYNC_STATUS.PENDING` when `CREATE_API_BOARD_SUCCESS` rewrites a parent's `tile.loadBoard`, and keep a parent board `PENDING` in `CREATE_API_BOARD_SUCCESS`/`UPDATE_API_BOARD_SUCCESS` if any `tile.loadBoard` still points to an unsynced local short-ID board.",
+      "title": "pushLocalChangesToApi uses stale board snapshots and graduates parents with dangling short-ID loadBoard links",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "`pushLocalChangesToApi` uses stale board snapshots across sequential pushes and `CREATE_API_BOARD_SUCCESS`/`UPDATE_API_BOARD_SUCCESS` unconditionally set `syncStatus: SYNC_STATUS.SYNCED` (while `CREATE_API_BOARD_SUCCESS` sets `markToUpdate` instead of `SYNC_STATUS.PENDING`), persisting dangling short-ID `loadBoard` links. `pushLocalChangesToApi` and the `syncStatus` updates were introduced by this PR."
+    },
+    {
+      "explanation": "In `classifyRemoteBoards`, `moment(remote.lastEdited).isAfter(local.lastEdited)` passes `local.lastEdited` directly to `.isAfter()`. When `local.lastEdited` is `undefined`, Moment treats `moment(undefined)` as the current time (`now`), so `remote.lastEdited > now` is always `false` and remote updates are silently skipped. Similarly, in `pushLocalChangesToApi`, `moment(board.lastEdited).isAfter(remote.lastEdited)` evaluates `now > remote.lastEdited` as `true` whenever an untracked local board lacks `lastEdited`, pushing it over newer remote boards.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "classifyRemoteBoards, pushLocalChangesToApi",
+      "severity": "major",
+      "suggested_fix": "Check that both `lastEdited` values are defined and valid before comparing with `moment(...).isAfter(...)`; when `local.lastEdited` is missing and `remote.lastEdited` is present, treat remote as newer in `classifyRemoteBoards` rather than comparing against `now`.",
+      "title": "Missing lastEdited values evaluate as current time in moment().isAfter() comparisons",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Passing an undefined `lastEdited` to `moment(...).isAfter(...)` causes Moment to treat `undefined` as the current time, leading to skipped remote updates or erroneous local overwrites during sync. Both `classifyRemoteBoards` and `pushLocalChangesToApi` were introduced by this PR."
+    },
+    {
+      "explanation": "A debug `console.log(e);` statement was added to the `catch (e)` block of `login`.",
+      "file": "src/components/Account/Login/Login.actions.js",
+      "line_hint": "login catch block",
+      "severity": "minor",
+      "suggested_fix": "Remove the leftover `console.log(e);` statement.",
+      "title": "Leftover console.log in login error handler",
+      "category": "nit",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "A leftover debug `console.log(e);` statement is a non-functional style/cleanup issue, and the line was added in this PR."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 43255,
+    "est_output_tokens_flash": 2431,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

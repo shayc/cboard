@@ -1,0 +1,31 @@
+{
+  "case_id": "INC-43",
+  "pr_number": 910,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg6_triage_scope_fix",
+  "findings": [
+    {
+      "explanation": "`handleCopyClick` was changed to `async`, but `await` was placed on `showNotification(intl.formatMessage(messages.failedToCopy))` inside the `catch` block instead of on `navigator.clipboard.writeText(labels.join(' '))` in the `try` block. Because `navigator.clipboard.writeText()` returns a `Promise`, any asynchronous failure (such as a `NotAllowedError` when clipboard permission is denied or the document lacks focus) will not be caught by the `try/catch` block\u2014causing an unhandled promise rejection, skipping the failure notification, and immediately invoking `showNotification(intl.formatMessage(messages.copyMessage))` to falsely report success. Meanwhile, `showNotification` is a synchronous Redux action creator mapped via `mapDispatchToProps`, so awaiting it in `catch` has no effect.",
+      "file": "src/components/Board/Output/Output.container.js",
+      "line_hint": "handleCopyClick (lines 184-194)",
+      "severity": "major",
+      "suggested_fix": "Await `navigator.clipboard.writeText(labels.join(' '))` in the `try` block and remove the unnecessary `await` on `showNotification` in the `catch` block:\n\n```js\n  handleCopyClick = async () => {\n    const { intl, showNotification } = this.props;\n    const labels = this.props.output.map(symbol => symbol.label);\n    try {\n      await navigator.clipboard.writeText(labels.join(' '));\n      showNotification(intl.formatMessage(messages.copyMessage));\n    } catch (err) {\n      showNotification(intl.formatMessage(messages.failedToCopy));\n      console.log(err.message);\n    }\n  };\n```",
+      "title": "Missing `await` on `navigator.clipboard.writeText` (misplaced on `showNotification`)",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR modifies handleCopyClick to be async and adds await to the synchronous Redux action creator showNotification in the catch block instead of awaiting the Promise returned by navigator.clipboard.writeText in the try block. This is a behavioral async error-handling bug (unhandled promise rejection, skipped failure notification, and false success notification on clipboard rejection), and it is directly part of the incomplete/misplaced async-await mechanism introduced by this PR's diff in handleCopyClick."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 7703,
+    "est_output_tokens_flash": 573,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg5_review_md"
+  }
+}

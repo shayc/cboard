@@ -1,0 +1,53 @@
+{
+  "case_id": "INC-03",
+  "pr_number": 2242,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "`API.uploadBoardLocalImages` resolves to `{ board, hadFailure }` and catches per-tile errors instead of throwing. In `ImportContainer.syncBoardsWithAPI`, the destructuring ignores `hadFailure`:\n\n1. When any tile image upload fails (`hadFailure === true`), `syncBoardsWithAPI` still calls `API.createBoard(sanitized)` with local `data:` or `file://` URLs still present on tiles, triggering the server 409 error or persisting unreachable local URLs.\n2. When `API.createBoard(sanitized)` throws and execution enters `catch (err)`, it calls `this.prepareLocalBoard(boardToCreate)` with the pre-upload `boardToCreate` instead of `sanitized`, discarding all image URLs that succeeded in `uploadBoardLocalImages` and retaining the raw local URLs on the saved board.",
+      "file": "src/components/Settings/Import/Import.container.js",
+      "line_hint": "syncBoardsWithAPI (lines 93-110)",
+      "severity": "major",
+      "suggested_fix": "Track the latest board reference outside the `try` block, destructure `hadFailure`, avoid calling `API.createBoard` when `hadFailure` is `true`, and pass the sanitized board to `this.prepareLocalBoard`:\n```js\nlet currentBoard = boardToCreate;\ntry {\n  const { board: sanitized, hadFailure } = await API.uploadBoardLocalImages(\n    boardToCreate\n  );\n  currentBoard = sanitized;\n  if (hadFailure) {\n    throw new Error('image upload failed');\n  }\n  const response = await API.createBoard(sanitized);\n  if (board.id) {\n    response.prevId = board.id;\n  }\n  return response;\n} catch (err) {\n  console.error(err.message);\n  const localBoard = this.prepareLocalBoard(currentBoard);\n  if (board.id) {\n    localBoard.prevId = board.id;\n  }\n  return localBoard;\n}\n```",
+      "title": "ImportContainer.syncBoardsWithAPI ignores hadFailure and discards partial uploads in catch fallback"
+    },
+    {
+      "explanation": "In `CommunicatorDialogContainer.publishBoard`, `API.uploadBoardLocalImages(boardData)` is destructured as `{ board: sanitized }`, ignoring `hadFailure`. When any tile image upload fails (e.g., offline, `/media` failure, or reading an Android `file://` URI fails), `publishBoard` still calls `API.updateBoard(sanitized)` (`PUT /board/:id`), sending local-only `data:` or device `file://` URLs to the server and potentially persisting unreachable local paths on a published board.",
+      "file": "src/components/Communicator/CommunicatorDialog/CommunicatorDialog.container.js",
+      "line_hint": "publishBoard (lines 443-451)",
+      "severity": "major",
+      "suggested_fix": "Destructure `hadFailure` from `API.uploadBoardLocalImages(boardData)`, commit partial successes when `sanitized !== boardData`, and skip `API.updateBoard` when `hadFailure` is `true`:\n```js\nconst { board: sanitized, hadFailure } = await API.uploadBoardLocalImages(\n  boardData\n);\nif (sanitized !== boardData) {\n  replaceBoard(boardData, sanitized);\n}\nif (!hadFailure) {\n  const boardResponse = await API.updateBoard(sanitized);\n  replaceBoard(sanitized, boardResponse);\n}\n```",
+      "title": "CommunicatorDialog.publishBoard ignores hadFailure and sends unsanitized images to API.updateBoard"
+    },
+    {
+      "explanation": "`isDataURL` in `src/helpers.js` matches any string starting with `'data:'`, including valid non-base64 data URLs (such as `data:image/svg+xml;utf8,...` or `data:image/svg+xml,...`) as well as malformed `data:` values. However, `dataURLtoFile` in `src/helpers.js` unconditionally expects `;` (`arr[0].match(/:(.*?);/)[1]`) and base64 (`atob(arr[1])`), so it throws on any non-base64 or malformed `data:` URL. `uploadFromDataURL` catches the error and returns `null`, causing `uploadBoardLocalImages` to set `hadFailure = true` and `sanitizeBoardImages` (`createApiBoard` / `updateApiBoard`) to throw `'image upload failed'` on every sync cycle indefinitely.",
+      "file": "src/api/api.js",
+      "line_hint": "uploadFromDataURL / uploadBoardLocalImages (lines 456-515); isDataURL / dataURLtoFile in src/helpers.js",
+      "severity": "major",
+      "suggested_fix": "Support non-base64 `data:` URLs (e.g., UTF-8 / percent-encoded payloads such as inline SVGs) in `dataURLtoFile` rather than unconditionally calling `atob` and requiring `;...`, and handle unrecoverably malformed `data:` strings so they do not permanently block board sync.",
+      "title": "Non-base64 or malformed data: URLs permanently block board sync"
+    },
+    {
+      "explanation": "In `uploadBoardLocalImages`, when `targets` is non-empty but `urlByTileId` remains empty (for example, a board containing a `file://` / `cdvfile://` tile on a non-Android platform hits the `else { return; }` branch, or all target uploads fail), `sanitizedBoard` is still constructed as a new object `{ ...board, tiles: tiles.map(...) }`. Because `sanitized !== board`, `sanitizeBoardImages` (`if (sanitized !== board) dispatch(updateBoard(sanitized))`) dispatches a redundant `UPDATE_BOARD` action even though no tile image changed.",
+      "file": "src/api/api.js",
+      "line_hint": "uploadBoardLocalImages (lines 518-527)",
+      "severity": "minor",
+      "suggested_fix": "Return the original `board` reference when no tile images were replaced:\n```js\nif (Object.keys(urlByTileId).length === 0) {\n  return { board, hadFailure };\n}\n```",
+      "title": "uploadBoardLocalImages returns a new board reference even when no tile images changed"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 60024,
+    "est_output_tokens_flash": 3696,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 8,
+    "post_verifier_count": 4
+  }
+}

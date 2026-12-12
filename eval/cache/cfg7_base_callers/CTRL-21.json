@@ -1,0 +1,73 @@
+{
+  "case_id": "CTRL-21",
+  "pr_number": 1803,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg7_base_callers",
+  "findings": [
+    {
+      "explanation": "`getFormattedName` unconditionally spreads `Language[formattedLocale]` into `<FormattedMessage {...Language[formattedLocale]} />`. If `board.locale` (or `navigator.language` when `board.locale` is falsy) resolves to a 2-letter code that does not exist in `Language` (`Settings/Language/Language.messages`), `Language[formattedLocale]` is `undefined`, passing no `id` prop to `<FormattedMessage>`. `react-intl` throws on a missing message `id`, which can crash `CommunicatorDialogBoardItem` and break the communicator/public boards dialog whenever any listed board has an unrecognized or unsupported locale. Note that `getFormattedName` is also rendered inside `ListItemText` `secondary` for all tabs, not just public boards.",
+      "file": "src/components/Communicator/CommunicatorDialog/CommunicatorDialogBoardItem.component.js",
+      "line_hint": "getFormattedName (L56-L65), ListItemText secondary (L704)",
+      "severity": "major",
+      "suggested_fix": "Check that `Language[formattedLocale]` exists before rendering `<FormattedMessage>`, and fall back to displaying the raw locale string (or an unknown/default label) when no matching message is found:\n```js\nconst message = Language[formattedLocale];\nreturn message ? <FormattedMessage {...message} /> : <span>{lang}</span>;\n```",
+      "title": "Missing guard when `Language[formattedLocale]` is undefined can crash board list rendering",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "`getFormattedName` spreads `Language[formattedLocale]` into `<FormattedMessage>` without checking for undefined, which can throw in `react-intl` and crash board list rendering when a board has an unsupported/unrecognized locale. Both `getFormattedName` and its call sites were added by this PR."
+    },
+    {
+      "explanation": "In `getFormattedName`, `locale` is computed as `lang.slice(0, 2).toLowerCase()`, which always yields a 2-character lowercase string (e.g., `'sr'` for `'sr-ME'`). The subsequent check `locale === 'sr-ME' ? 'srme' : locale` is therefore dead code and always evaluates to `false`, causing Montenegrin (`sr-ME`) boards/locales to be labeled using `Language['sr']` instead of `Language['srme']`.",
+      "file": "src/components/Communicator/CommunicatorDialog/CommunicatorDialogBoardItem.component.js",
+      "line_hint": "getFormattedName (L59-L62)",
+      "severity": "major",
+      "suggested_fix": "Check the full `lang` string (case-insensitively) before slicing to 2 characters:\n```js\nconst normalized = String(lang).toLowerCase();\nconst formattedLocale = normalized.startsWith('sr-me')\n  ? 'srme'\n  : normalized.slice(0, 2);\n```",
+      "title": "`sr-ME` locale check in `getFormattedName` is unreachable dead code",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "`locale` is computed with `.slice(0, 2).toLowerCase()` so `locale === 'sr-ME'` is always false, causing `sr-ME` boards to display the wrong language (`sr` instead of `srme`). This logic was introduced in `getFormattedName` by this PR."
+    },
+    {
+      "explanation": "`CommunicatorDialog.messages.js` defines `boardInfoLocale` with `id: 'cboard.components.CommunicatorDialog.boardInfoLanguage'`, whereas `src/translations/src/cboard.json` adds the key `\"cboard.components.CommunicatorDialog.boardInfoLocale\": \"Language\"`. Because `react-intl` and `scripts/check-messages.js` / Crowdin match by the message `id` (`...boardInfoLanguage`), the actual message ID used by `<FormattedMessage {...messages['boardInfoLocale']} />` is missing from `cboard.json` and will not be extracted for translations.",
+      "file": "src/translations/src/cboard.json",
+      "line_hint": "L319 (and CommunicatorDialog.messages.js L351-L354)",
+      "severity": "major",
+      "suggested_fix": "Align the ID in both files\u2014for example, change the key in `src/translations/src/cboard.json` to `\"cboard.components.CommunicatorDialog.boardInfoLanguage\": \"Language\"` (or update `id` in `CommunicatorDialog.messages.js` to match `boardInfoLocale`) and verify with `node scripts/check-messages.js`.",
+      "title": "Message ID mismatch between `CommunicatorDialog.messages.js` and `cboard.json`",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "`CommunicatorDialog.messages.js` uses `id: 'cboard.components.CommunicatorDialog.boardInfoLanguage'` while `src/translations/src/cboard.json` defines `cboard.components.CommunicatorDialog.boardInfoLocale`, causing an i18n key mismatch. Both entries were added by this PR."
+    },
+    {
+      "explanation": "`getFormattedName` leaves a `console.log(lang);` call that executes on every render for each board item in the dialog.",
+      "file": "src/components/Communicator/CommunicatorDialog/CommunicatorDialogBoardItem.component.js",
+      "line_hint": "getFormattedName (L58)",
+      "severity": "minor",
+      "suggested_fix": "Remove `console.log(lang);`.",
+      "title": "Leftover `console.log` in `getFormattedName`",
+      "category": "nit",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "`console.log(lang)` is a leftover debug statement added inside `getFormattedName` in this PR."
+    },
+    {
+      "explanation": "`PublicBoardInfo` is defined as an arrow function component inside `render()` and invoked as `<PublicBoardInfo />`. Because a new function reference is created on every `render()`, React treats it as a different component type and unmounts/remounts the `Dialog` whenever `CommunicatorDialogBoardItem` re-renders, resetting dialog transition/focus state.",
+      "file": "src/components/Communicator/CommunicatorDialog/CommunicatorDialogBoardItem.component.js",
+      "line_hint": "PublicBoardInfo (L402-L465, L865)",
+      "severity": "minor",
+      "suggested_fix": "Render the dialog JSX directly (e.g., via a helper method `{this.renderPublicBoardInfo()}` or inline JSX) or extract `PublicBoardInfo` outside `render()` as a standalone component receiving props.",
+      "title": "Defining `PublicBoardInfo` component inside `render()` causes remounts on re-render",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Defining `PublicBoardInfo` as a component inside `render()` and rendering `<PublicBoardInfo />` causes React to unmount and remount the `Dialog` on every parent re-render, resetting dialog transition and focus state (whereas the base commit rendered `<Dialog>` directly). This regression was introduced by this PR."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 22991,
+    "est_output_tokens_flash": 1582,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

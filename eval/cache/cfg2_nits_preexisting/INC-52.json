@@ -1,0 +1,48 @@
+{
+  "case_id": "INC-52",
+  "pr_number": 1092,
+  "kind": "incident",
+  "severity": "minor",
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [
+    {
+      "category": "bug",
+      "explanation": "In `Symbol.js`, `intl` is declared as an optional prop (`intl: PropTypes.object`) and `Symbol` is not wrapped with `injectIntl`, yet `placeholder={intl.formatMessage(messages.writeAndSay)}` unconditionally dereferences `intl` whenever `props.type === 'live'`. Any caller or test that renders `<Symbol type=\"live\" ... />` without manually passing `intl` will throw a `TypeError` at runtime.",
+      "file": "src/components/Board/Symbol/Symbol.js",
+      "line_hint": "Symbol (propTypes and OutlinedInput placeholder)",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Wrap `Symbol` with `injectIntl` from `react-intl` (and require `intl: intlShape` / `PropTypes.object.isRequired`), or guard with `intl ? intl.formatMessage(messages.writeAndSay) : ''`.",
+      "title": "Unchecked `intl.formatMessage` call in `Symbol` when `type === 'live'`"
+    },
+    {
+      "category": "bug",
+      "explanation": "The dark-mode rules `.is-dark .MuiOutlinedInput-root .MuiOutlinedInput-notchedOutline`, `.is-dark .MuiOutlinedInput-root:hover .MuiOutlinedInput-notchedOutline`, and `.is-dark .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline` are not scoped to `.liveInput` or `.Symbol`. Because `Symbol.css` is imported globally, these selectors override outline border colors to `black` for all Material-UI `OutlinedInput` components across the entire app whenever `.is-dark` is active.",
+      "file": "src/components/Board/Symbol/Symbol.css",
+      "line_hint": ".is-dark .MuiOutlinedInput-root .MuiOutlinedInput-notchedOutline",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Scope the dark-mode outline rules to the live input, e.g., `.is-dark .liveInput.MuiOutlinedInput-root .MuiOutlinedInput-notchedOutline`.",
+      "title": "Unscoped `.is-dark .MuiOutlinedInput-root` CSS rules leak globally"
+    },
+    {
+      "category": "nit",
+      "explanation": "`OutlinedInput` in Material-UI v4 does not accept a `variant` prop (this is leftover from `TextField`). Unrecognized props on `OutlinedInput` are forwarded via `InputBase` onto the root `<div>` DOM element (`variant=\"filled\"`).",
+      "file": "src/components/Board/Symbol/Symbol.js",
+      "line_hint": "<OutlinedInput ... variant=\"filled\"",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Remove `variant=\"filled\"` from `<OutlinedInput>`.",
+      "title": "Invalid `variant=\"filled\"` prop passed to `OutlinedInput`"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 6700,
+    "est_output_tokens_flash": 602,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

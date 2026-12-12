@@ -1,0 +1,38 @@
+{
+  "case_id": "INC-01",
+  "pr_number": 2334,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [
+    {
+      "category": "bug",
+      "explanation": "`isCordova()` previously returned `!!window.cordova`, guaranteeing that `window.cordova` was defined whenever `isCordova()` was true. By redefining `isCordova` to return the module-load-time `IS_PACKAGED_APP` constant (`window.location.protocol !== 'http:' && window.location.protocol !== 'https:'`), `isCordova()` now returns `true` even when `window.cordova` is `undefined`\u2014including at module load time before `cordova.js` initializes `window.cordova`, or when the app is opened over `file://` or another non-HTTP(S) scheme without Cordova. This causes two regressions: (1) callers guarded by `isCordova()` that access `window.cordova` without optional chaining can throw a `TypeError`; (2) `isAndroid()`, `isElectron()`, and `isIOS()` all evaluate to `false` when `window.cordova` is `undefined` (due to `window.cordova?.platformId`), creating an inconsistent state where `isCordova()` is `true` while every platform check is `false`. Consequently, exclusion checks like `isCordova() && !isElectron()` (as seen in `Login.actions.test.js`) evaluate to `true` on Electron before `window.cordova` is ready, misrouting Electron into mobile-only plugin branches.",
+      "file": "src/cordova-util.js",
+      "line_hint": "L1-L19 (IS_PACKAGED_APP, isCordova, isAndroid, isElectron, isIOS)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Keep `isCordova = () => !!window.cordova` so it accurately reflects whether the Cordova runtime is present, and use the existing `isPackagedApp()` helper directly wherever packaged-app detection is needed at module load time before `window.cordova` is initialized.",
+      "title": "isCordova() returns true when window.cordova is undefined and conflicts with platform checks"
+    },
+    {
+      "category": "nit",
+      "explanation": "In the `ANDROID IOS` login test, `cordovaUtil.isCordova.mockReturnValue(true)` is reset via `cordovaUtil.isCordova.mockReturnValue(false)` at the end of the test body rather than in a `finally`/`afterEach` block or via `mockReturnValueOnce`. If an assertion or dispatch throws, `isCordova` remains mocked to `true` for subsequent tests in the suite.",
+      "file": "src/components/Account/Login/Login.actions.test.js",
+      "line_hint": "L395-L410 (should set google analytics user id after login - ANDROID IOS)",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Use `mockReturnValueOnce` or reset `cordovaUtil.isCordova` and `cordovaUtil.isElectron` in `afterEach` / `try...finally` so mock state cannot leak on test failure.",
+      "title": "Mock reset for cordovaUtil.isCordova is skipped if the test fails"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 2187,
+    "est_output_tokens_flash": 656,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

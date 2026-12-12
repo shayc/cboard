@@ -1,0 +1,29 @@
+{
+  "case_id": "INC-11",
+  "pr_number": 1990,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg7_base_callers",
+  "findings": [
+    {
+      "explanation": "In `src/components/Board/Board.actions.js`, `updateApiBoardSuccess(board)` previously returned `{ type: UPDATE_API_BOARD_SUCCESS, board }` (consistent with `createApiBoardSuccess` and `deleteApiBoardSuccess`). The PR changes it to a thunk that dispatches `{ type: UPDATE_API_BOARD_SUCCESS, boardData }`, renaming the action payload key from `board` to `boardData` (and returning `undefined` instead of an action object). No consumers of `UPDATE_API_BOARD_SUCCESS` (such as `src/components/Board/Board.reducer.js`, which imports `UPDATE_API_BOARD_SUCCESS`) were updated to read `action.boardData` instead of `action.board`, so any reducer, middleware, or caller expecting `action.board` on `UPDATE_API_BOARD_SUCCESS` will receive `undefined`. Additionally, destructuring `const { isLocalUpdateNeeded, ...boardData } = board` without a fallback will throw a `TypeError` if `board` is ever `null` or `undefined`.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "updateApiBoardSuccess (lines 439-454)",
+      "severity": "major",
+      "suggested_fix": "Preserve the `UPDATE_API_BOARD_SUCCESS` payload key as `board` (and guard `board` against `null`/`undefined`):\n\n```js\nexport function updateApiBoardSuccess(board) {\n  return dispatch => {\n    const { isLocalUpdateNeeded, ...boardData } = board || {};\n\n    if (isLocalUpdateNeeded) {\n      dispatch({\n        type: UPDATE_BOARD,\n        boardData\n      });\n    }\n\n    return dispatch({\n      type: UPDATE_API_BOARD_SUCCESS,\n      board: boardData\n    });\n  };\n}\n```\nUpdate the corresponding expectations in `src/components/Board/__tests__/Board.actions.test.js` to expect `board: { name: 'test' }`.",
+      "title": "`updateApiBoardSuccess` renames `UPDATE_API_BOARD_SUCCESS` payload key from `board` to `boardData`",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR modifies `updateApiBoardSuccess` in `src/components/Board/Board.actions.js` to return a thunk (returning `undefined` instead of an action object), renames the `UPDATE_API_BOARD_SUCCESS` action payload property from `board` to `boardData` (breaking the caller/consumer contract), and introduces an unguarded destructuring `const { isLocalUpdateNeeded, ...boardData } = board` that throws a `TypeError` if `board` is `null` or `undefined`. All of these are behavioral defects introduced directly by the PR diff."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 13014,
+    "est_output_tokens_flash": 609,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

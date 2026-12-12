@@ -1,0 +1,33 @@
+{
+  "case_id": "CTRL-24",
+  "pr_number": 1544,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg12_skeptic_pass",
+  "findings": [
+    {
+      "explanation": "In `fetchGlobalsymbolsSuggestions`, `fixEspecialCharacters` attempts to fix double-encoded/mojibake UTF-8 characters by chaining `.replace(...)` calls, but the third replacement uses `/\u00c3/g` instead of `/\u00c3\\u00AD/g` (the soft-hyphen second byte `0xAD` of UTF-8 `\u00ed` `0xC3 0xAD` was omitted). Because `/\u00c3/g` matches any bare `\u00c3` and executes before the remaining 19 `.replace(...)` calls (`\u00c3\u00b3`, `\u00c3\u00ba`, `\u00c3\u00b1`, `\u00c3\u2018`, `\u00c3\u20ac`, `\u00c3\u02c6`, `\u00c3\u0152`, `\u00c3\u2019`, `\u00c3\u2122`, `\u00c3\u00a4`, `\u00c3\u00ab`, `\u00c3\u00af`, `\u00c3\u00b6`, `\u00c3\u00bc`, `\u00c3\u201e`, `\u00c3\u2039`, `\u00c3`, `\u00c3\u2013`, `\u00c3\u0153`), it replaces the leading `\u00c3` in all of those sequences with `\\u00ED` (`\u00ed`) and leaves the second byte behind (e.g., `\u00c3\u00b3` becomes `\u00ed\u00b3` instead of `\u00f3`, `\u00c3\u00b1` becomes `\u00ed\u00b1` instead of `\u00f1`), preventing every subsequent replacement from matching. It also corrupts legitimate uppercase `\u00c3` characters (for example in Portuguese words like `MA\u00c7\u00c3`) into `\u00ed`. Since `symbolText` is assigned to `translatedId`, which `handleSuggestionSelected` uses as the tile `label` when `autoFill` is empty, affected Global Symbols suggestions display and speak corrupted text.",
+      "file": "src/components/Board/SymbolSearch/SymbolSearch.component.js",
+      "line_hint": "fetchGlobalsymbolsSuggestions / fixEspecialCharacters (around line 226)",
+      "severity": "major",
+      "suggested_fix": "Match the two-character Latin-1 mojibake sequence `/\u00c3\\u00AD/g` instead of `/\u00c3/g` (or decode the UTF-8 byte sequence from Windows-1252/Latin-1 properly rather than chaining partial regexes), e.g.:\n\n```js\n.replace(/\u00c3\\u00AD/g, '\\u00ED') // Replace \u00ed\n```\n\nAlso move `fixEspecialCharacters` outside `data.forEach` so it is not recreated on every iteration, and ensure any single-character fallback does not match bare `\u00c3`.",
+      "title": "Unescaped bare `/\u00c3/g` replacement corrupts all subsequent accented characters and valid `\u00c3`",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "API.globalsymbolsPictogramsSearch returns an item with element.text containing mojibake like \"\u00c3\u00b3\" (or valid Portuguese \"MA\u00c7\u00c3\") -> fetchGlobalsymbolsSuggestions calls fixEspecialCharacters(element.text) -> the third chained call `.replace(/\u00c3/g, '\\u00ED')` replaces the bare \"\u00c3\" with \"\\u00ED\" (\"\u00ed\") before the subsequent 19 `.replace(...)` calls (e.g. `.replace(/\u00c3\u00b3/g, '\\u00F3')`, `.replace(/\u00c3\u00b1/g, '\\u00F1')`) -> \"\u00c3\u00b3\" becomes \"\u00ed\u00b3\" (and \"MA\u00c7\u00c3\" becomes \"MA\u00c7\u00ed\"), preventing subsequent patterns from matching -> corrupted symbolText is stored as `translatedId` and used by `handleSuggestionSelected` as the tile `label` when `autoFill` is empty.",
+      "_triage_reason": "Verified directly in the diff: `fixEspecialCharacters` uses `.replace(/\u00c3/g, '\\u00ED')` without the trailing soft-hyphen `\\u00AD` character, positioned before 19 other `\u00c3...` mojibake replacements, which corrupts all subsequent accented sequences as well as legitimate `\u00c3` characters in Global Symbols suggestion labels."
+    }
+  ],
+  "usage": {
+    "llm_calls": 3,
+    "est_input_tokens_flash": 14084,
+    "est_output_tokens_flash": 1027,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg10_core_pro",
+    "skeptic_dropped": 0
+  }
+}

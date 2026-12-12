@@ -1,0 +1,53 @@
+{
+  "case_id": "CTRL-12",
+  "pr_number": 2133,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "In `BoardContainer.handleLockClick`, `hasValidPinCode` (`typeof pinCode === 'string' && /^\\d{4}$/.test(pinCode)`) is computed, but the PIN lock branch still triggers on `if (pinLockEnabled && this.state.isLocked)` even when `hasValidPinCode` is `false`, opening `PinDialog` with `pinError: true`. Because `PinDialog` disables submission unless `value.length === 4` (and strips non-digits in `handleChange`) and `handlePinSubmit` uses strict equality (`this.state.pinAttempt === pinCode`), no entered 4-digit PIN can ever match a missing, empty, non-4-digit, non-numeric, or numeric (non-string) `pinCode` from persisted or synced `navigationSettings` (e.g., via `LOGIN_SUCCESS`). This permanently locks the user out of unlocking the board and accessing Settings. Furthermore, `handleLockNotify` uses a mismatched check (`pinLockEnabled && pinCode && pinCode.length === 4`) instead of `/^\\d{4}$/`.",
+      "file": "src/components/Board/Board.container.js",
+      "line_hint": "handleLockClick (lines 792-808), handleLockNotify (lines 944-954), and handlePinSubmit (lines 991-1017)",
+      "severity": "major",
+      "suggested_fix": "Use a single validation helper `hasValidPinCode = typeof pinCode === 'string' && /^\\d{4}$/.test(pinCode)` and require `pinLockEnabled && hasValidPinCode` (and `!quickUnlockActive`) in both `handleLockClick` and `handleLockNotify` before opening `PinDialog`. If `pinLockEnabled` is `true` without a valid 4-digit string `pinCode`, fall through to the standard unlock flow instead of trapping the user in an un-unlockable `PinDialog`.",
+      "title": "Missing or malformed persisted pinCode with pinLockEnabled=true causes permanent unlock lockout"
+    },
+    {
+      "explanation": "In `Navigation.component.js`, enabling `quickUnlockActive` sets `disabled={this.state.quickUnlockActive}` on the `pinLock` Switch and PIN `TextField`, but `toggleQuickUnlock` does not clear `pinLockEnabled` and `onSubmit` saves `pinLockEnabled: navigationSettings.pinLockEnabled && hasValidPinCode` without checking `!navigationSettings.quickUnlockActive`. If a user already has a valid PIN lock enabled and then turns on Quick Unlock, `pinLockEnabled` stays `true` while its toggle is disabled in the UI (preventing them from turning it off). On the board, `BoardContainer.handleLockNotify` sees `quickUnlockActive` and calls `this.handleLockClick()`, which checks `if (pinLockEnabled && this.state.isLocked)` first and still opens `PinDialog`, breaking single-click quick unlock.",
+      "file": "src/components/Settings/Navigation/Navigation.component.js",
+      "line_hint": "toggleQuickUnlock (lines 67-71), onSubmit (lines 120-130), and render (lines 296-315)",
+      "severity": "major",
+      "suggested_fix": "Clear `pinLockEnabled` when `quickUnlockActive` is enabled (e.g., in `toggleQuickUnlock` when turning on `quickUnlockActive` and in `onSubmit`: `pinLockEnabled: !navigationSettings.quickUnlockActive && Boolean(navigationSettings.pinLockEnabled && hasValidPinCode)`), and also guard `BoardContainer.handleLockClick` with `!quickUnlockActive` so persisted conflicting settings cannot block quick unlock.",
+      "title": "Enabling Quick Unlock while PIN lock is active leaves PIN lock enforced and its toggle disabled"
+    },
+    {
+      "explanation": "Neither the `TextField` in `PinDialog.js` nor the PIN `TextField` in `Navigation.component.js` has a `label`, `aria-label`, or `aria-labelledby` (only `placeholder=\"****\"`). In `Navigation.component.js`, the descriptive text is rendered in `<ListItemText primary={<FormattedMessage {...messages.pinCodeLabel} />} />` and is not programmatically associated with the `<input>` inside `<ListItemSecondaryAction>`. Screen readers focusing either PIN field will not announce an accessible name for the input.",
+      "file": "src/components/UI/PinDialog/PinDialog.js",
+      "line_hint": "PinDialog TextField (lines 100-132) and Navigation.component.js TextField (lines 324-377)",
+      "severity": "major",
+      "suggested_fix": "Pass `inputProps={{ ..., 'aria-label': intl.formatMessage(messages.title) }}` (or `aria-labelledby=\"pin-dialog-title\"`) on `PinDialog`'s `TextField`, and `inputProps={{ ..., 'aria-label': this.props.intl.formatMessage(messages.pinCodeLabel) }}` on `Navigation.component.js`'s PIN `TextField`.",
+      "title": "PIN TextField inputs lack accessible labels for screen readers"
+    },
+    {
+      "explanation": "Per the repository i18n workflow, every UI string and `aria-label` added to `*.messages.js` must also be added to `src/translations/src/cboard.json` so Crowdin extracts it for translation. This PR adds 5 new message definitions in `Navigation.messages.js` and 6 in `PinDialog.messages.js`, but `src/translations/src/cboard.json` was not updated, so these strings will not be extracted for non-English locales.",
+      "file": "src/components/UI/PinDialog/PinDialog.messages.js",
+      "line_hint": "All message keys in PinDialog.messages.js (lines 1-28) and Navigation.messages.js (lines 24-40, 119-122)",
+      "severity": "minor",
+      "suggested_fix": "Add the 11 new message entries from `PinDialog.messages.js` and `Navigation.messages.js` to `src/translations/src/cboard.json` and verify with `node scripts/check-messages.js`.",
+      "title": "New i18n messages are missing from src/translations/src/cboard.json"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 59245,
+    "est_output_tokens_flash": 3660,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 7,
+    "post_verifier_count": 4
+  }
+}

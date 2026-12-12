@@ -1,0 +1,112 @@
+{
+  "case_id": "INC-21",
+  "pr_number": 1106,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg4_sibling_hunt",
+  "findings": [
+    {
+      "explanation": "In `setAVoice`, `uris` is an array of strings produced by `voices.map(v => v.voiceURI)`, and the condition calls `uris.include(browserVoiceUri)` instead of `uris.includes(browserVoiceUri)`. Whenever `browserVoiceUri` is truthy and `browserVoiceLanguage === appLanguage`, this throws `TypeError: uris.include is not a function`. Because `setAVoice` executes inside `login()`'s `try` block after `dispatch(loginSuccess(loginData))`, the exception is caught by `catch (e)` and `login()` rejects with `'Unable to contact server. Try in a moment'` while leaving speech settings uninitialized.",
+      "file": "src/components/Account/Login/Login.actions.js",
+      "line_hint": "setAVoice (uris.include(browserVoiceUri))",
+      "severity": "major",
+      "suggested_fix": "Replace `uris.include(browserVoiceUri)` with `uris.includes(browserVoiceUri)`.",
+      "title": "Typo `uris.include` throws TypeError during login",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "uris.include is not a valid Array method (should be uris.includes) and throws a TypeError at runtime inside login(), breaking login and speech initialization. This line was newly added in setAVoice by the PR."
+    },
+    {
+      "explanation": "In `setAVoice`, `userVoiceLang` is computed as `voices.filter(voice => voice.voiceURI === userVoiceUri)[0]?.voiceURI`. When `userVoiceUri` is missing or does not match any voice on the current device/browser (a common cross-device scenario, and the exact fallback case the PR intends to handle), `userVoiceLang` is `undefined`. The next line immediately calls `userVoiceLang.substring(0, 2)` without optional chaining, throwing `TypeError: Cannot read properties of undefined (reading 'substring')`. Because this occurs inside `login()`'s `try` block after `loginSuccess`, `login()` rejects with a fake server-unreachable error and never reaches the `getVoiceURI` fallback.",
+      "file": "src/components/Account/Login/Login.actions.js",
+      "line_hint": "setAVoice (userVoiceLang.substring(0, 2))",
+      "severity": "major",
+      "suggested_fix": "Read the matched voice's `.lang` property with optional chaining before calling `substring`, e.g. `const matchedVoice = voices.find(voice => voice.voiceURI === userVoiceUri); const userVoiceLanguage = matchedVoice?.lang?.substring(0, 2);`.",
+      "title": "Uncaught TypeError when saved voiceURI is unavailable locally",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Calling userVoiceLang.substring(0, 2) without optional chaining throws a TypeError whenever userVoiceUri is missing or not found in voices, breaking login and preventing fallback voice selection. This logic was newly added in setAVoice by the PR."
+    },
+    {
+      "explanation": "`userVoiceLang` reads `[0]?.voiceURI` instead of `[0]?.lang`. `userVoiceLanguage` is therefore derived from the first two characters of the voice URI (e.g., `'Go'` from `'Google US English'`) rather than the voice's BCP-47 language code (e.g., `'en'`). As a result, `appLanguage === userVoiceLanguage` will almost always evaluate to `false` even when the saved API voice matches the user's language, preventing the saved voice (and its pitch/rate) from being applied.",
+      "file": "src/components/Account/Login/Login.actions.js",
+      "line_hint": "setAVoice (voices.filter(...)[0]?.voiceURI)",
+      "severity": "major",
+      "suggested_fix": "Use `.lang` from the matching voice object instead of `.voiceURI`: `const matchedVoice = voices.find(voice => voice.voiceURI === userVoiceUri); const userVoiceLanguage = matchedVoice?.lang?.substring(0, 2);`.",
+      "title": "Voice language comparison checks `voiceURI` prefix instead of `voice.lang`",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Reading [0]?.voiceURI instead of [0]?.lang causes userVoiceLanguage to be derived from the voice URI prefix rather than its language code, breaking language comparison and preventing saved voices from being applied. This logic was newly added in setAVoice by the PR."
+    },
+    {
+      "explanation": "In the base code, `changePitch` and `changeRate` were always dispatched if `loginData.settings.speech.pitch` / `.rate` existed. The PR moves `changePitch` and `changeRate` inside the `if (userVoiceUri && appLanguage === userVoiceLanguage && uris.includes(userVoiceUri))` branch. When the browser's existing voice is kept (branch 1) or when the fallback `getVoiceURI` voice is used (branch 3), `setAVoice` returns early and never restores the user's saved pitch and rate settings.",
+      "file": "src/components/Account/Login/Login.actions.js",
+      "line_hint": "setAVoice (changePitch / changeRate)",
+      "severity": "major",
+      "suggested_fix": "Dispatch `changePitch` and `changeRate` whenever `loginData.settings?.speech` has `pitch`/`rate`, independent of which voice selection branch succeeds.",
+      "title": "Saved speech pitch and rate are skipped when using browser or fallback voice",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Moving changePitch and changeRate inside the API-voice branch prevents saved pitch and rate from being restored when using the browser voice or fallback voice, whereas the base commit always dispatched them whenever loginData.settings.speech was truthy."
+    },
+    {
+      "explanation": "`setAVoice` uses optional chaining for `loginData.settings?.language?.lang`, indicating `loginData.settings` may be undefined, but accesses `loginData.settings.speech` without optional chaining. If `loginData.settings` is null or undefined, `loginData.settings.speech` throws a `TypeError` inside `login()`'s `try` block and causes `login()` to reject with the disconnected message after `loginSuccess`.",
+      "file": "src/components/Account/Login/Login.actions.js",
+      "line_hint": "setAVoice (if (loginData.settings.speech))",
+      "severity": "minor",
+      "suggested_fix": "Use optional chaining: `if (loginData.settings?.speech)`.",
+      "title": "Missing optional chaining on `loginData.settings.speech`",
+      "category": "bug",
+      "scope": "pre_existing",
+      "_triage_reason": "Accessing loginData.settings.speech without optional chaining can throw a TypeError inside login() if loginData.settings is null or undefined, but the exact same unguarded check (`if (loginData.settings.speech)`) already existed at line 75 in the base commit before this PR moved it into setAVoice."
+    },
+    {
+      "explanation": "`voices` is added to `LanguageContainer.propTypes` and mapped from `state.speech.voices` in `mapStateToProps`, but `this.props.voices` is never referenced anywhere in `LanguageContainer`.",
+      "file": "src/components/Settings/Language/Language.container.js",
+      "line_hint": "LanguageContainer.propTypes / mapStateToProps",
+      "severity": "minor",
+      "suggested_fix": "Remove the unused `voices` propType and `voices: state.speech.voices` mapping from `Language.container.js`.",
+      "title": "Unused `voices` prop added to LanguageContainer",
+      "category": "nit",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The added `voices` PropType and `mapStateToProps` entry in LanguageContainer are unused dead code rather than a runtime or functional defect, and both were added by this PR."
+    },
+    {
+      "explanation": "In `setAVoice`, line 33 uses optional chaining (`loginData.settings?.language?.lang`) to guard against `loginData.settings` being `undefined` or `null`, whereas line 51 checks `if (loginData.settings.speech)` without optional chaining. If `loginData.settings` is `undefined` or `null` (for example on a newly created or legacy user payload), evaluating `loginData.settings.speech` throws `TypeError: Cannot read properties of undefined (reading 'speech')` inside `login()`'s `try` block after `dispatch(loginSuccess(loginData))`, causing `login()` to reject with `'Unable to contact server. Try in a moment'`.",
+      "file": "src/components/Account/Login/Login.actions.js",
+      "line_hint": "setAVoice (if (loginData.settings.speech))",
+      "severity": "major",
+      "suggested_fix": "Use optional chaining on `loginData.settings?.speech` (e.g., `if (loginData.settings?.speech) { ... }`).",
+      "title": "Missing optional chaining on `loginData.settings.speech` in `setAVoice`",
+      "_source": "sibling_hunt",
+      "category": "bug",
+      "scope": "pre_existing",
+      "_triage_reason": "Evaluating `loginData.settings.speech` when `loginData.settings` is `undefined` or `null` throws a `TypeError` inside `login()`'s `try` block after `dispatch(loginSuccess(loginData))`, causing `login()` to reject, so it is a functional bug. However, the base commit already had `if (loginData.settings.speech)` directly after `dispatch(loginSuccess(loginData))` in the exact same `try/catch` block (base `Login.actions.js` lines 74-75), so the PR moved this check into `setAVoice` without introducing or worsening the defect."
+    },
+    {
+      "explanation": "`setAVoice` reads `const loginLanguage = loginData.settings?.language?.lang` and `const appLanguage = loginLanguage?.substring(0, 2)`, acknowledging that `loginLanguage` may be `undefined`, but never checks that `loginLanguage` is truthy before comparing languages or dispatching `changeVoice`. When `loginLanguage` is `undefined`: (1) if `voiceLang` is also `undefined`, `browserVoiceLanguage === appLanguage` evaluates `undefined === undefined` as `true` and dispatches `changeVoice(browserVoiceUri, undefined)`; (2) once `userVoiceLanguage` uses optional chaining, `appLanguage === userVoiceLanguage` similarly matches `undefined === undefined`; and (3) the fallback branch unconditionally calls `getVoiceURI(undefined, voices)` and dispatches `changeVoice(..., undefined)`. In the base code, `changeVoice` was only dispatched when `loginData.settings.language.lang` was truthy.",
+      "file": "src/components/Account/Login/Login.actions.js",
+      "line_hint": "setAVoice (const loginLanguage = loginData.settings?.language?.lang)",
+      "severity": "major",
+      "suggested_fix": "Guard on `loginLanguage` before running voice-language matching and fallback voice selection (e.g., `if (!loginLanguage) return;` after restoring pitch/rate, or skip `changeVoice` when `loginLanguage` is falsy).",
+      "title": "Missing `loginLanguage` guard allows `undefined === undefined` match and `changeVoice(..., undefined)`",
+      "_source": "sibling_hunt",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Comparing `undefined === undefined` for language matching and calling `getVoiceURI(undefined, voices)` / `changeVoice(..., undefined)` when `loginLanguage` is falsy is a functional speech/TTS bug. The entire `setAVoice` function and its unguarded language comparisons and fallback `changeVoice` dispatch were added by this PR, whereas the base commit guarded `changeVoice` with `loginData.settings.language.lang` being truthy."
+    }
+  ],
+  "usage": {
+    "llm_calls": 5,
+    "est_input_tokens_flash": 29110,
+    "est_output_tokens_flash": 3267,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg2b_posthoc_nits",
+    "sibling_candidate_count": 2,
+    "sibling_verified_count": 2
+  }
+}

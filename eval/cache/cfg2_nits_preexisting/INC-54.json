@@ -1,0 +1,38 @@
+{
+  "case_id": "INC-54",
+  "pr_number": 1104,
+  "kind": "incident",
+  "severity": "minor",
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [
+    {
+      "category": "bug",
+      "explanation": "Adding `position: absolute; top: 0; left: 0;` directly to `.Symbol` (which already has `width: 100%; height: 100%;`) takes `.Symbol` out of normal/flex layout flow in every context where it is rendered, not just inside `.Tile`. As seen in `Symbol.css` itself (`.LiveSymbolOutput__value > .Symbol` and `.SymbolOutput .scanner__focused`), `Symbol` is also used in the live symbol output bar and outside `.Tile`. Any parent container of `.Symbol` that relies on `.Symbol` for intrinsic sizing or lays out multiple `.Symbol` children sequentially (such as `.LiveSymbolOutput__value`) will collapse or have all `.Symbol` items stack on top of each other at `(0, 0)` of the nearest positioned ancestor.",
+      "file": "src/components/Board/Symbol/Symbol.css",
+      "line_hint": ".Symbol (lines 1-14) and .LiveSymbolOutput__value > .Symbol",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Scope `position: absolute; top: 0; left: 0;` to `.Tile .Symbol` (or specifically to fixed-grid tiles) instead of `.Symbol`, keeping `.Symbol` in normal flow for `.LiveSymbolOutput__value` and other non-Tile contexts.",
+      "title": "Global `position: absolute` on `.Symbol` breaks layout outside `.Tile` (e.g. `.LiveSymbolOutput__value`)"
+    },
+    {
+      "category": "bug",
+      "explanation": "Because `.Symbol` is now `position: absolute; top: 0; left: 0; width: 100%; height: 100%;`, it is positioned relative to `.Tile`'s padding box and ignores `.Tile`'s `padding: 10px 5px 0 5px;` in `Tile.css`. The newly added `.Tile .Symbol` rule only restores `padding-top` and `padding-bottom`, omitting the `5px` horizontal padding and instead setting percentage widths (`97%` on `.Symbol__image-container` and `95%` on `.Symbol__label`). As a result, `.Symbol textarea` has no horizontal padding against the tile edge, and on narrow tiles `2.5%` on each side of `.Symbol__label` is narrower than `.TileShape::before`'s `3px` focus/hover border, allowing text to touch or overlap the border. Also, `padding-top: var(--folder-flap-height)` (`14px`) is applied to all tiles rather than keeping `10px` on non-folder tiles.",
+      "file": "src/components/Board/Symbol/Symbol.css",
+      "line_hint": ".Tile .Symbol, .Symbol__image-container, .Symbol__label",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Add `padding-left: 5px; padding-right: 5px;` to `.Tile .Symbol` (matching `.Tile`'s horizontal padding) and keep `.Symbol__image-container` and `.Symbol__label` at `width: 100%` with `margin: 2px 0` / `4px 0` as before. Optionally keep `padding-top: 10px` on `.Tile .Symbol` and only apply `var(--folder-flap-height)` for folder tiles.",
+      "title": "`.Tile .Symbol` drops `.Tile`'s horizontal padding and relies on percentage widths"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 2399,
+    "est_output_tokens_flash": 690,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

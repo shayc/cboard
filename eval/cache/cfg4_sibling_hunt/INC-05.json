@@ -1,0 +1,45 @@
+{
+  "case_id": "INC-05",
+  "pr_number": 2214,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg4_sibling_hunt",
+  "findings": [
+    {
+      "explanation": "In `applyRemoteChangesToState`, when `API.getBoardsByIds(idsToFetch)` fails or returns an unexpected shape, the `catch` block logs the error and returns without throwing so that Phase 2 (`pushLocalChangesToApi`) still runs. Previously, `applyRemoteChangesToState` synchronously dispatched `updateBoard(board, true)` for every board in `boardsToUpdate` before any async calls, clearing their `PENDING` status and updating them to the newer remote version. With bulk fetching, a failed `getBoardsByIds` call leaves boards in `boardsToUpdate` un-updated in Redux. If any such board was also marked `PENDING` locally (meaning `remote.lastEdited > local.lastEdited` and remote should win under last-write-wins), `classifyBoardsForPush` (lines 665-676) does not check `remoteBoards` for `PENDING` entries, so `pushLocalChangesToApi` proceeds to push the stale local board via `API.updateBoard` and permanently overwrites the newer remote board on the server.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "applyRemoteChangesToState (catch block around lines 608-617) and classifyBoardsForPush (lines 665-676)",
+      "severity": "critical",
+      "suggested_fix": "Either skip `PENDING` boards in `classifyBoardsForPush` when the manifest entry is newer (`const remote = remoteBoardMap.get(b.id); if (remote && moment(remote.lastEdited).isAfter(b.lastEdited)) continue;`) so deferred PULL updates cannot be clobbered by PUSH, or rethrow from `applyRemoteChangesToState` on `getBoardsByIds` failure to abort the sync cycle before PUSH runs.",
+      "title": "Bulk-fetch failure in PULL lets PUSH overwrite newer remote boards with stale PENDING local edits",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "A bulk-fetch failure in PULL followed by PUSH silently overwrites newer remote boards with stale local PENDING edits (a real sync/data-loss defect, so 'bug'). At the base commit, applyRemoteChangesToState synchronously dispatched updateBoard(board, true) for every board in boardsToUpdate before any async calls (since getMyBoards returned full bodies), resetting them to SYNCED before PUSH ran; this PR introduced the async API.getBoardsByIds fetch and non-throwing catch return in applyRemoteChangesToState without guarding PENDING boards in classifyBoardsForPush, so the defect is 'introduced_by_pr'."
+    },
+    {
+      "explanation": "In `classifyBoardsForPush` Pass 2 (untracked boards, `src/components/Board/Board.actions.js`), any board without a `syncMeta` entry whose `b.lastEdited` is same or older than `remote.lastEdited` (`moment(b.lastEdited).isSameOrBefore(remote.lastEdited)`) is added to `boardsToGraduate` and marked `SYNC_STATUS.SYNCED`. At the base commit, `applyRemoteChangesToState` synchronously dispatched `updateBoard(board, true)` for every board in `boardsToUpdate` before `classifyBoardsForPush` ran, so untracked boards with `remote.lastEdited > b.lastEdited` were already updated with the remote body and assigned `SYNCED`. With bulk fetching in this PR, `applyRemoteChangesToState` catches `API.getBoardsByIds(idsToFetch)` failures and returns without throwing (allowing PUSH to run), and also skips boards omitted from `res.data` (`resolveBody` returns `null`). When that happens, an untracked board in `boardsToUpdate` remains un-updated in Redux with no `syncMeta` entry and a stale `b.lastEdited < remote.lastEdited`. Pass 2 still evaluates `moment(b.lastEdited).isSameOrBefore(remote.lastEdited)` as true and graduates the stale board to `SYNCED` without having pulled the newer remote body. If the user edits that board before the next sync, `lastEdited` bumps past `remote.lastEdited` and the stale local copy will overwrite the newer server board on the next sync.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "applyRemoteChangesToState catch block (lines 611-617) and classifyBoardsForPush Pass 2 (base lines 682-691 / head lines 705-714)",
+      "severity": "major",
+      "suggested_fix": "In Pass 2 of `classifyBoardsForPush`, skip untracked boards when the manifest entry is strictly newer (`if (remote && moment(remote.lastEdited).isAfter(b.lastEdited)) continue;`) before checking `isSameOrBefore` for graduation, so deferred PULL updates (whether from bulk-fetch failure or omitted IDs) are neither falsely graduated to `SYNCED` nor pushed to the server.",
+      "title": "Bulk-fetch failure or omitted ID in PULL causes Pass 2 of classifyBoardsForPush to graduate stale untracked boards as SYNCED",
+      "_source": "sibling_hunt",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "In the base commit, applyRemoteChangesToState synchronously dispatched updateBoard(board, true) for every board in boardsToUpdate before classifyBoardsForPush ran, so untracked boards with remote.lastEdited > b.lastEdited were already updated and marked SYNCED. This PR changes applyRemoteChangesToState to fetch bodies asynchronously via API.getBoardsByIds(idsToFetch), catching failures and returning without throwing (so PUSH still runs) and skipping IDs missing from res.data. When an untracked board's update is deferred or skipped in PULL, it remains in Redux with no syncMeta entry and a stale lastEdited, causing Pass 2 of classifyBoardsForPush to evaluate isSameOrBefore as true and falsely graduate the stale board to SYNCED, risking data loss if edited before the next sync. This is a real sync/data-loss defect introduced by the PR's new bulk-fetch deferral behavior."
+    }
+  ],
+  "usage": {
+    "llm_calls": 5,
+    "est_input_tokens_flash": 79051,
+    "est_output_tokens_flash": 1877,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg2b_posthoc_nits",
+    "sibling_candidate_count": 1,
+    "sibling_verified_count": 1
+  }
+}

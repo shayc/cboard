@@ -1,0 +1,69 @@
+{
+  "case_id": "INC-21",
+  "pr_number": 1106,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg11_targeted_callers",
+  "findings": [
+    {
+      "explanation": "In `setAVoice`, the check for an already-selected browser voice calls `uris.include(browserVoiceUri)` instead of `uris.includes(browserVoiceUri)`. `Array.prototype.include` does not exist in JavaScript, so whenever `browserVoiceUri` is set and `browserVoiceLanguage === appLanguage`, this throws `TypeError: uris.include is not a function`. Because `setAVoice` runs inside `login()`'s `try`/`catch` block after `loginSuccess` has already been dispatched, the `TypeError` is caught and causes `login()` to reject with `{ message: 'Unable to contact server. Try in a moment' }` while skipping voice setup.",
+      "file": "src/components/Account/Login/Login.actions.js",
+      "line_hint": "login -> setAVoice (uris.include)",
+      "severity": "major",
+      "suggested_fix": "Replace `uris.include(browserVoiceUri)` with `uris.includes(browserVoiceUri)`.",
+      "title": "Typo `uris.include` throws TypeError and aborts login voice setup",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "login() calls setAVoice({ loginData, dispatch, getState }) inside its try/catch -> when Redux state has browserVoiceUri set and browserVoiceLanguage === appLanguage, setAVoice evaluates `uris.include(browserVoiceUri)` -> throws `TypeError: uris.include is not a function` -> caught by login()'s catch block, rejecting login with `{ message: 'Unable to contact server. Try in a moment' }` and aborting voice setup.",
+      "_triage_reason": "Confirmed typo: Array.prototype has `includes`, not `include`. This throws a TypeError whenever the browser voice matches the login language, aborting voice setup and causing login() to reject."
+    },
+    {
+      "explanation": "In `setAVoice`, `userVoiceLang` is populated with `voices.filter(voice => voice.voiceURI === userVoiceUri)[0]?.voiceURI` instead of `?.lang`. A `voiceURI` is a platform/engine identifier (e.g., `\"Google US English\"` or `\"com.apple.ttsbundle...\"`), not a BCP-47 language tag. Comparing `userVoiceLang.substring(0, 2)` against `appLanguage` (the 2-letter language code from `loginLanguage`) therefore compares a language code to the first two characters of a URI and almost always evaluates to `false`. As a result, a valid saved API voice\u2014along with `pitch` and `rate`, which were moved inside this `if` block\u2014fails to be restored on login.",
+      "file": "src/components/Account/Login/Login.actions.js",
+      "line_hint": "login -> setAVoice (userVoiceLang lookup)",
+      "severity": "major",
+      "suggested_fix": "Read the voice's `lang` property instead of `voiceURI`, e.g. `const matchedVoice = voices.find(voice => voice.voiceURI === userVoiceUri); const userVoiceLang = matchedVoice?.lang;`.",
+      "title": "API voice language check reads `voiceURI` instead of `lang`",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "In setAVoice, when falling back to API stored voice (`if (loginData.settings.speech)`), `userVoiceLang` is assigned `voices.filter(voice => voice.voiceURI === userVoiceUri)[0]?.voiceURI` -> `userVoiceLanguage` takes `userVoiceLang.substring(0, 2)` (first 2 chars of the URI, not the voice's `lang` tag) -> `appLanguage === userVoiceLanguage` fails for matching voices -> saved API voiceURI, pitch, and rate are not restored.",
+      "_triage_reason": "Confirmed bug: `userVoiceLang` reads `.voiceURI` instead of `.lang`, so comparing `userVoiceLang.substring(0, 2)` to `appLanguage` compares a 2-letter language code against the prefix of a voiceURI identifier, breaking restoration of API voice, pitch, and rate."
+    },
+    {
+      "explanation": "In `setAVoice`, `userVoiceLang` is obtained with optional chaining (`[0]?.voiceURI`), so it is `undefined` when the user's saved `voiceURI` is not present in `voices` (or is missing). The very next line calls `userVoiceLang.substring(0, 2)` without optional chaining, which throws `TypeError: Cannot read properties of undefined (reading 'substring')`. This crashes out of `setAVoice` into `login()`'s `catch` block\u2014rejecting `login()` with the server-unreachable error and making the default-voice fallback (`dispatch(changeVoice(getVoiceURI(loginLanguage, voices), loginLanguage))`) unreachable whenever the saved voice is unavailable.",
+      "file": "src/components/Account/Login/Login.actions.js",
+      "line_hint": "login -> setAVoice (userVoiceLang.substring)",
+      "severity": "major",
+      "suggested_fix": "Guard with optional chaining (`const userVoiceLanguage = userVoiceLang?.substring(0, 2);`) or check `if (matchedVoice)` before accessing `substring`.",
+      "title": "Unguarded `userVoiceLang.substring(0, 2)` throws when saved voice is unavailable",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "In setAVoice, when `loginData.settings.speech` is truthy and `userVoiceUri` is missing or not found in `voices`, `voices.filter(voice => voice.voiceURI === userVoiceUri)[0]?.voiceURI` evaluates to `undefined` -> the next line executes `userVoiceLang.substring(0, 2)` without optional chaining -> throws `TypeError: Cannot read properties of undefined (reading 'substring')` -> caught by login()'s catch block, skipping the `getVoiceURI` fallback and rejecting login().",
+      "_triage_reason": "Confirmed crash: `userVoiceLang` uses optional chaining and can be `undefined` when the saved voice is absent from `voices`, but `userVoiceLang.substring(0, 2)` immediately dereferences it unguarded, throwing a TypeError and bypassing the default-voice fallback."
+    },
+    {
+      "explanation": "`setAVoice` uses optional chaining on `loginData.settings?.language?.lang`, acknowledging that `settings` or `language` may be `undefined`, but then accesses `loginData.settings.speech` without optional chaining (throwing a `TypeError` if `loginData.settings` is `undefined`). Additionally, if `loginLanguage` is `undefined`, `setAVoice` falls through to `dispatch(changeVoice(getVoiceURI(loginLanguage, voices), loginLanguage))`, passing `undefined` as the language to `changeVoice` (whereas the base code required `loginData.settings.language.lang` to be truthy before dispatching `changeVoice`), and `browserVoiceLanguage === appLanguage` evaluates to `true` when both are `undefined`.",
+      "file": "src/components/Account/Login/Login.actions.js",
+      "line_hint": "login -> setAVoice (loginLanguage / settings guards)",
+      "severity": "minor",
+      "suggested_fix": "Use `loginData.settings?.speech`, require `appLanguage` to be truthy before comparing `browserVoiceLanguage === appLanguage` or `appLanguage === userVoiceLanguage`, and guard the fallback `changeVoice` call so it only runs when `loginLanguage` is defined.",
+      "title": "Missing guards for `loginData.settings` and undefined `loginLanguage` in `setAVoice`",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "In setAVoice, `loginLanguage` is read via `loginData.settings?.language?.lang`: (1) if `loginData.settings` is `undefined`, `if (loginData.settings.speech)` throws `TypeError` when the browser-voice branch does not return; (2) if `loginLanguage` is `undefined` (e.g. `settings.language` missing), `browserVoiceLanguage === appLanguage` evaluates `undefined === undefined` as `true` when `voiceLang` is also `undefined`, or if it falls through, `dispatch(changeVoice(getVoiceURI(loginLanguage, voices), loginLanguage))` dispatches `changeVoice` with `undefined` language.",
+      "_triage_reason": "Confirmed missing guards: `loginData.settings.speech` lacks optional chaining despite `loginData.settings?.language?.lang` above it, and an `undefined` `loginLanguage` causes `undefined === undefined` in the browser-voice check or dispatches `changeVoice(getVoiceURI(undefined, voices), undefined)` in the newly added fallback."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 15692,
+    "est_output_tokens_flash": 1932,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg5_review_md",
+    "posthoc_dropped_fps": 0
+  }
+}

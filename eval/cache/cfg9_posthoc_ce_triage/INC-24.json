@@ -1,0 +1,81 @@
+{
+  "case_id": "INC-24",
+  "pr_number": 1014,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg9_posthoc_ce_triage",
+  "findings": [
+    {
+      "explanation": "The Axios response error interceptor handles 403 responses inside an `if` block and returns `undefined` instead of rejecting the promise. In Axios, returning a non-rejected value from a response error interceptor converts a failed HTTP request into a fulfilled promise resolving to `undefined`. Any non-403 error (400, 401, 404, 500, etc.) on Cboard APIs or third-party APIs using `this.axiosInstance` will resolve with `undefined` instead of entering callers' `.catch` / `catch` blocks\u2014causing callers like `createApiBoard` / `updateApiBoard` in `src/components/Board/Board.actions.js` to dispatch success actions with `undefined` or `getLanguage` in `src/api/api.js` to fail destructuring `undefined`.",
+      "file": "src/api/api.js",
+      "line_hint": "API constructor, lines 46-63",
+      "severity": "critical",
+      "suggested_fix": "Always return `Promise.reject(error)` at the end of the response error interceptor callback:\n```js\nthis.axiosInstance.interceptors.response.use(\n  response => response,\n  error => {\n    if (\n      error.response &&\n      error.response.status === 403 &&\n      ...\n    ) {\n      ...\n    }\n    return Promise.reject(error);\n  }\n);\n```",
+      "title": "Axios response error interceptor swallows errors instead of rejecting",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "Any non-403 HTTP error (e.g., 400, 401, 404, 500) on a request through `this.axiosInstance` enters the response error interceptor at `src/api/api.js` (diff lines 46-63). Because `error.response.status === 403` is false, the `if` block is skipped and the callback returns `undefined` instead of `Promise.reject(error)`. Axios converts the rejected error into a resolved promise with value `undefined`, causing callers like `getLanguage` (`src/api/api.js` line 48) to throw on destructuring `undefined` and `createApiBoard`/`updateApiBoard` (`src/components/Board/Board.actions.js` lines 325-348) to enter `.then(res => ...)` and dispatch success actions with `undefined` instead of entering `.catch(...)`.",
+      "_triage_reason": "Verified in `src/api/api.js`: the Axios response error interceptor callback has no `return Promise.reject(error)` statement, so all non-403 error responses resolve to `undefined` instead of rejecting."
+    },
+    {
+      "explanation": "The interceptor accesses `error.response.status` and `error.config.baseURL` without checking that `error.response` and `error.config` are defined. When the device is offline or a network/timeout error occurs, Axios produces an error object with `error.response === undefined`, causing `error.response.status` to throw a `TypeError` (`Cannot read property 'status' of undefined`) on every offline or failed-network request, masking the original Axios error.",
+      "file": "src/api/api.js",
+      "line_hint": "API constructor, lines 49-52",
+      "severity": "major",
+      "suggested_fix": "Guard `error.response` and `error.config` before reading nested properties:\n```js\nif (\n  error.response &&\n  error.response.status === 403 &&\n  error.config &&\n  ...\n)\n```",
+      "title": "Unguarded error.response.status throws TypeError on offline/network errors",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "When the device is offline or a network/timeout error occurs, Axios passes an `error` object with `error.response === undefined` to the response error interceptor at `src/api/api.js` (diff lines 48-51). Evaluating `error.response.status === 403` immediately throws `TypeError` (`Cannot read property 'status' of undefined`), masking the original Axios network error on every offline or failed-network request.",
+      "_triage_reason": "Verified in `src/api/api.js`: `error.response.status` and `error.config.baseURL` are accessed without checking that `error.response` and `error.config` are defined."
+    },
+    {
+      "explanation": "`src/history.js` creates a `createBrowserHistory()` instance, and on 403 the interceptor calls `history.push('/login-signup/')` followed by `window.location.reload()`. On packaged Cordova apps (Android/iOS) running over the `file://` protocol, `createBrowserHistory().push('/login-signup/')` rewrites the location from `file:///.../index.html` to `file:///login-signup/`. Calling `window.location.reload()` then attempts to load a non-existent `file:///login-signup/` path from disk, breaking the WebView with a file-not-found / blank screen. Additionally, `src/history.js` is not passed to React Router, so pushing to it before reloading serves no SPA routing purpose.",
+      "file": "src/api/api.js",
+      "line_hint": "API constructor, lines 59-60 (and src/history.js)",
+      "severity": "critical",
+      "suggested_fix": "Avoid `createBrowserHistory().push('/login-signup/')` combined with `window.location.reload()` on packaged/Cordova apps. Dispatch `logout()` and let React Router handle redirection cleanly (using a router-connected history or hash-based route on `file://` apps) without reloading a rewritten `file://` URL.",
+      "title": "history.push('/login-signup/') + window.location.reload() breaks Cordova file:// apps",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "In packaged Cordova apps running on `file://`, a 403 response from the API executes `history.push('/login-signup/')` (`src/history.js` creates `createBrowserHistory()`, `src/api/api.js` diff line 59) followed by `window.location.reload()` (diff line 60). `createBrowserHistory().push('/login-signup/')` rewrites the WebView URL from `file:///.../index.html` to `file:///login-signup/`, and `window.location.reload()` then attempts to load the non-existent `file:///login-signup/` path from disk, breaking the app with a file-not-found / blank screen.",
+      "_triage_reason": "Verified in `src/history.js` and `src/api/api.js`: using `createBrowserHistory().push('/login-signup/')` with `window.location.reload()` breaks `file://`-hosted Cordova WebViews."
+    },
+    {
+      "explanation": "`this.axiosInstance` is initialized with `baseURL: BASE_URL`, so Axios sets `error.config.baseURL` to `BASE_URL` on every request made through `this.axiosInstance`\u2014even when an absolute third-party URL is passed, such as `getAzureVoices()` (`AZURE_VOICES_BASE_PATH_API`), `arasaacPictogramsSearch()` (`ARASAAC_BASE_PATH_API`), `tawasolPictogramsSearch()`, and `globalsymbolsPictogramsSearch()`. If Azure TTS or a symbol search API returns HTTP 403 (e.g., expired subscription key or rate limit), `error.config.baseURL === BASE_URL` evaluates to `true`, forcibly logging the user out of Cboard and reloading the app instead of returning the `[]` fallback.",
+      "file": "src/api/api.js",
+      "line_hint": "API constructor, lines 50-52",
+      "severity": "major",
+      "suggested_fix": "Determine whether the request targeted the Cboard API by checking the request URL (e.g., verifying `error.config.url` is relative or starts with `BASE_URL`, rather than checking `error.config.baseURL === BASE_URL`), or use a separate Axios instance for third-party APIs.",
+      "title": "403 from third-party APIs (Azure TTS, ARASAAC, GlobalSymbols) triggers Cboard logout",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "`this.axiosInstance` is created with `baseURL: BASE_URL` (`src/api/api.js` lines 40-43), so Axios sets `error.config.baseURL = BASE_URL` on all requests made through it, including absolute third-party URLs in `getAzureVoices()` (`AZURE_VOICES_BASE_PATH_API`, line 64), `arasaacPictogramsSearch()` (`ARASAAC_BASE_PATH_API`, line 79), `tawasolPictogramsSearch()` (`TAWASOL_BASE_PATH_API`, line 92), and `globalsymbolsPictogramsSearch()` (`GLOBALSYMBOLS_BASE_PATH_API`, line 112). If any of those third-party APIs returns HTTP 403, `error.response.status === 403 && error.config.baseURL === BASE_URL` (diff lines 50-51) evaluates to `true` and executes `getStore().dispatch(logout())` and `window.location.reload()` instead of returning the `[]` fallback.",
+      "_triage_reason": "Verified in `src/api/api.js`: Axios preserves `config.baseURL` from instance defaults even when an absolute third-party URL is passed, so `error.config.baseURL === BASE_URL` matches third-party 403 errors and logs the user out."
+    },
+    {
+      "explanation": "When `isAndroid()` is true, the 403 handler calls `window.plugins.googleplus.disconnect(...)` without verifying that `window.plugins` or `window.plugins.googleplus` exists. If the Cordova GooglePlus plugin is not present or not initialized, accessing `window.plugins.googleplus` throws a `TypeError` before `getStore().dispatch(logout())` and navigation execute, leaving the user stuck in an invalid authenticated state.",
+      "file": "src/api/api.js",
+      "line_hint": "API constructor, lines 53-57",
+      "severity": "major",
+      "suggested_fix": "Guard against missing plugin globals before calling `disconnect`:\n```js\nif (\n  isAndroid() &&\n  window.plugins &&\n  window.plugins.googleplus\n) {\n  window.plugins.googleplus.disconnect(function(msg) {\n    console.log('disconnect msg' + msg);\n  });\n}\n```",
+      "title": "Unguarded window.plugins.googleplus.disconnect throws if plugin is missing",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "When `isAndroid()` is true and a 403 response triggers the interceptor at `src/api/api.js` (diff lines 53-57), `window.plugins.googleplus.disconnect(...)` is called without checking `window.plugins` or `window.plugins.googleplus`. If the Cordova GooglePlus plugin is absent or not yet initialized, accessing `window.plugins.googleplus` throws a `TypeError` before `getStore().dispatch(logout())` and redirection run (diff lines 58-60), leaving the user logged in with an invalid session.",
+      "_triage_reason": "Verified in `src/api/api.js`: `window.plugins.googleplus.disconnect` is accessed without guarding `window.plugins && window.plugins.googleplus`, which throws before `logout()` runs if the plugin global is missing."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 19064,
+    "est_output_tokens_flash": 2483,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg5_review_md",
+    "posthoc_dropped_fps": 0
+  }
+}

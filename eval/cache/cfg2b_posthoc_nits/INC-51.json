@@ -1,0 +1,31 @@
+{
+  "case_id": "INC-51",
+  "pr_number": 1672,
+  "kind": "incident",
+  "severity": "minor",
+  "config_id": "cfg2b_posthoc_nits",
+  "findings": [
+    {
+      "explanation": "In `Navigation`, state is initialized from `props.navigationSettings` (which uses the key `quietBuilderMode`), and `toggleQuietBuilderMode` toggles `this.state.quietBuilderMode`. However, the `<Switch>` renders with `checked={this.state.enableQuietBuilderMode}`, which is always `undefined`. As a result, the Switch renders as uncontrolled and always starts unchecked even when `quietBuilderMode` is `true` in saved settings, causing its visual state to be inverted or out of sync with the actual `quietBuilderMode` value saved on submit. In addition, for existing users whose persisted `navigationSettings` does not yet contain `quietBuilderMode`, `this.state.quietBuilderMode` will also be `undefined` until toggled, so a `|| false` fallback (matching `liveMode` and `improvePhraseActive`) is needed to keep the Switch controlled.",
+      "file": "src/components/Settings/Navigation/Navigation.component.js",
+      "line_hint": "L285-L300 (render, Switch checked prop)",
+      "severity": "major",
+      "suggested_fix": "Bind the Switch's `checked` prop to `this.state.quietBuilderMode || false`:\n\n```jsx\n<Switch\n  checked={this.state.quietBuilderMode || false}\n  onChange={this.toggleQuietBuilderMode}\n  value=\"active\"\n  color=\"secondary\"\n/>\n```",
+      "title": "Quiet Builder mode Switch reads wrong state key (`enableQuietBuilderMode` instead of `quietBuilderMode`)",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR added the Quiet Builder mode Switch in Navigation.component.js with `checked={this.state.enableQuietBuilderMode}`, whereas `toggleQuietBuilderMode` updates `this.state.quietBuilderMode` and `App.reducer.js` / `Board.container.js` read `navigationSettings.quietBuilderMode`. Because `enableQuietBuilderMode` is always `undefined`, the Switch is uncontrolled and does not reflect or stay in sync with the saved `quietBuilderMode` setting (a functional UI/settings bug), and the defect was directly introduced by the PR's added lines."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 17634,
+    "est_output_tokens_flash": 507,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg0_baseline"
+  }
+}

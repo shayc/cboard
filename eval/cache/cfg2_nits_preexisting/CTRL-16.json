@@ -1,0 +1,58 @@
+{
+  "case_id": "CTRL-16",
+  "pr_number": 2017,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [
+    {
+      "category": "bug",
+      "explanation": "`isRetryableError` unconditionally accesses `error.message.toLowerCase()` inside the `catch (err)` block. If `elevenLabsSynthesizer.synthesizeSpeechElevenLabs` rejects with a non-Error value (such as a string or `undefined`) or an error object without a string `message`, `error.message.toLowerCase()` throws an uncaught `TypeError`. Because `SpeechProvider.actions.js` calls `tts.speak(...)` without `.catch()`, this causes an unhandled promise rejection: `clearTimeout(speakAlertTimeoutId)` is skipped (triggering `cloudSpeakError` after 5s), `onend({ error: true })` is never called (leaving Redux `isSpeaking` stuck at `true`), and the local voice fallback is bypassed.",
+      "file": "src/providers/SpeechProvider/tts.js",
+      "line_hint": "tts.speak (lines 290-305 in head)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Safely coerce the error message before calling `.toLowerCase()`, e.g.: `const message = (typeof error?.message === 'string' ? error.message : String(error || '')).toLowerCase();`",
+      "title": "`isRetryableError` crashes on errors without a string `message` property"
+    },
+    {
+      "category": "bug",
+      "explanation": "`tts.cancel()` pauses `audioElement`, clears `speakQueue`, and calls `synth.cancel()`, but does not cancel or invalidate in-flight `speak()` execution. With the added `await delay(backoffMs)` sleeps (600ms + 1200ms), up to three sequential `synthesizeSpeechElevenLabs` calls, and `await this.getVoices()` for fallback, calling `cancel()` while a retry or fallback is pending will not prevent subsequent retry network requests, `playQueue()`, or fallback `synth.speak(msg)` from running and invoking `onend` after the user cancelled speech.",
+      "file": "src/providers/SpeechProvider/tts.js",
+      "line_hint": "tts.speak retry loop and fallback (lines 308-378 in head)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Maintain a request/cancellation counter incremented in `tts.cancel()` (and optionally on new `speak()` calls), and check it after each `await` (`delay`, `synthesizeSpeechElevenLabs`, and `this.getVoices`) to exit early and clear `speakAlertTimeoutId` without queueing audio or calling `synth.speak`.",
+      "title": "Retry delays and fallback continue executing after `tts.cancel()`"
+    },
+    {
+      "category": "bug",
+      "explanation": "`setCloudSpeakAlertTimeout()` schedules a 5000ms timer (`REASONABLE_TIME_TO_AWAIT` in `SpeechProvider.actions.js`) before the retry loop begins, and `clearTimeout(speakAlertTimeoutId)` is only run after a successful synthesis or after all retries finish. With 1800ms of exponential backoff delays plus up to three API calls (which may time out) and `await this.getVoices()`, total elapsed time can exceed 5000ms and show the `cloudSpeakError` notification prematurely even when a retry or local voice fallback succeeds.",
+      "file": "src/providers/SpeechProvider/tts.js",
+      "line_hint": "tts.speak speakAlertTimeoutId handling (lines 287-340 in head)",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Account for retry/fallback duration or clear/re-arm the alert timeout appropriately across retry attempts (and ensure `tts.cancel()` also clears pending alert timeouts if managed locally).",
+      "title": "`cloudSpeakError` timeout can fire prematurely during ElevenLabs retries or fallback"
+    },
+    {
+      "category": "bug",
+      "explanation": "`platformVoices.find(v => v.lang && v.lang.substring(0, 2) === voice.lang.substring(0, 2))` performs a case-sensitive check on only the first two characters. It can fail on differing locale casing (e.g., `en-US` vs `EN_US`), select a different regional dialect when a non-matching region appears first in `platformVoices` (e.g., `en-AU` instead of `en-US`), and falsely match unrelated 3-letter ISO 639-2 language codes that share the same two-letter prefix (e.g., `fi` vs `fil`).",
+      "file": "src/providers/SpeechProvider/tts.js",
+      "line_hint": "tts.speak fallbackVoice lookup (lines 354-358 in head)",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Normalize language tags (e.g., replacing `_` with `-` and lowercasing), prefer an exact normalized locale match first, and otherwise match on the full primary language subtag (`tag.split(/[-_]/)[0].toLowerCase()`).",
+      "title": "Fallback voice matching ignores exact locale preference, casing, and 3-letter language codes"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 4876,
+    "est_output_tokens_flash": 1093,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

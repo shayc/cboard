@@ -1,0 +1,48 @@
+{
+  "case_id": "INC-36",
+  "pr_number": 1526,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [
+    {
+      "category": "bug",
+      "explanation": "The PR removes the local `arasaacDB.getImageById(keyPath)` lookup (`getSrc`) from `fetchArasaacImageUrl` and unconditionally calls `API.arasaacPictogramsGetImageUrl(suggestionImageReq)` with no `try/catch` or offline fallback. When the device is offline\u2014the primary scenario for the offline ARASAAC zip\u2014the network request will reject (or if `arasaacPictogramsGetImageUrl` returns `null`/`undefined`, `imageArasaacUrl.length` will throw a `TypeError`), causing `handleSuggestionSelected` to fail before `onChange` and `onClose` are invoked. Consequently, users cannot select any offline ARASAAC symbol without internet access. Additionally, if `imageArasaacUrl` is `''`, returning `suggestionImageReq` (`${suggestion.src}&url=true`) produces a JSON metadata endpoint URL rather than an image URL (`suggestion.src`).",
+      "file": "src/components/Board/SymbolSearch/SymbolSearch.component.js",
+      "line_hint": "handleSuggestionSelected / fetchArasaacImageUrl (L270-L276)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Wrap `API.arasaacPictogramsGetImageUrl(suggestionImageReq)` in `try/catch`, check `typeof imageArasaacUrl === 'string' && imageArasaacUrl.length > 0`, and on error or empty response fall back to `suggestion.src` (without `&url=true`) or read from `arasaacDB` when `suggestion.keyPath` is present so `onChange` and `onClose` always execute offline.",
+      "title": "Offline ARASAAC zip symbol selection fails when offline due to unguarded API call"
+    },
+    {
+      "category": "nit",
+      "explanation": "`image` is destructured from `props` (while `useEffect` still reads `props.image`), and `image={src}` is placed on `<div className={symbolClassName} image={src} {...other}>`. `image` is not a standard HTML attribute on `<div>`, causing the resolved `src` (including `blob:` URLs) to be rendered as a spurious DOM attribute on every Symbol container.",
+      "file": "src/components/Board/Symbol/Symbol.js",
+      "line_hint": "Symbol (L36, L79)",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Remove `image={src}` from the `<div>` element while keeping `image` excluded from `...other` (and reference `image` instead of `props.image` in `useEffect` if desired).",
+      "title": "Spurious `image` attribute rendered on Symbol wrapper `<div>`"
+    },
+    {
+      "category": "bug",
+      "explanation": "Previously `keyword.toLowerCase()` was inside the `keyword ? ... : []` ternary. Moving `const lowerCaseKeyword = keyword.toLowerCase()` above the ternary bypasses the falsy check, so calling `getImagesByKeyword` with `undefined` or `null` from JavaScript callers will throw a `TypeError` instead of returning `[]`.",
+      "file": "src/idb/arasaac/arasaacdb.ts",
+      "line_hint": "getImagesByKeyword (L80-L84)",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Return early when `!keyword` (e.g., `if (!keyword) return [];`) before calling `keyword.toLowerCase()`.",
+      "title": "`keyword.toLowerCase()` called before falsy guard in `getImagesByKeyword`"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 6933,
+    "est_output_tokens_flash": 755,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

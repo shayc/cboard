@@ -1,0 +1,64 @@
+{
+  "case_id": "INC-24",
+  "pr_number": 1014,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg2b_posthoc_nits",
+  "findings": [
+    {
+      "explanation": "In the new Axios response error interceptor in `src/api/api.js`, there are two severe defects:\n\n1. **Crash on network/offline errors (`error.response` is `undefined`)**: When a request fails due to being offline, a timeout, or a network error, Axios provides an `error` without `error.response`. Evaluating `error.response.status === 403` unconditionally throws a `TypeError` (`Cannot read property 'status' of undefined`).\n2. **Swallowing all non-403 HTTP errors**: When `error.response.status !== 403` (e.g., 400, 401, 404, 500) or `error.config.baseURL !== BASE_URL`, the error callback falls off the end and returns `undefined` instead of `Promise.reject(error)`. In Axios, returning a non-rejected value from a response error interceptor converts the rejected promise into a *resolved* promise with `undefined`. Callers expecting rejection (such as `createBoard`, `updateBoard`, and `deleteBoard` in `Board.actions.js`) will execute their `.then(res => ...)` success handlers with `res === undefined` and dispatch `*_SUCCESS` actions instead of handling the failure, while callers destructuring `{ status, data }` (such as `getLanguage`, `getAzureVoices`, and `arasaacPictogramsSearch`) will throw a `TypeError` on `undefined`.",
+      "file": "src/api/api.js",
+      "line_hint": "API constructor (this.axiosInstance.interceptors.response.use)",
+      "severity": "critical",
+      "suggested_fix": "Guard against missing `error.response` / `error.config` and always re-reject the error when not handled:\n```js\nthis.axiosInstance.interceptors.response.use(\n  response => response,\n  error => {\n    if (\n      error.response &&\n      error.response.status === 403 &&\n      error.config &&\n      error.config.baseURL === BASE_URL\n    ) {\n      // handle 403\n    }\n    return Promise.reject(error);\n  }\n);\n```",
+      "title": "Response error interceptor crashes on offline/network errors and resolves non-403 errors as undefined",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The new Axios response error interceptor added in src/api/api.js dereferences error.response.status without guarding against undefined error.response (crashing on network/offline errors) and fails to return Promise.reject(error) for non-403 or mismatched-baseURL errors, resolving rejected requests as undefined. Both defects are behavioral bugs introduced directly by the PR's new interceptor."
+    },
+    {
+      "explanation": "On a 403 response, the interceptor dispatches `logout()`, calls `history.push('/login-signup/')` using a standalone `createBrowserHistory()` instance (`src/history.js`), and immediately calls `window.location.reload()`:\n\n1. **Breaks packaged/offline apps (`file://` / `app://localhost`)**: Cboard ships Cordova/Electron apps loaded from `file://` or `app://localhost` where there is no SPA server fallback for `/login-signup/`. Pushing `/login-signup/` via `createBrowserHistory()` and calling `window.location.reload()` attempts to load a non-existent path (e.g., `file:///login-signup/`), resulting in a blank/error screen where the user cannot communicate.\n2. **Detached history & `redux-persist` race / reload loop**: `src/history.js` creates a separate `createBrowserHistory()` not wired into the app's router, and calling `window.location.reload()` synchronously right after `getStore().dispatch(logout())` can reload the page before `redux-persist` flushes the cleared `userData`/`authToken` to storage. On reload, the app can rehydrate the expired token, trigger another 403 on startup, and enter a reload loop.",
+      "file": "src/api/api.js",
+      "line_hint": "API constructor (history.push('/login-signup/') and window.location.reload())",
+      "severity": "critical",
+      "suggested_fix": "Remove `window.location.reload()` and the detached `src/history.js` reload flow. Dispatch `logout()` (or a session-expired action) and handle navigation via the app's existing router/auth state so both web and Cordova (`file://` / hash routing) transition cleanly without reloading the document or racing `redux-persist`.",
+      "title": "history.push('/login-signup/') + window.location.reload() breaks packaged apps and can cause reload loops",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR introduces src/history.js (a detached createBrowserHistory instance) and calls history.push('/login-signup/') followed synchronously by window.location.reload() in src/api/api.js. This breaks packaged Cordova/Electron apps running on file:// or app://localhost and races with redux-persist flushing logout state, which are functional/platform bugs introduced by this PR."
+    },
+    {
+      "explanation": "`this.axiosInstance` is created with `baseURL: BASE_URL`, and `API` uses that same instance for third-party endpoints (`getAzureVoices`, `arasaacPictogramsSearch`, `tawasolPictogramsSearch`, `globalsymbolsPictogramsSearch`) by passing absolute `https://...` URLs. In Axios, passing an absolute `url` does not clear `config.baseURL` \u2014 `error.config.baseURL` remains `BASE_URL`. Consequently, if Azure Speech or any third-party symbol search API returns HTTP 403 (e.g., expired/rate-limited Azure subscription key), `error.config.baseURL === BASE_URL` still evaluates to `true`, unexpectedly logging the user out and redirecting away from their communication board.",
+      "file": "src/api/api.js",
+      "line_hint": "API constructor (error.config.baseURL === BASE_URL)",
+      "severity": "major",
+      "suggested_fix": "Use a separate Axios instance without `baseURL: BASE_URL` for third-party APIs, or verify that the resolved request URL actually targets `BASE_URL` (e.g., checking `!isAbsoluteUrl(error.config.url)` or `error.config.url.startsWith(BASE_URL)`).",
+      "title": "403 responses from Azure TTS or external symbol APIs trigger logout because error.config.baseURL remains BASE_URL",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The new interceptor added in src/api/api.js relies on error.config.baseURL === BASE_URL to identify first-party API errors, but this.axiosInstance also calls external APIs (Azure Speech, ARASAAC, Tawasol, GlobalSymbols) with absolute URLs while retaining baseURL: BASE_URL on error.config. A 403 from an external service will therefore erroneously log the user out. This is a functional bug introduced by the PR's interceptor logic."
+    },
+    {
+      "explanation": "When `isAndroid()` is true, the interceptor calls `window.plugins.googleplus.disconnect(...)` without checking whether `window.plugins` or `window.plugins.googleplus` is defined, and then immediately executes `window.location.reload()` without waiting for the asynchronous `disconnect` callback. If `window.plugins.googleplus` is unavailable, a `TypeError` is thrown before `getStore().dispatch(logout())` runs; otherwise, reloading the page immediately interrupts the asynchronous disconnect call.",
+      "file": "src/api/api.js",
+      "line_hint": "API constructor (window.plugins.googleplus.disconnect)",
+      "severity": "major",
+      "suggested_fix": "Guard `window.plugins && window.plugins.googleplus && window.plugins.googleplus.disconnect` (or handle inside a `try/catch`) and avoid calling `window.location.reload()` synchronously before asynchronous cleanup completes.",
+      "title": "Unguarded window.plugins.googleplus.disconnect call and race with synchronous reload on Android",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The new interceptor added in src/api/api.js calls window.plugins.googleplus.disconnect(...) on Android without guarding whether window.plugins or window.plugins.googleplus exists (risking a TypeError before logout() runs) and synchronously calls window.location.reload() before the asynchronous disconnect callback completes. These are runtime/async defects introduced by this PR."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 14575,
+    "est_output_tokens_flash": 1956,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg0_baseline"
+  }
+}

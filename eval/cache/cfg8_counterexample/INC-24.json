@@ -1,0 +1,66 @@
+{
+  "case_id": "INC-24",
+  "pr_number": 1014,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg8_counterexample",
+  "findings": [
+    {
+      "explanation": "The Axios response error interceptor in `API` has no `return Promise.reject(error)` statement. In Axios, returning anything other than a rejected promise (including implicitly returning `undefined`) from a response error handler turns the HTTP/network failure into a resolved promise with value `undefined`. As a result, all failed API calls either enter `.then()` handlers with `res === undefined` (for example, `createApiBoard` and `updateApiBoard` in `src/components/Board/Board.actions.js` will dispatch success actions with `undefined` instead of entering `.catch()`) or throw a `TypeError` when destructuring `undefined` (e.g., `const { status, data } = await this.axiosInstance.get(...)` in `getLanguage`). Even on a 403 response, the caller's `.then()` path runs with `undefined` while `logout()` and `reload()` execute.",
+      "failure_trace": "1. A user triggers `upsertApiBoard(boardData)` -> `createApiBoard(boardData)` (`src/components/Board/Board.actions.js:325`), and the API returns HTTP 500 or 400 (or any non-403 error).\n2. Axios invokes the response error interceptor at `src/api/api.js:48-62`. The `status === 403` condition is false, and the callback finishes without `return Promise.reject(error)`.\n3. Axios resolves `this.axiosInstance.post(...)` to `undefined` instead of rejecting, so `createApiBoard` executes `.then(res => dispatch(createApiBoardSuccess(undefined, boardId)))` instead of `.catch(...)`, falsely reporting success and corrupting board state.",
+      "file": "src/api/api.js",
+      "line_hint": "API constructor response interceptor (lines 46-63)",
+      "severity": "critical",
+      "suggested_fix": "Return `Promise.reject(error)` at the end of the response error interceptor callback:\n```js\nthis.axiosInstance.interceptors.response.use(\n  response => response,\n  error => {\n    if (\n      error &&\n      error.response &&\n      error.response.status === 403 &&\n      ...\n    ) {\n      ...\n    }\n    return Promise.reject(error);\n  }\n);\n```",
+      "title": "Axios response error interceptor swallows all errors by omitting Promise.reject(error)",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Omitting `return Promise.reject(error)` in the newly added Axios response error interceptor causes failed requests to resolve with `undefined` instead of rejecting, breaking error handling and corrupting state. This interceptor was added by this PR in `src/api/api.js`."
+    },
+    {
+      "explanation": "The interceptor directly reads `error.response.status` without checking if `error.response` (or `error.config`) is defined. In Axios, offline requests, connection refusals, DNS failures, timeouts, and CORS errors produce an error object where `error.response` is `undefined`. Accessing `error.response.status` throws a `TypeError`, replacing the original Axios network error with an unexpected property-access exception across an offline-first app.",
+      "failure_trace": "1. User is offline (or experiences a request timeout/network failure) and triggers any request on `this.axiosInstance` (e.g., `getApiObjects()`, `getLanguage()`, or `getAzureVoices()`).\n2. Axios invokes the response error interceptor (`src/api/api.js:48-52`) with `error.response === undefined`.\n3. `error.response.status === 403` at `src/api/api.js:50` throws `TypeError: Cannot read property 'status' of undefined`, masking the Axios network error.",
+      "file": "src/api/api.js",
+      "line_hint": "API constructor response interceptor (lines 49-52)",
+      "severity": "critical",
+      "suggested_fix": "Guard `error`, `error.response`, and `error.config` before reading nested properties:\n```js\nif (\n  error &&\n  error.response &&\n  error.response.status === 403 &&\n  error.config &&\n  ...\n)\n```",
+      "title": "Uncaught TypeError on error.response.status when offline or on network errors",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Reading `error.response.status` without guarding `error.response` throws an uncaught `TypeError` on offline/network errors where `error.response` is undefined. This interceptor logic was added by this PR in `src/api/api.js`."
+    },
+    {
+      "explanation": "`this.axiosInstance` is created with `baseURL: BASE_URL` (`src/api/api.js:40-43`), and external API methods on `API` \u2014 `getAzureVoices()` (`AZURE_VOICES_BASE_PATH_API`), `arasaacPictogramsSearch()` (`ARASAAC_BASE_PATH_API`), `tawasolPictogramsSearch()` (`TAWASOL_BASE_PATH_API`), and `globalsymbolsPictogramsSearch()` (`GLOBALSYMBOLS_BASE_PATH_API`) \u2014 all invoke `this.axiosInstance.get(absoluteExternalUrl)` without overriding `baseURL`. In Axios (`^0.21.1`), `config.baseURL` still holds the instance default `BASE_URL` even when `config.url` is an absolute URL. Consequently, `error.config.baseURL === BASE_URL` evaluates to `true` for external requests too, so a 403 from Azure Speech or a pictogram search API logs the user out and reloads the app.",
+      "failure_trace": "1. `API` calls `this.axiosInstance.get(AZURE_VOICES_BASE_PATH_API + 'list', { headers })` (`src/api/api.js:64`) or `arasaacPictogramsSearch` (`src/api/api.js:79`), and the third-party service returns HTTP 403 (e.g., expired/throttled Azure key).\n2. Axios retains `error.config.baseURL === BASE_URL` from the instance defaults (`src/api/api.js:40-43`) even though `error.config.url` is an absolute external URL.\n3. `error.response.status === 403 && error.config.baseURL === BASE_URL` (`src/api/api.js:49-52`) evaluates to `true`, executing `logout()`, `history.push('/login-signup/')`, and `window.location.reload()` and interrupting the user's AAC session.",
+      "file": "src/api/api.js",
+      "line_hint": "API constructor response interceptor (lines 49-60)",
+      "severity": "critical",
+      "suggested_fix": "Inspect `error.config.url` (checking for relative paths or URLs starting with `BASE_URL`) instead of `error.config.baseURL === BASE_URL`, or use a dedicated Axios instance without `BASE_URL` for external third-party APIs.",
+      "title": "403 from external APIs (Azure TTS, ARASAAC, etc.) triggers Cboard logout and page reload",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Checking `error.config.baseURL === BASE_URL` in the newly added interceptor still matches external API requests (Azure TTS, ARASAAC, Tawasol, GlobalSymbols) made through `this.axiosInstance`, causing external 403 responses to log the user out and reload the app. This defect was introduced by the PR's new interceptor."
+    },
+    {
+      "explanation": "`src/history.js` creates a `createBrowserHistory()` instance, and on 403 `src/api/api.js` calls `history.push('/login-signup/')` followed immediately by `window.location.reload()`. In packaged Cordova/Electron builds (including Android, which this code explicitly targets via `isAndroid()`), the app runs from `file://` (e.g., `file:///android_asset/www/index.html`). Pushing `/login-signup/` via browser history mutates the location to `file:///login-signup/`, and `window.location.reload()` then instructs the WebView to load that non-existent local file path, crashing the app to a file-not-found/blank screen.",
+      "failure_trace": "1. A user on the packaged Cordova Android app (loaded from `file:///android_asset/www/index.html`) receives a 403 response from the Cboard API.\n2. The interceptor runs `history.push('/login-signup/')` using `createBrowserHistory()` (`src/history.js:3`), changing the current URL to `file:///login-signup/`, and immediately calls `window.location.reload()` (`src/api/api.js:59-60`).\n3. The WebView attempts to load `file:///login-signup/` from disk and fails with `ERR_FILE_NOT_FOUND`, breaking the app until restarted.",
+      "file": "src/api/api.js",
+      "line_hint": "src/api/api.js (lines 58-60) and src/history.js (lines 1-4)",
+      "severity": "critical",
+      "suggested_fix": "Do not call `createBrowserHistory().push('/login-signup/')` followed by `window.location.reload()`. Dispatch `logout()` and let the app's existing router/auth state (or a packaged-app-safe navigation without full reload) transition to the login screen.",
+      "title": "BrowserHistory push('/login-signup/') + window.location.reload() breaks file:// packaged apps",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Calling `createBrowserHistory().push('/login-signup/')` followed by `window.location.reload()` navigates packaged `file://` apps (such as Cordova Android) to a non-existent `file:///login-signup/` path and reloads into a broken state. Both `src/history.js` and the 403 redirect/reload logic were added by this PR."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 17297,
+    "est_output_tokens_flash": 2140,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

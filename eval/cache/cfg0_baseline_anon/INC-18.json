@@ -1,0 +1,42 @@
+{
+  "case_id": "INC-18",
+  "pr_number": 1542,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg0_baseline_anon",
+  "findings": [
+    {
+      "explanation": "`AppContainer.componentDidMount` synchronously calls `initCVAGa4()` whenever `isCordova()` is true, and `initCVAGa4()` directly invokes `window.FirebasePlugin.setUserId(userId)` and `window.FirebasePlugin.logEvent('page_view')` without checking whether `window.FirebasePlugin` exists, without a `try/catch`, and without waiting for Cordova's `deviceready` event (`onCordovaReady`). If `AppContainer` mounts before `deviceready` attaches `window.FirebasePlugin` (or if the plugin is missing/unavailable in a Cordova build or test environment where `window.cordova` is defined), `initCVAGa4()` throws an uncaught `TypeError` inside the root `componentDidMount`, crashing the app to a blank screen so the user cannot access boards or communicate.",
+      "file": "src/components/App/App.container.js",
+      "line_hint": "AppContainer.componentDidMount / initCVAGa4 (lines 65-83)",
+      "severity": "critical",
+      "suggested_fix": "Run Firebase initialization/page_view logging after `deviceready` (e.g., via `onCordovaReady` or inside `initCordovaPlugins`), check `window.FirebasePlugin` before calling its methods, and wrap the calls in a `try/catch` block so analytics errors cannot crash the app.",
+      "title": "Unguarded window.FirebasePlugin calls in AppContainer.componentDidMount can crash app on startup"
+    },
+    {
+      "explanation": "Both `loginSuccess` and `logout` call `window.FirebasePlugin.setUserId(...)` when `isCordova() && !isElectron()` without checking `window.FirebasePlugin` or catching errors. In `login()` (`Login.actions.js` lines 166-176), `dispatch(loginSuccess(loginData))` runs inside a `try/catch` block; if `window.FirebasePlugin` is undefined or `setUserId` throws, `login()` skips `setAVoice` and rejects with `'Unable to contact server. Try in a moment'` even after dispatching `LOGIN_SUCCESS`. In `logout()`, `window.FirebasePlugin.setUserId(undefined)` also runs synchronously in the action creator before returning `async dispatch => ...`, so an error prevents the thunk from being returned or dispatched at all (leaving the user logged in), and passing `undefined` instead of `null` can fail or misbehave when clearing the user ID across the Cordova bridge.",
+      "file": "src/components/Account/Login/Login.actions.js",
+      "line_hint": "loginSuccess (lines 24-25) and logout (line 36)",
+      "severity": "major",
+      "suggested_fix": "Create a guarded helper (e.g., `cvaSetUserId(userId)` in `src/cordova-util.js`) that checks `isCordova() && !isElectron() && window.FirebasePlugin` inside a `try/catch`, invoke it from inside the `logout` thunk rather than synchronously in the action creator, and pass `null` instead of `undefined` when clearing the user ID on logout.",
+      "title": "Unguarded FirebasePlugin.setUserId calls break login and logout when plugin is unavailable"
+    },
+    {
+      "explanation": "In `cvaTrackEvent`, `convertEventToNewNomenclature` only lowercases `action` and replaces whitespace (`\\s`) with `_`. It does not strip or replace other characters disallowed by Firebase Analytics event names (such as hyphens, colons, or punctuation) or enforce Firebase's 40-character limit, and will throw (caught and logged) if `action` is null/undefined. Additionally, `if (!isElectron())` is missing an `isCordova()` check, so calling `cvaTrackEvent` on the web logs a `TypeError` to the console, and `initCordovaPlugins` (line 28) still calls `window.ga.startTrackerWithId('UA-152065055-1', 20)` from the legacy Google Analytics plugin.",
+      "file": "src/cordova-util.js",
+      "line_hint": "cvaTrackEvent (lines 106-127) and initCordovaPlugins (line 28)",
+      "severity": "minor",
+      "suggested_fix": "Guard `cvaTrackEvent` with `isCordova() && !isElectron() && window.FirebasePlugin` and `typeof action === 'string'`, sanitize event names to `[a-z0-9_]` capped at 40 characters, and remove or update the legacy `window.ga.startTrackerWithId` call in `initCordovaPlugins`.",
+      "title": "Incomplete Firebase event name sanitization and legacy GA tracker call in cordova-util.js"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 5317,
+    "est_output_tokens_flash": 995,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

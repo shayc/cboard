@@ -1,0 +1,51 @@
+{
+  "case_id": "INC-06",
+  "pr_number": 2120,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg5_review_md",
+  "findings": [
+    {
+      "explanation": "In `applyRemoteChangesToState`, when a board in `boardIdsToDelete` is verified via `API.getBoard(boardId)` and still exists on the server (`res`), the overwrite guard checks `if (!wasPending && isNowPending) return;`. If the local board was *already* `SYNC_STATUS.PENDING` before `applyRemoteChangesToState` started (`wasPending === true`, e.g. the user edited a synced board offline and it was omitted from a stale/partial `remoteBoards` manifest, which causes `classifyRemoteBoards` to include it in `boardIdsToDelete` since `syncMeta[local.id] != null`), `!wasPending && isNowPending` evaluates to `false`. `dispatch(updateBoard(res, true))` then runs unconditionally without comparing `lastEdited`, overwriting the user's pending local edits with the server version and resetting `syncMeta[boardId].status` to `SYNC_STATUS.SYNCED` so the subsequent `pushLocalChangesToApi` step never pushes them.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "applyRemoteChangesToState (lines 582-605 in diff)",
+      "severity": "critical",
+      "suggested_fix": "Skip overwriting any board that is currently `PENDING` (regardless of whether it became pending before or during the verification fetch):\n\n```js\nconst postFetchMeta = getState().board.syncMeta;\nconst isNowPending =\n  postFetchMeta?.[boardId]?.status === SYNC_STATUS.PENDING;\nif (isNowPending) return;\n```\n\nAlso consider checking `moment(res.lastEdited).isAfter(localBoard.lastEdited)` before dispatching `updateBoard(res, true)`.",
+      "title": "applyRemoteChangesToState overwrites already-PENDING boards on server verification",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Functional sync/data-loss bug: the PR's newly added guard `if (!wasPending && isNowPending) return;` in `applyRemoteChangesToState` allows already-PENDING boards (`wasPending === true`) omitted from `remoteBoards` to be overwritten via `dispatch(updateBoard(res, true))`, losing local edits and resetting `syncMeta[boardId].status` to SYNCED. Introduced by the PR's rewrite of `applyRemoteChangesToState` and addition of the incomplete `wasPending`/`isNowPending` guard."
+    },
+    {
+      "explanation": "In `src/components/Board/Board.selectors.js`, `hasPendingSyncBoards`, `getPendingSyncBoardsCount`, and `getDeletedBoardIds` all guard against a missing `syncMeta` with `state.board.syncMeta ?? {}`, whereas `getVisibleBoards` and `getPendingSyncBoards` directly index `state.board.syncMeta[b.id]` without optional chaining (`?.`). Because `getVisibleBoards` is called in `mapStateToProps` of `BoardContainer`, `AnalyticsContainer`, and `CommunicatorDialogContainer`, any state where `state.board.syncMeta` is `undefined` (such as before migration completes or in partial/legacy states) will throw `TypeError: Cannot read properties of undefined` and crash the UI. Similarly, `setSyncMeta` and `ADD_BOARDS` in `src/components/Board/Board.reducer.js` index `syncMeta[boardId]` / `state.syncMeta[b.id]` without optional chaining.",
+      "file": "src/components/Board/Board.selectors.js",
+      "line_hint": "getPendingSyncBoards, getVisibleBoards (lines 8-12, 48-50)",
+      "severity": "major",
+      "suggested_fix": "Guard `state.board.syncMeta` consistently across all selectors and reducer helpers:\n\n```js\nexport const getPendingSyncBoards = state =>\n  state.board.boards.filter(\n    b => state.board.syncMeta?.[b.id]?.status === SYNC_STATUS.PENDING\n  );\n\nexport const getVisibleBoards = state =>\n  state.board.boards.filter(b => !state.board.syncMeta?.[b.id]?.isDeleted);\n```\n\nAnd in `src/components/Board/Board.reducer.js`:\n\n```js\nfunction setSyncMeta(syncMeta = {}, boardId, patch) {\n  return {\n    ...syncMeta,\n    [boardId]: { ...(syncMeta?.[boardId] || {}), ...patch }\n  };\n}\n```\n(and `...(state.syncMeta?.[b.id] || {})` in `ADD_BOARDS`).",
+      "title": "Missing undefined guards for state.board.syncMeta in getVisibleBoards, getPendingSyncBoards, and Board.reducer helpers",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Runtime crash (`TypeError` dereferencing `undefined`): `getVisibleBoards`, `getPendingSyncBoards`, `setSyncMeta`, and `ADD_BOARDS` index `state.board.syncMeta[...]` / `syncMeta[...]` without optional chaining or a default object, unlike `hasPendingSyncBoards`/`getPendingSyncBoardsCount`/`getDeletedBoardIds`. `syncMeta` and all affected selectors/helpers were added or modified in this PR."
+    },
+    {
+      "explanation": "`boardReducer` previously stripped `null` entries from `state.boards` on reducer execution (`//fix to prevent for null board`: `state.boards = state.boards.filter(board => board !== null);`). The PR removes this filter without adding `b != null` guards in `getVisibleBoards`, `getPendingSyncBoards`, `classifyRemoteBoards`, or reducer cases (`ADD_BOARDS`, `CHANGE_BOARD`, `UPDATE_BOARD`, `CREATE_API_BOARD_SUCCESS`). If an existing user's persisted `state.board.boards` contains a `null` entry, calling `b.id` in `getVisibleBoards` (used by `BoardContainer`, `AnalyticsContainer`, and `CommunicatorDialogContainer`) or in `boardReducer` will throw `TypeError: Cannot read properties of null (reading 'id')` and crash the board view.",
+      "file": "src/components/Board/Board.reducer.js",
+      "line_hint": "boardReducer (lines 117-120)",
+      "severity": "major",
+      "suggested_fix": "Either filter out null/falsy entries during persisted state migration (e.g., in `boardMigrations`) or guard `b != null` in selectors (`getVisibleBoards`, `getPendingSyncBoards`), `classifyRemoteBoards`, and `boardReducer` board array iterations.",
+      "title": "Removing null-board filter in boardReducer without null guards exposes TypeError on persisted null board entries",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Runtime crash (`TypeError` dereferencing `null`): the PR explicitly removes `state.boards = state.boards.filter(board => board !== null);` from `boardReducer` without adding null guards in `getVisibleBoards`, `getPendingSyncBoards`, `classifyRemoteBoards`, or `boardReducer` cases (`ADD_BOARDS`, `CHANGE_BOARD`, `UPDATE_BOARD`, `CREATE_API_BOARD_SUCCESS`). Exposed directly by the PR's removal of the null-board filter."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 46453,
+    "est_output_tokens_flash": 1558,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

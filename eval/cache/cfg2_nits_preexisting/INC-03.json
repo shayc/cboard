@@ -1,0 +1,58 @@
+{
+  "case_id": "INC-03",
+  "pr_number": 2242,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [
+    {
+      "category": "bug",
+      "explanation": "`syncBoardsWithAPI` destructures `{ board: sanitized }` from `API.uploadBoardLocalImages(boardToCreate)` and ignores `hadFailure`. When any tile image fails to upload (`hadFailure === true`), it still calls `API.createBoard(sanitized)` with un-uploaded `data:` or `file://` URLs\u2014causing a 409 failure for base64 or persisting unresolvable device-local `file://` paths on the server. In addition, when `API.createBoard(sanitized)` throws into the `catch` block, `this.prepareLocalBoard(boardToCreate)` uses the original `boardToCreate` rather than `sanitized`, discarding any tile images that did upload successfully.",
+      "file": "src/components/Settings/Import/Import.container.js",
+      "line_hint": "syncBoardsWithAPI (lines 93-112)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Track `sanitized` outside the `try` (or initialize `let sanitized = boardToCreate`), destructure `{ board: sanitizedBoard, hadFailure }`, throw before `API.createBoard` if `hadFailure` is true, and pass `sanitized` to `this.prepareLocalBoard(sanitized)` in the `catch` block so partial upload successes are preserved locally.",
+      "title": "Import ignores `hadFailure` and discards partial image uploads on fallback"
+    },
+    {
+      "category": "bug",
+      "explanation": "`publishBoard` destructures `{ board: sanitized }` from `API.uploadBoardLocalImages(boardData)` and ignores `hadFailure`. If any tile image fails to upload (e.g., offline, network error, or missing local file on Android), `publishBoard` still calls `API.updateBoard(sanitized)`, pushing un-uploaded `file://` paths or base64 data URLs to `PUT /board/:id` on a published board. Additionally, `replaceBoard(boardData, sanitized)` is called unconditionally even when `sanitized === boardData`.",
+      "file": "src/components/Communicator/CommunicatorDialog/CommunicatorDialog.container.js",
+      "line_hint": "publishBoard (lines 442-452)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Destructure `{ board: sanitized, hadFailure }` from `API.uploadBoardLocalImages(boardData)`. Only call `replaceBoard(boardData, sanitized)` when `sanitized !== boardData`, and skip `API.updateBoard(sanitized)` (or abort/notify) when `hadFailure` is true.",
+      "title": "publishBoard ignores `hadFailure` and sends local image URLs to `API.updateBoard`"
+    },
+    {
+      "category": "bug",
+      "explanation": "In `uploadBoardLocalImages`, `targets` includes non-Android `file://`/`cdvfile://` tiles, and when zero tiles are replaced (either because `isAndroid()` is false or because all uploads failed), the function still constructs and returns a new `sanitizedBoard` object instead of the original `board` reference. Because `sanitizeBoardImages` in `src/components/Board/Board.actions.js` relies on `sanitized !== board` to avoid unnecessary local writes, this triggers a redundant `updateBoard` Redux dispatch on every sync cycle whenever a board has non-Android `file://` tiles or all uploads fail.",
+      "file": "src/api/api.js",
+      "line_hint": "uploadBoardLocalImages (lines 466-528)",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Filter `targets` to `isDataURL(tile?.image) || (isLocalFileURL(tile?.image) && isAndroid())`, and if no URLs were uploaded (`Object.keys(urlByTileId).length === 0` / empty `Map`), return `{ board, hadFailure }` with the original `board` reference.",
+      "title": "uploadBoardLocalImages returns a new board reference when no tiles changed"
+    },
+    {
+      "category": "nit",
+      "explanation": "`uploadBoardLocalImages` stores uploaded URLs in a plain object `const urlByTileId = {}` and checks `urlByTileId[(tile?.id)]` during mapping. If an imported or malformed tile lacks an `id` (leaving `tile.id` undefined), all such tiles share the `'undefined'` key; and if `tile.id` matches an `Object.prototype` property (such as `'constructor'` or `'toString'`), `urlByTileId[tile.id]` evaluates truthy and sets `tile.image` to that prototype method.",
+      "file": "src/api/api.js",
+      "line_hint": "uploadBoardLocalImages (lines 475-525)",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Use a `Map` keyed by the `tile` object itself (e.g., `const urlByTile = new Map()`), setting `urlByTile.set(tile, url)` and checking `urlByTile.has(tile)` when mapping `tiles`.",
+      "title": "Using plain object keyed by `tile.id` risks prototype/missing-id collisions"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 14348,
+    "est_output_tokens_flash": 1094,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

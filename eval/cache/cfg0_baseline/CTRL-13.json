@@ -1,0 +1,26 @@
+{
+  "case_id": "CTRL-13",
+  "pr_number": 2102,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg0_baseline",
+  "findings": [
+    {
+      "explanation": "In `createMigratingStorage.getItem`, `await oldStorage.removeItem(key)` is inside the same `try/catch` block as `await newStorage.setItem(key, oldValue)`. If `newStorage.setItem` succeeds (emitting `StorageMigration_Success`) and `oldStorage.removeItem` subsequently throws, the `catch (writeErr)` block logs `'Cboard: Migration write failed'` and sends `appInsights.trackException` with `step: 'migration_write'`, misreporting a cleanup failure as a migration write failure.",
+      "file": "src/reducers.js",
+      "line_hint": "createMigratingStorage / getItem (around lines 63-83)",
+      "severity": "minor",
+      "suggested_fix": "Wrap `await oldStorage.removeItem(key)` in its own `try/catch` block (or handle cleanup after the write `try/catch`) with a dedicated `'migration_cleanup'` step/warning message so telemetry accurately distinguishes write failures from cleanup failures.",
+      "title": "Cleanup failure in localStorage removal is misreported as a migration write failure"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 5905,
+    "est_output_tokens_flash": 249,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

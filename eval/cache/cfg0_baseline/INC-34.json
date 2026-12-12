@@ -1,0 +1,34 @@
+{
+  "case_id": "INC-34",
+  "pr_number": 1626,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg0_baseline",
+  "findings": [
+    {
+      "explanation": "`handleRepeatLastSpokenSentence` uses `Array.prototype.findLast(...)`, which was introduced in ES2023 / Chromium 97. Cboard's Windows (Electron) app runs on Chromium 93 without polyfilling `findLast` (as documented in `AGENTS.md`). On Chromium 93 and older browsers/WebViews, pressing Ctrl+Shift+Z or Ctrl+Y will throw `TypeError: output.findLast is not a function`, breaking the repeat feature.",
+      "file": "src/components/Board/Output/Output.container.js",
+      "line_hint": "handleRepeatLastSpokenSentence (lines 239-241)",
+      "severity": "major",
+      "suggested_fix": "Replace `output.findLast(...)` with a Chromium 93-compatible reverse lookup, such as a reverse `for` loop from `output.length - 2` down to `0` checking for a non-empty `element.label`.",
+      "title": "`Array.prototype.findLast` is unsupported in Chromium 93 (Windows app)"
+    },
+    {
+      "explanation": "`handleRepeatLastSpokenSentence` has several behavioral issues: (1) If `lastSpokenSymbol` is `undefined` (for example, `output` is empty or has only one element because `index !== output.length - 1` skips index `0`), `text` defaults to `''` and `this.speakOutput('')` is still called unconditionally\u2014which cancels any active TTS (`cancelSpeech()`), dispatches `clickOutput('')`, and calls `speak('', onend)`. (2) The listener is registered globally on `document` without checking `this.props.isLiveMode` or whether a previous live sentence exists, so outside Live Mode `Ctrl+Y`/`Ctrl+Shift+Z` ignores the last tile (`index !== output.length - 1`), ignores earlier tiles in the sentence, and reads raw `props.output` `label` instead of `translatedOutput` / `vocalization`.",
+      "file": "src/components/Board/Output/Output.container.js",
+      "line_hint": "handleRepeatLastSpokenSentence (lines 231-245)",
+      "severity": "major",
+      "suggested_fix": "Guard `handleRepeatLastSpokenSentence` so it only speaks when `lastSpokenSymbol` has a non-empty string label (do not call `this.speakOutput('')` when nothing was found), and either scope the Live Mode `output.length - 1` exclusion to `this.props.isLiveMode` or use `this.play()` / `this.state.translatedOutput` when repeating in standard symbol mode.",
+      "title": "Unconditional `speakOutput('')` cancels speech when no prior sentence exists and mishandles non-live mode"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 3535,
+    "est_output_tokens_flash": 572,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

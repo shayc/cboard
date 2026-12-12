@@ -1,0 +1,51 @@
+{
+  "case_id": "INC-52",
+  "pr_number": 1092,
+  "kind": "incident",
+  "severity": "minor",
+  "config_id": "cfg5_review_md",
+  "findings": [
+    {
+      "explanation": "In src/components/Board/Symbol/Symbol.css, the dark-mode border overrides target `.is-dark .MuiOutlinedInput-root .MuiOutlinedInput-notchedOutline` globally without scoping to `.liveInput` or `.SymbolOutput`. Because CSS files are bundled globally, this forces `border-color: black` (and `#78909c` on focus) on every Material-UI `OutlinedInput` / outlined `TextField` across the entire application in dark mode, degrading border contrast on dark backgrounds.",
+      "file": "src/components/Board/Symbol/Symbol.css",
+      "line_hint": "lines 26-33 (.is-dark .MuiOutlinedInput-root)",
+      "severity": "minor",
+      "suggested_fix": "Scope the selectors to `.liveInput` (e.g. `.is-dark .liveInput.MuiOutlinedInput-root .MuiOutlinedInput-notchedOutline`, `.is-dark .liveInput.MuiOutlinedInput-root:hover .MuiOutlinedInput-notchedOutline`, and `.is-dark .liveInput.MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline`) so other outlined inputs in dark mode are unaffected.",
+      "title": "Unscoped dark-mode CSS selector overrides all OutlinedInput borders globally",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The added unscoped `.is-dark .MuiOutlinedInput-root ...` rules in Symbol.css override OutlinedInput border colors globally across the entire application in dark mode, causing a UI/contrast regression introduced by the PR's new CSS rules."
+    },
+    {
+      "explanation": "`Symbol` declares `intl: PropTypes.object` as an optional prop and is not wrapped with `injectIntl`, yet when `props.type === 'live'` it unconditionally calls `intl.formatMessage(messages.writeAndSay)`. Any caller or unit test rendering `<Symbol type=\"live\" ... />` without passing `intl` will throw a `TypeError` at runtime.",
+      "file": "src/components/Board/Symbol/Symbol.js",
+      "line_hint": "lines 22, 51 (Symbol)",
+      "severity": "minor",
+      "suggested_fix": "Wrap `Symbol` with `injectIntl` or guard the `intl` access with a fallback to `messages.writeAndSay.defaultMessage` (e.g., `intl ? intl.formatMessage(messages.writeAndSay) : messages.writeAndSay.defaultMessage`).",
+      "title": "Optional intl prop is dereferenced without a guard in Symbol",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR adds an optional `intl` prop to Symbol and unconditionally calls `intl.formatMessage(...)` when `props.type === 'live'`, causing a runtime TypeError if `intl` is not passed."
+    },
+    {
+      "explanation": "`Symbol.js` replaced `<TextField variant=\"filled\" />` with `<OutlinedInput ... variant=\"filled\" />`. Material-UI's `OutlinedInput` does not support a `variant` prop and forwards unknown props via `InputBase` onto the root `<div>` DOM element, resulting in an invalid `variant=\"filled\"` attribute on the DOM node and potential React console warnings.",
+      "file": "src/components/Board/Symbol/Symbol.js",
+      "line_hint": "lines 46-50 (OutlinedInput in Symbol)",
+      "severity": "minor",
+      "suggested_fix": "Remove the leftover `variant=\"filled\"` prop from `<OutlinedInput>`.",
+      "title": "Leftover variant=\"filled\" prop passed to OutlinedInput",
+      "category": "nit",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "When switching `<TextField>` to `<OutlinedInput>` in this PR, the leftover `variant=\"filled\"` prop was retained, forwarding an extraneous DOM attribute / potential React warning without functional breakage."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 16083,
+    "est_output_tokens_flash": 851,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

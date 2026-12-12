@@ -1,0 +1,140 @@
+{
+  "case_id": "INC-42",
+  "pr_number": 952,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg10_core_pro",
+  "findings": [
+    {
+      "explanation": "`AZURE_SPEECH_SUBSCR_KEY` falls back to a hardcoded Azure Cognitive Services Speech subscription key literal (`'[REDACTED_AZURE_SPEECH_KEY]'`), which is sent directly from the client in the `Ocp-Apim-Subscription-Key` header in `API.getAzureVoices()` (`src/api/api.js`) and used by the client-side Speech SDK (`src/providers/SpeechProvider/tts.js`). Committing a live subscription key in client source allows anyone inspecting the repository or shipped app bundle to extract and abuse the Azure Speech subscription quota.",
+      "file": "src/constants.js",
+      "line_hint": "AZURE_SPEECH_SUBSCR_KEY (lines 17-18)",
+      "severity": "major",
+      "suggested_fix": "Remove the hardcoded subscription key fallback from `src/constants.js` and serve short-lived Azure Speech authorization tokens from the Cboard backend instead of embedding an `Ocp-Apim-Subscription-Key` in client code.",
+      "title": "Hardcoded Azure Speech subscription key committed in client constants",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "Client bundle includes src/constants.js:17-18 (`AZURE_SPEECH_SUBSCR_KEY = process.env.REACT_APP_AZURE_SPEECH_KEY || '[REDACTED_AZURE_SPEECH_KEY]'`) -> `API.getAzureVoices()` in src/api/api.js:57-66 sends `'Ocp-Apim-Subscription-Key': AZURE_SPEECH_SUBSCR_KEY` -> live Azure Cognitive Services subscription key is exposed in source and client bundle.",
+      "_triage_reason": "Hardcoded Azure Speech subscription key literal is committed in client constants and sent directly from the client."
+    },
+    {
+      "explanation": "In `updateLangSpeechStatus`, `voiceURI` is initialized to `''` before checking `if (uris.includes(voiceURI))`, and `getState().speech.options.voiceURI` is only read inside the `if` branch:\n```js\nlet voiceURI = '';\nif (uris.includes(voiceURI)) {\n  voiceURI = getState().speech.options.voiceURI;\n} else {\n  voiceURI = getVoiceURI(lang, voices);\n}\n```\nBecause `uris` contains voice URI strings and not `''`, `uris.includes('')` is `false`, so `getState().speech.options.voiceURI` is never checked and the `else` branch always runs. Since `SpeechProvider.container.js` calls `updateLangSpeechStatus(voices)` on every mount (and `Language.container.js` calls it on TTS engine change), any user-selected voice is overwritten on every app launch/reload or remount.",
+      "file": "src/providers/SpeechProvider/SpeechProvider.actions.js",
+      "line_hint": "updateLangSpeechStatus (lines 88-99)",
+      "severity": "major",
+      "suggested_fix": "Read the current voice URI before checking `uris.includes(...)`:\n```js\nconst currentVoiceURI = getState().speech.options.voiceURI;\nconst voiceURI = uris.includes(currentVoiceURI)\n  ? currentVoiceURI\n  : getVoiceURI(lang, voices);\ndispatch(changeVoice(voiceURI, lang));\n```",
+      "title": "updateLangSpeechStatus checks `uris.includes('')` and overwrites user's selected voice on startup",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "SpeechProvider.componentDidMount calls `updateLangSpeechStatus(voices)` -> src/providers/SpeechProvider/SpeechProvider.actions.js:88-99 initializes `let voiceURI = '';` then checks `if (uris.includes(voiceURI))` before reading `getState().speech.options.voiceURI` -> `uris.includes('')` is false, so `else { voiceURI = getVoiceURI(lang, voices); }` always runs and overwrites the user's selected voiceURI.",
+      "_triage_reason": "`updateLangSpeechStatus` tests `uris.includes('')` instead of the saved `voiceURI`, resetting user-selected voices on every mount/engine change."
+    },
+    {
+      "explanation": "In `Speech.container.js`, `voice` is looked up via `voices.find(v => voiceURI === v.voiceURI)`, which returns `undefined` whenever `voices` is empty, `voiceURI` is `EMPTY_VOICES`, or the saved `voiceURI` is absent from `voices` (e.g., an online voice when offline or a removed local voice). Although `getVoiceLabel` in `Speech.component.js` guards `if (!voice) { return undefined; }`, the newly added `disabled={voice.voiceSource === 'cloud' ? true : false}` props on the pitch and rate `<ListItem>` and `<Slider>` elements unconditionally access `voice.voiceSource`, throwing a `TypeError` and crashing the Speech settings dialog.",
+      "file": "src/components/Settings/Speech/Speech.component.js",
+      "line_hint": "Speech component render (lines 39, 102, 118, 123, 139)",
+      "severity": "major",
+      "suggested_fix": "Guard the property check with `Boolean(voice && voice.voiceSource === 'cloud')` on both `<ListItem>` and `<Slider>` components, and make `voice` optional in `Speech`'s `propTypes` (`PropTypes.object` instead of `PropTypes.object.isRequired`).",
+      "title": "Speech settings crashes with TypeError when current voice is undefined",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "When `voices` is empty, `voiceURI` is `EMPTY_VOICES`, or the saved `voiceURI` is missing from `voices`, `Speech.container.js:122` sets `voice = voices.find(...)` to `undefined` -> `Speech.component.js:102,118,123,139` unconditionally evaluates `voice.voiceSource === 'cloud'` -> throws `TypeError` and crashes the Speech settings dialog.",
+      "_triage_reason": "`Speech.component.js` accesses `voice.voiceSource` without guarding for `voice` being `undefined`."
+    },
+    {
+      "explanation": "`getVoiceURI` replaced `voice.lang === language` with `voice.lang.substring(0, 2) === language.substring(0, 2)`. Even when an exact regional voice exists (for example `en-US`, `en-GB`, `es-ES`, `pt-BR`, `pt-PT`, `fr-FR`, `zh-TW`), `find` always returns the first voice in `nVoices` matching the 2-letter prefix (e.g., Azure's alphabetically ordered list causes `en-AU` to be selected for `en-US` and `en-GB`, `es-AR` for `es-ES`, `fr-BE` for `fr-FR`, and `zh-CN` for `zh-TW`). This also renders the preceding `'pt-BR'` mapping logic in `getVoiceURI` ineffective whenever a `'pt-PT'` voice appears first.",
+      "file": "src/i18n.js",
+      "line_hint": "getVoiceURI (lines 120-122)",
+      "severity": "major",
+      "suggested_fix": "Try an exact locale match first and fall back to the 2-letter language prefix only when no exact match exists:\n```js\nconst nVoice =\n  nVoices.find(voice => voice.lang === language) ||\n  nVoices.find(\n    voice => voice.lang.substring(0, 2) === language.substring(0, 2)\n  );\n```",
+      "title": "getVoiceURI skips exact locale match and picks arbitrary regional dialect",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "User has `language = 'en-US'` or `'pt-BR'` and `voices` includes multiple regional voices (e.g., `'en-AU'` before `'en-US'`, or `'pt-PT'` before `'pt-BR'`) -> `getVoiceURI` in src/i18n.js:120-122 checks `nVoices.find(voice => voice.lang.substring(0, 2) === language.substring(0, 2))` without trying `voice.lang === language` first -> returns the first 2-letter prefix match instead of the exact regional dialect.",
+      "_triage_reason": "`getVoiceURI` dropped exact locale matching and selects an arbitrary regional voice sharing the 2-letter prefix."
+    },
+    {
+      "explanation": "In the `CHANGE_LANG` reducer branch (`else`), `voiceURI` is only updated when `state.options.lang.substring(0, 2) !== action.lang.substring(0, 2)`. When a user switches between regional variants of the same language (such as `en-US` to `en-GB`, `pt-BR` to `pt-PT`, `es-ES` to `es-MX`, or `zh-CN` to `zh-TW`), the first two characters match, so `options.lang` changes while `options.voiceURI` remains stuck on the previous region's voice.",
+      "file": "src/providers/SpeechProvider/SpeechProvider.reducer.js",
+      "line_hint": "speechProviderReducer CHANGE_LANG (lines 120-130)",
+      "severity": "major",
+      "suggested_fix": "Compare the full language tags (`state.options.lang !== action.lang`), matching the `sr-SP`/`sr-RS` branch above it, so switching regional dialects updates `voiceURI` to an appropriate voice.",
+      "title": "CHANGE_LANG fails to update voiceURI when switching between regional dialects",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "User switches language between regional dialects (e.g., `en-US` to `en-GB` or `es-ES` to `es-MX`) -> `CHANGE_LANG` in src/providers/SpeechProvider/SpeechProvider.reducer.js:124-127 checks `state.options.lang.substring(0, 2) !== action.lang.substring(0, 2)` -> evaluates to `false`, leaving `options.voiceURI` stuck on the old region's voice.",
+      "_triage_reason": "`CHANGE_LANG` compares only the 2-letter prefix instead of the full language code, failing to update `voiceURI` when switching regional dialects."
+    },
+    {
+      "explanation": "Error handling when switching TTS engines is broken across three points:\n1. `Language.container.js`'s `handleSetTtsEngine` catches all errors from `setTtsEngine`, `getVoices`, and `updateLangSpeechStatus`, logs them, and swallows the rejection instead of rethrowing.\n2. `Language.component.js` removed `await` from `onSetTtsEngine(event.target.value)` inside `handleTtsEngineChange`'s `try/catch` (and in `handleTtsErrorDialogClose`). Because `onSetTtsEngine` is `async` and never throws synchronously (nor rejects), the `catch` block in `handleTtsEngineChange` is unreachable\u2014so `openTtsEngineError` never opens, `state.ttsEngine` is not reverted to `this.props.ttsEngine.name`, and `state.loading` is left `true`.\n3. In `SpeechProvider.actions.js`, `setTtsEngine` dispatches `receiveTtsEngine(ttsEngineName)` before checking `if (!voices.length)`, updating Redux state with an invalid engine name before throwing.",
+      "file": "src/components/Settings/Language/Language.component.js",
+      "line_hint": "handleTtsEngineChange & handleTtsErrorDialogClose (lines 142-171); Language.container.js (lines 77-86); SpeechProvider.actions.js (lines 57-68)",
+      "severity": "major",
+      "suggested_fix": "Move `dispatch(receiveTtsEngine(ttsEngineName))` after `if (!voices.length)` in `SpeechProvider.actions.js`, rethrow errors from `LanguageContainer.handleSetTtsEngine` in `Language.container.js`, and restore `await` on `onSetTtsEngine(...)` in `Language.component.js`.",
+      "title": "TTS engine selection errors are swallowed and error recovery dialog is unreachable",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "User selects a failing TTS engine -> `SpeechProvider.actions.js:59-64` dispatches `receiveTtsEngine(ttsEngineName)` before throwing on `!voices.length` -> `Language.container.js:77-86` catches and logs the error without rethrowing -> `Language.component.js:149` calls `onSetTtsEngine(...)` without `await`, so the `catch` block is unreachable, `openTtsEngineError` never opens, `state.ttsEngine` is not reverted, and `state.loading` stays `true`.",
+      "_triage_reason": "TTS engine selection errors are swallowed and the error recovery dialog is unreachable while invalid engine state is dispatched."
+    },
+    {
+      "explanation": "`offlineVoiceAlert` is computed as `!isConnected && speech.voices.length && currentVoice && currentVoice.voiceSource === 'cloud'`. When the user is offline (`!isConnected`) and `speech.voices.length === 0`, the expression evaluates to the number `0` (not `false`), and when `currentVoice` is `undefined`, it evaluates to `undefined`. Passing `0` or `undefined` violates `Board.propTypes.offlineVoiceAlert` (`PropTypes.bool`), and `{offlineVoiceAlert && (<Alert ... />)}` in `Board.component.js` renders a literal `\"0\"` text node in the Board UI when offline with zero voices.",
+      "file": "src/components/Board/Board.container.js",
+      "line_hint": "mapStateToProps offlineVoiceAlert (lines 1481-1485) and Board.component.js (line 467)",
+      "severity": "minor",
+      "suggested_fix": "Coerce `offlineVoiceAlert` to a boolean:\n```js\nconst offlineVoiceAlert = Boolean(\n  !isConnected &&\n    speech.voices.length > 0 &&\n    currentVoice &&\n    currentVoice.voiceSource === 'cloud'\n);\n```",
+      "title": "offlineVoiceAlert evaluates to number 0 when offline with no voices, rendering \"0\" in Board UI",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "User is offline (`!isConnected` is true) and `speech.voices` is empty (`speech.voices.length === 0`) -> `Board.container.js:1482-1486` sets `offlineVoiceAlert` to `0` -> `Board.component.js:467` renders `{offlineVoiceAlert && (<Alert ... />)}` which outputs a literal `\"0\"` in the Board UI (and fails `PropTypes.bool`).",
+      "_triage_reason": "`offlineVoiceAlert` short-circuits to numeric `0` when offline with zero voices, rendering `\"0\"` in the Board UI."
+    },
+    {
+      "explanation": "In `Speech.component.js`, `{langVoices.length && (<Menu ... />)}` short-circuits to `0` when `langVoices` is empty (`langVoices.length === 0`), causing React to render a literal `\"0\"` into the dialog DOM.",
+      "file": "src/components/Settings/Speech/Speech.component.js",
+      "line_hint": "Menu conditional render (line 145)",
+      "severity": "minor",
+      "suggested_fix": "Change the condition to `{langVoices.length > 0 && (<Menu ... />)}`.",
+      "title": "Speech settings renders literal \"0\" when no voices match the active language",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "Active language has no matching voices (`langVoices` is `[]`, `langVoices.length === 0`) -> `Speech.component.js:145` evaluates `{langVoices.length && (<Menu ... />)}` to `0` -> React renders a literal `\"0\"` text node inside the Speech settings dialog.",
+      "_triage_reason": "`Speech.component.js` uses `{langVoices.length && ...}` without boolean coercion, rendering `\"0\"` when `langVoices` is empty."
+    },
+    {
+      "explanation": "`getVoices()` creates `const regex = new RegExp('^[a-zA-Z]{2,}-$', 'g')` and calls `regex.test(voice.lang)` inside `pvoices.filter(...)`. Because of the stateful `'g'` flag, matching an invalid `voice.lang` advances `regex.lastIndex` past the end of the string, so the immediately following element in `pvoices` is tested starting from a non-zero `lastIndex`, fails to match `^`, and resets `lastIndex` to `0`. Every second consecutive invalid voice therefore passes the filter.",
+      "file": "src/providers/SpeechProvider/SpeechProvider.actions.js",
+      "line_hint": "getVoices (lines 146-147)",
+      "severity": "minor",
+      "suggested_fix": "Remove the `'g'` flag from the filter regex: `const regex = /^[a-zA-Z]{2,}-$/;`.",
+      "title": "Stateful global regex in getVoices() lets consecutive invalid voices pass filter",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "`tts.getVoices()` returns two consecutive invalid voices (e.g., `[{ lang: 'en-' }, { lang: 'es-' }]`) -> `SpeechProvider.actions.js:146-147` runs `const regex = new RegExp('^[a-zA-Z]{2,}-$', 'g')` inside `pvoices.filter(voice => !regex.test(voice.lang))` -> first match sets `regex.lastIndex = 3`, causing `regex.test('es-')` to fail and reset `lastIndex = 0`, so the second invalid voice passes the filter.",
+      "_triage_reason": "Using the `'g'` flag on the filter regex makes `regex.test` stateful via `lastIndex`, letting every second consecutive invalid voice pass."
+    },
+    {
+      "explanation": "In `Speech.component.js`, `<Chip label=\"online\" ... />` hardcodes the English label `\"online\"` instead of using `react-intl` (`Speech.messages.js`). Additionally, the new message IDs added in `Board.messages.js` (`cboard.components.Board.offlineVoiceAlert`) and `SpeechProvider.messages.js` (`cboard.components.SpeechProvider.male`, `cboard.components.SpeechProvider.female`) were not added to `src/translations/src/cboard.json`.",
+      "file": "src/components/Settings/Speech/Speech.component.js",
+      "line_hint": "Chip label=\"online\" (line 161); Board.messages.js; SpeechProvider.messages.js; src/translations/src/cboard.json",
+      "severity": "minor",
+      "suggested_fix": "Define the `\"online\"` label in `Speech.messages.js`, format it with `intl.formatMessage`, and add all new message IDs to `src/translations/src/cboard.json` (verifying with `node scripts/check-messages.js`).",
+      "title": "Hardcoded \"online\" chip label and missing message entries in cboard.json",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "`Speech.component.js:161` renders `<Chip label=\"online\" ... />` with a hardcoded untranslated English string, and new message IDs in `Board.messages.js:115-119` (`cboard.components.Board.offlineVoiceAlert`) and `SpeechProvider.messages.js:3-11` (`cboard.components.SpeechProvider.male`, `cboard.components.SpeechProvider.female`) are absent from `src/translations/src/cboard.json`.",
+      "_triage_reason": "Hardcoded `\"online\"` chip label and missing new message IDs in `src/translations/src/cboard.json` break i18n/Crowdin extraction."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 25043,
+    "est_output_tokens_flash": 1529,
+    "est_input_tokens_pro": 21946,
+    "est_output_tokens_pro": 2630,
+    "high_risk_escalated": true
+  },
+  "trace": {
+    "posthoc_dropped_fps": 0
+  }
+}

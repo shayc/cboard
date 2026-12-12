@@ -1,0 +1,37 @@
+{
+  "case_id": "INC-22",
+  "pr_number": 1097,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "`this.setState({ voicesRecived: true })` is placed inside the `if (tts.isSupported())` block in `componentDidMount`, while `render()` returns `null` whenever `!this.state.voicesRecived`. If `tts.isSupported()` returns `false` (for example, on browsers or WebViews without speech synthesis support), the `if` branch is skipped, `voicesRecived` remains `false` permanently, and `SpeechProvider` never renders `this.props.children`\u2014leaving the entire application on a blank screen so the user cannot load boards or communicate.",
+      "file": "src/providers/SpeechProvider/SpeechProvider.container.js",
+      "line_hint": "componentDidMount / render (lines 34-58)",
+      "severity": "critical",
+      "suggested_fix": "Move `this.setState({ voicesRecived: true });` outside the `if (tts.isSupported())` block (e.g., after the `if` statement in `componentDidMount`, or in a `finally` block) so `SpeechProvider` still mounts its children when TTS is unsupported.",
+      "title": "Blank screen when tts.isSupported() is false because voicesRecived is never set to true"
+    },
+    {
+      "explanation": "`componentDidMount` awaits `setTtsEngine`, `getVoices`, and `updateLangSpeechStatus` before calling `this.setState({ voicesRecived: true })`, without tracking whether `SpeechProvider` is still mounted. If `SpeechProvider` unmounts before these async calls resolve, `setState` will be called on an unmounted component.",
+      "file": "src/providers/SpeechProvider/SpeechProvider.container.js",
+      "line_hint": "componentDidMount (lines 25-55)",
+      "severity": "minor",
+      "suggested_fix": "Track mount status (e.g., `this._isMounted = true` in `componentDidMount` and `this._isMounted = false` in `componentWillUnmount`) and guard `this.setState({ voicesRecived: true })` with `if (this._isMounted)`.",
+      "title": "Unmounted setState call if SpeechProvider unmounts while awaiting voices"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 6248,
+    "est_output_tokens_flash": 1387,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 4,
+    "post_verifier_count": 2
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "case_id": "INC-20",
+  "pr_number": 1276,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg7_base_callers",
+  "findings": [
+    {
+      "explanation": "In `cancelSpeech()`, the `catch` block calls `console.err(error)` instead of `console.error(error)`. Because `console.err` is `undefined` on the standard `console` object, any exception thrown by `tts.cancel()` will immediately throw `TypeError: console.err is not a function`. In callers like `Output.container.js` (lines 111-112), where `cancelSpeech()` is called right before `speak(text, onend)`, this unhandled `TypeError` still crashes the speech action and prevents `speak()` from running.",
+      "file": "src/providers/SpeechProvider/SpeechProvider.actions.js",
+      "line_hint": "241-245 (cancelSpeech)",
+      "severity": "critical",
+      "suggested_fix": "Replace `console.err(error);` with `console.error(error);` inside the `catch` block of `cancelSpeech()`.",
+      "title": "Typo `console.err` in catch block throws TypeError and still crashes speech",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Calling `console.err(error)` throws a `TypeError` (`console.err is not a function`) whenever `tts.cancel()` throws, causing an unhandled runtime crash that prevents subsequent speech actions like `speak()` from executing. The `try/catch` block containing `console.err(error)` was newly added in this PR's diff."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 9555,
+    "est_output_tokens_flash": 321,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

@@ -1,0 +1,90 @@
+{
+  "case_id": "INC-08",
+  "pr_number": 2097,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg8_counterexample",
+  "findings": [
+    {
+      "explanation": "`pushLocalChangesToApi` snapshots `boardsToSync` once at the start of the function and iterates through it in array order without ensuring short-ID (`< SHORT_ID_MAX_LENGTH`) child boards are created before parent boards that reference them via `tile.loadBoard`, and without re-reading the latest board state from `getState().board.boards` before each push. In addition, `Board.reducer.js` unconditionally sets `syncStatus: SYNC_STATUS.SYNCED` in both `CREATE_API_BOARD_SUCCESS` and `UPDATE_API_BOARD_SUCCESS`, and when `CREATE_API_BOARD_SUCCESS` rewrites `tile.loadBoard` on parent boards (`markToUpdate = true`), it does not reset the parent board's `syncStatus` to `SYNC_STATUS.PENDING`. As a result, a parent board pushed before its new child board permanently saves a dangling local short ID on the server and is never re-pushed.",
+      "failure_trace": "1. User creates parent board `P` (id `'shortP'`, < 14 chars, or an existing server-ID board edited locally) containing a tile `{ id: 't1', loadBoard: 'shortC' }` and child board `C` (id `'shortC'`, < 14 chars), both with `email === userEmail` and `syncStatus: 'pending'`, with `P` ordered before `C` in `state.board.boards`.\n2. `syncBoards` invokes `pushLocalChangesToApi`.\n3. On iteration 1 of `for (const board of boardsToSync)` (`src/components/Board/Board.actions.js`), `P` is pushed via `updateApiObjectsNoChild(P, true)` (or `updateApiBoard(P)`) with `tile.loadBoard === 'shortC'`. `CREATE_API_BOARD_SUCCESS` (or `UPDATE_API_BOARD_SUCCESS`) in `src/components/Board/Board.reducer.js` sets `P.syncStatus = 'synced'`.\n4. On iteration 2, `C` is created via `updateApiObjectsNoChild(C, true)` with server ID `'serverC'`. `CREATE_API_BOARD_SUCCESS` rewrites `P.tiles[0].loadBoard` to `'serverC'` in local state and sets `P.markToUpdate = true`, while `P.syncStatus` stays `'synced'`.\n5. Future `pushLocalChangesToApi` runs filter `b.syncStatus === SYNC_STATUS.PENDING`, so `P` is never pushed again and the server permanently stores a broken `loadBoard: 'shortC'` reference.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "pushLocalChangesToApi (lines ~704-723) and CREATE_API_BOARD_SUCCESS / UPDATE_API_BOARD_SUCCESS in src/components/Board/Board.reducer.js",
+      "severity": "critical",
+      "suggested_fix": "Order short-ID child boards before parent boards in `pushLocalChangesToApi` (or push in passes) and re-read each board by ID from fresh `getState().board.boards` before pushing. In `Board.reducer.js`, keep any parent board `SYNC_STATUS.PENDING` in `CREATE_API_BOARD_SUCCESS` / `UPDATE_API_BOARD_SUCCESS` while any `tile.loadBoard` still references an unsynced short-ID board, and set `syncStatus: SYNC_STATUS.PENDING` on parent boards whose `tile.loadBoard` is rewritten in `CREATE_API_BOARD_SUCCESS`.",
+      "title": "Parent-child board reference integrity is broken when pushing boards with short-ID children",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Causes permanent dangling loadBoard references on the server and prevents parent boards from being re-pushed. Both pushLocalChangesToApi and the syncStatus updates in CREATE_API_BOARD_SUCCESS / UPDATE_API_BOARD_SUCCESS were introduced by this PR."
+    },
+    {
+      "explanation": "`classifyRemoteBoards` adds any local board with `id.length >= SHORT_ID_MAX_LENGTH`, missing from `remoteBoards`, `!local.isDeleted`, and `local.syncStatus != null` to `boardIdsToDelete`, which includes boards with `syncStatus === SYNC_STATUS.PENDING`. Then `applyRemoteChangesToState` calls `await API.getBoard(boardId)` for each ID and, when the board still exists on the server (e.g., because `getMyBoards` has `limit: 500` or returned a stale/partial manifest), unconditionally dispatches `updateBoard(res, true)` without checking whether the board in fresh Redux state is `PENDING` or `isDeleted` (including edits made while `API.getBoard` was in flight). This overwrites local unsynced edits with the stale server version and marks the board `SYNCED`.",
+      "failure_trace": "1. A user has more than 500 boards (or `API.getMyBoards({ limit: 500 })` returns a partial manifest omitting server-ID board `B`), and the user edited `B` offline so `B.syncStatus === 'pending'`.\n2. `getApiMyBoards()` calls `syncBoards(res.data)`. `classifyRemoteBoards` (`src/components/Board/Board.actions.js`) sees `B.id` is absent from `res.data` and `B.syncStatus != null` (`'pending'`), so it appends `B.id` to `boardIdsToDelete`.\n3. `applyRemoteChangesToState` calls `API.getBoard(B.id)`, which returns `200 OK` with the older server version `res`.\n4. `applyRemoteChangesToState` unconditionally executes `dispatch(updateBoard(res, true))`, replacing `B` in `state.board.boards` with `res` and setting `syncStatus: 'synced'`.\n5. The user's offline/pending edits to `B` are silently lost.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "classifyRemoteBoards / applyRemoteChangesToState (lines ~579-641)",
+      "severity": "critical",
+      "suggested_fix": "Exclude `SYNC_STATUS.PENDING` boards from `boardIdsToDelete` in `classifyRemoteBoards`, and inside `applyRemoteChangesToState` re-read the board from fresh `getState().board.boards` after `await API.getBoard(boardId)` resolves\u2014skipping `updateBoard(res, true)` and `deleteApiBoardSuccess` if the board became `PENDING` or `isDeleted`.",
+      "title": "applyRemoteChangesToState overwrites PENDING local edits during remote deletion verification",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Causes silent data loss by overwriting pending local edits with stale server data during remote deletion verification. Both classifyRemoteBoards and applyRemoteChangesToState were introduced by this PR."
+    },
+    {
+      "explanation": "In `Board.reducer.js`, `resolveLastEdited` was changed from `oldDate.isBefore(newDate)` to `oldDate.isSameOrBefore(newDate)`. When a local edit dispatches `updateBoard(boardData)` (`fromRemote = false`) by spreading an existing board object (`{ ...board, ...changes }`), `action.boardData.lastEdited` is equal to `oldBoard.lastEdited`. Because `oldDate.isSameOrBefore(newDate)` is true, `resolveLastEdited` returns the old `lastEdited` timestamp instead of `moment().format()`. As a result, local edits do not advance `lastEdited` and can be overwritten by older remote edits during `syncBoards`.",
+      "failure_trace": "1. Board `B` is synced locally with `lastEdited: '2025-01-01T10:00:00Z'`.\n2. Another device edits `B` on the server at `'2025-01-01T11:00:00Z'`.\n3. At `'2025-01-01T12:00:00Z'` while offline, the user edits `B` via `dispatch(updateBoard({ ...B, name: 'Renamed' }))`.\n4. In `UPDATE_BOARD` (`src/components/Board/Board.reducer.js`), `resolveLastEdited(oldBoard, action.boardData)` compares `oldDate` (`10:00`) and `newDate` (`10:00`); `oldDate.isSameOrBefore(newDate)` evaluates to `true`, so `B.lastEdited` stays `'2025-01-01T10:00:00Z'` instead of updating to `'2025-01-01T12:00:00Z'`.\n5. On sync, `classifyRemoteBoards` sees `remote.lastEdited` (`11:00`) > `local.lastEdited` (`10:00`), puts `remote` into `boardsToUpdate`, and `applyRemoteChangesToState` overwrites the user's newer `12:00` local edit.",
+      "file": "src/components/Board/Board.reducer.js",
+      "line_hint": "resolveLastEdited (lines ~68-75) and UPDATE_BOARD (lines ~163-179)",
+      "severity": "critical",
+      "suggested_fix": "Pass `action.fromRemote` into `resolveLastEdited` (or check it in `UPDATE_BOARD`): when `action.fromRemote` is false, always stamp `moment().format()`, and only preserve `newDate.format()` when `action.fromRemote` is true and `oldDate` is same or before `newDate`.",
+      "title": "resolveLastEdited keeps stale lastEdited on local updateBoard edits, causing data loss on sync",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Causes local edits to retain stale lastEdited timestamps so older server versions overwrite newer local edits on sync. Explicitly introduced by changing oldDate.isBefore(newDate) to oldDate.isSameOrBefore(newDate) in resolveLastEdited in this PR."
+    },
+    {
+      "explanation": "`DELETE_BOARD` marks a board with `isDeleted: true, syncStatus: SYNC_STATUS.PENDING` without updating `lastEdited`. Meanwhile, `classifyRemoteBoards` compares `moment(remote.lastEdited).isAfter(local.lastEdited)` for all matching local boards without checking `local.isDeleted`. If the server copy has a `lastEdited` newer than the local board's pre-deletion `lastEdited`, PULL classifies it into `boardsToUpdate` and `applyRemoteChangesToState` dispatches `updateBoard(remote, true)`, overwriting `isDeleted: true` and resurrecting the deleted board.",
+      "failure_trace": "1. Board `B` is synced on Device A with `lastEdited: '2025-01-01T10:00:00Z'`.\n2. Device B updates `B` on the server to `'2025-01-01T10:05:00Z'`.\n3. At `'2025-01-01T10:10:00Z'` (offline), Device A deletes `B` via `deleteBoard(B.id)`. `DELETE_BOARD` (`src/components/Board/Board.reducer.js`) sets `isDeleted: true, syncStatus: 'pending'`, leaving `B.lastEdited` at `'2025-01-01T10:00:00Z'`.\n4. When `syncBoards` runs, `classifyRemoteBoards` (`src/components/Board/Board.actions.js`) sees `remote.lastEdited` (`10:05`) is after `local.lastEdited` (`10:00`) and adds `remote` to `boardsToUpdate`.\n5. `applyRemoteChangesToState` dispatches `updateBoard(remote, true)`, replacing the tombstone with `remote` (no `isDeleted` flag, `syncStatus: 'synced'`). `pushLocalChangesToApi` then never deletes `B` on the server, and `B` reappears locally.",
+      "file": "src/components/Board/Board.reducer.js",
+      "line_hint": "DELETE_BOARD (lines ~267-281) and classifyRemoteBoards in src/components/Board/Board.actions.js (lines ~566-576)",
+      "severity": "major",
+      "suggested_fix": "Update `lastEdited: moment().format()` in `DELETE_BOARD`, and skip `local.isDeleted` boards in `classifyRemoteBoards` when building `boardsToUpdate` so local deletions are pushed rather than overwritten.",
+      "title": "Deleted boards can be resurrected on sync because DELETE_BOARD leaves lastEdited unchanged",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Allows deleted boards to be resurrected during sync instead of deleted from the server. Caused by the PR's new tombstone DELETE_BOARD reducer change leaving lastEdited unchanged combined with the PR's new classifyRemoteBoards logic."
+    },
+    {
+      "explanation": "Previously `DELETE_BOARD` removed deleted boards from `state.board.boards`. Now `DELETE_BOARD` keeps tombstones (`isDeleted: true`) in `state.board.boards` until `DELETE_API_BOARD_SUCCESS` runs, but existing code reading `state.board.boards` was not updated to exclude `isDeleted` entries\u2014specifically `CHANGE_BOARD` in `Board.reducer.js` still matches `taBoards.find(item => item.id === action.boardId)`, `Login.actions.js` still treats deleted boards as present in `localBoardsIds`, and `downloadImages` still downloads images for deleted boards.",
+      "failure_trace": "1. User has a folder tile in Board A with `loadBoard: 'B'` and deletes Board `B` (`deleteBoard('B')`) while offline (or before `syncBoards` completes).\n2. `DELETE_BOARD` (`src/components/Board/Board.reducer.js`) leaves Board `B` inside `state.board.boards` with `{ ...B, isDeleted: true, syncStatus: 'pending' }`.\n3. User clicks the folder tile pointing to `'B'`, dispatching `changeBoard('B')`.\n4. `CHANGE_BOARD` (`taBoards.find(item => item.id === action.boardId)`) matches the soft-deleted Board `B` and sets `activeBoardId: 'B'`, navigating the user into a deleted board instead of ignoring it.",
+      "file": "src/components/Board/Board.reducer.js",
+      "line_hint": "DELETE_BOARD (lines ~267-281) and CHANGE_BOARD (base lines ~145-157)",
+      "severity": "major",
+      "suggested_fix": "Filter out `isDeleted` boards in `CHANGE_BOARD`, `Login.actions.js` (`localBoardsIds`), and `downloadImages`, or track pending deletions in a separate `pendingDeletedBoardIds` array in `state.board` instead of leaving `isDeleted` tombstones in `state.board.boards` (and immediately remove local-only boards when logged out).",
+      "title": "Soft-deleted tombstones in state.board.boards remain navigable via CHANGE_BOARD and visible to other board-array consumers",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Allows users to navigate into soft-deleted boards and causes other consumers to treat tombstones as active boards. Introduced by this PR switching DELETE_BOARD from removing boards from state.board.boards to keeping isDeleted tombstones without updating consumers."
+    },
+    {
+      "explanation": "When importing boards while logged out (`!userData.email`), `ImportContainer.prepareLocalBoard` assigns a short ID and sets `syncStatus: SYNC_STATUS.PENDING` while leaving `email` undefined or set to the original file's email. If the user later logs in (`LOGIN_SUCCESS` preserves `state.board.boards`) and `syncBoards` runs, `pushLocalChangesToApi` filters `pendingBoards` with `if (b.email !== userEmail) return false`, permanently skipping the imported boards. Consequently, those boards are never uploaded to the user's account, while `getPendingSyncBoards`, `hasPendingSyncBoards`, and `getPendingSyncBoardsCount` continue to report them as pending indefinitely.",
+      "failure_trace": "1. While logged out, user imports a board via `ImportContainer.syncBoardsWithAPI` (`src/components/Settings/Import/Import.container.js`). `prepareLocalBoard` sets `id: shortid.generate()` and `syncStatus: 'pending'` without setting `email` to the future user's email.\n2. User logs in (`LOGIN_SUCCESS` in `src/components/Board/Board.reducer.js` retains `state.boards`), and `getApiMyBoards()` runs `syncBoards`.\n3. `pushLocalChangesToApi` (`src/components/Board/Board.actions.js`) checks `if (b.email !== userEmail) return false`, skipping the imported board.\n4. The imported board never syncs to the server (and will be lost on logout or absent on other devices), yet `hasPendingSyncBoards(state)` (`src/components/Board/Board.selectors.js`) permanently returns `true`.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "pushLocalChangesToApi (lines ~649-661) and Import.container.js prepareLocalBoard (lines ~114-138)",
+      "severity": "major",
+      "suggested_fix": "Before pushing in `pushLocalChangesToApi`, transform locally created/imported short-ID boards (and edited default boards) that have `syncStatus === SYNC_STATUS.PENDING` without matching `userEmail` so they are assigned `email: userEmail` / `author` and created on the server for the logged-in user (updating communicator board references accordingly).",
+      "title": "Boards imported while logged out stay PENDING forever and are skipped by pushLocalChangesToApi after login",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Leaves boards imported while logged out permanently stuck in PENDING status and un-synced after login. Introduced by the PR's new prepareLocalBoard setting syncStatus: SYNC_STATUS.PENDING and pushLocalChangesToApi filtering out boards where b.email !== userEmail."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 40761,
+    "est_output_tokens_flash": 3762,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

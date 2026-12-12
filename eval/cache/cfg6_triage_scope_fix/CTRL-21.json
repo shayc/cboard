@@ -1,0 +1,64 @@
+{
+  "case_id": "CTRL-21",
+  "pr_number": 1803,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg6_triage_scope_fix",
+  "findings": [
+    {
+      "explanation": "In `getFormattedName`, `lang` is sliced and lowercased to 2 characters (`const locale = lang.slice(0, 2).toLowerCase()`) before checking `locale === 'sr-ME' ? 'srme' : locale`. Because `locale` is always 2 lowercase characters, `locale === 'sr-ME'` can never evaluate to `true`\u2014Montenegrin (`sr-ME`) boards resolve to `'sr'` instead of `'srme'`. Furthermore, `Language[formattedLocale]` is spread into `<FormattedMessage {...Language[formattedLocale]} />` without checking whether the key exists in `Language`. For any `board.locale` (or `navigator.language` fallback) that does not match a key in `Language.messages.js` (including `'sr'` if only `'srme'` is defined, or any unmapped locale code), `Language[formattedLocale]` is `undefined`, causing `FormattedMessage` to render without an `id` prop and throw a `react-intl` error during `CommunicatorDialogBoardItem.render()`, crashing the Communicator dialog.",
+      "file": "src/components/Communicator/CommunicatorDialog/CommunicatorDialogBoardItem.component.js",
+      "line_hint": "getFormattedName (lines 56-65)",
+      "severity": "major",
+      "suggested_fix": "Check for `'sr-me'` against the full lowercased `lang` before slicing to 2 characters, and guard against missing keys in `Language`:\n\n```js\nconst getFormattedName = lang => {\n  const rawLang = (lang || navigator.language || '').toString();\n  const normalized = rawLang.toLowerCase();\n  const formattedLocale =\n    normalized === 'sr-me' ? 'srme' : normalized.slice(0, 2);\n  const message = Language[formattedLocale];\n  return message ? <FormattedMessage {...message} /> : rawLang;\n};\n```",
+      "title": "Broken sr-ME check and unguarded Language lookup can crash CommunicatorDialog",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "getFormattedName slices lang to 2 characters before checking for 'sr-ME' (so Montenegrin never matches) and spreads Language[formattedLocale] without guarding for undefined, which can throw a react-intl error and crash CommunicatorDialog. Both getFormattedName and its call sites were added by this PR."
+    },
+    {
+      "explanation": "`CommunicatorDialog.messages.js` defines `boardInfoLocale` with `id: 'cboard.components.CommunicatorDialog.boardInfoLanguage'`, whereas `src/translations/src/cboard.json` adds `\"cboard.components.CommunicatorDialog.boardInfoLocale\": \"Language\"`. Because the message IDs do not match, `cboard.components.CommunicatorDialog.boardInfoLanguage` is missing from `src/translations/src/cboard.json` (which `scripts/check-messages.js` flags) and will not be extracted for Crowdin translations, while `boardInfoLocale` in `cboard.json` is unused.",
+      "file": "src/components/Communicator/CommunicatorDialog/CommunicatorDialog.messages.js",
+      "line_hint": "boardInfoLocale (lines 351-354) and src/translations/src/cboard.json (line 319)",
+      "severity": "minor",
+      "suggested_fix": "Align the message ID in both files\u2014for example, keep `id: 'cboard.components.CommunicatorDialog.boardInfoLanguage'` in `CommunicatorDialog.messages.js` and update the key in `src/translations/src/cboard.json` to `\"cboard.components.CommunicatorDialog.boardInfoLanguage\": \"Language\"` (or vice versa), then run `node scripts/check-messages.js`.",
+      "title": "Mismatched message ID between CommunicatorDialog.messages.js and cboard.json",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "i18n key breakage: CommunicatorDialog.messages.js defines id 'cboard.components.CommunicatorDialog.boardInfoLanguage' while src/translations/src/cboard.json adds 'cboard.components.CommunicatorDialog.boardInfoLocale', preventing extraction for Crowdin translations. Both entries were added by this PR."
+    },
+    {
+      "explanation": "`getFormattedName` calls `console.log(lang)` on every invocation. Since `getFormattedName(board.locale)` runs inside `render()` for every board item (and again inside `PublicBoardInfo`), this emits noisy debug logs into the browser console during normal usage.",
+      "file": "src/components/Communicator/CommunicatorDialog/CommunicatorDialogBoardItem.component.js",
+      "line_hint": "getFormattedName (line 58)",
+      "severity": "minor",
+      "suggested_fix": "Remove the `console.log(lang);` statement.",
+      "title": "Leftover console.log in getFormattedName",
+      "category": "nit",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Leftover debug console.log(lang) inside getFormattedName is a non-functional debug log added by this PR."
+    },
+    {
+      "explanation": "`PublicBoardInfo` is declared as a functional component inside `CommunicatorDialogBoardItem.render()` and rendered as `<PublicBoardInfo />`. Because a new function reference is created on every render, React treats it as a different component type and unmounts/remounts the entire `<Dialog>` on every state/prop update (for instance, bypassing the dialog close transition when `openBoardInfo` transitions to `false`). Also, in `ListItemText`, `secondary` passes a `<div>` (`CommunicatorDialog__boards__item__data__title__secondary`), which Material-UI wraps in a `<p>` by default, causing invalid `<div>` inside `<p>` DOM nesting.",
+      "file": "src/components/Communicator/CommunicatorDialog/CommunicatorDialogBoardItem.component.js",
+      "line_hint": "PublicBoardInfo (lines 402-466, 865) and ListItemText secondary (lines 696-706)",
+      "severity": "minor",
+      "suggested_fix": "Render `{PublicBoardInfo()}` (matching `ReportBoardDialog()`) or extract `PublicBoardInfo` outside `render()`, and use a `<span>` (or `secondaryTypographyProps={{ component: 'div' }}`) for the `ListItemText` `secondary` content.",
+      "title": "Inline component <PublicBoardInfo /> remounts Dialog on re-render and invalid div-in-p nesting in ListItemText",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Defining PublicBoardInfo inside render() and rendering <PublicBoardInfo /> creates a new component type on every render, causing React to unmount and remount the Dialog on state/prop changes (e.g., bypassing the close transition), alongside invalid div-inside-p DOM nesting in ListItemText secondary. Both constructs were introduced by this PR."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 22326,
+    "est_output_tokens_flash": 1540,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg5_review_md"
+  }
+}

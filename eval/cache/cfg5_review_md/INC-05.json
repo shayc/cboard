@@ -1,0 +1,29 @@
+{
+  "case_id": "INC-05",
+  "pr_number": 2214,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg5_review_md",
+  "findings": [
+    {
+      "explanation": "`applyRemoteChangesToState` previously verified every board in `boardIdsToDelete` by calling `API.getBoard(boardId)` and only dispatched `deleteApiBoardSuccess({ id: boardId })` when the server explicitly responded with HTTP 404 (ignoring 5xx/network errors and preserving boards that still existed or were edited concurrently). This PR removes the per-ID `API.getBoard(boardId)` verification and immediately deletes every board in `boardIdsToDelete` solely because its ID is absent from the `getBoardsSync()` manifest. If the remote manifest is stale, partial (e.g., due to lagging reads, concurrent devices, or a server-side bug returning an incomplete/empty list), synced user boards will be permanently deleted locally without server confirmation, violating Cboard's sync data-loss invariant (\"Never delete user boards on manifest absence alone\").",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "applyRemoteChangesToState (boardIdsToDelete.forEach)",
+      "severity": "critical",
+      "suggested_fix": "Restore explicit per-ID server confirmation before deleting local synced boards that are absent from the manifest: call `API.getBoard(boardId)` for each ID in `boardIdsToDelete`, only dispatch `deleteApiBoardSuccess({ id: boardId })` when the server returns HTTP 404, preserve the concurrent-edit `SYNCED -> PENDING` guard if the board still exists on the server, and log/skip deletion on network or 5xx errors. Update `docs/sync-engine.md` and `Board.actions.test.js` accordingly.",
+      "title": "Unverified local board deletion based solely on sync manifest absence",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "In the base commit, applyRemoteChangesToState verified each board in boardIdsToDelete via API.getBoard(boardId) and only dispatched deleteApiBoardSuccess on a 404 response. This PR removes that verification and immediately deletes local boards solely based on absence from the getBoardsSync() manifest, introducing a sync data-loss behavioral defect if the manifest is ever partial, stale, or empty."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 33307,
+    "est_output_tokens_flash": 529,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

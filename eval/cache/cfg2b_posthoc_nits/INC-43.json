@@ -1,0 +1,31 @@
+{
+  "case_id": "INC-43",
+  "pr_number": 910,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg2b_posthoc_nits",
+  "findings": [
+    {
+      "explanation": "`navigator.clipboard.writeText()` returns a `Promise`, but `await` was placed on `showNotification(intl.formatMessage(messages.failedToCopy))` inside the `catch` block instead of on `navigator.clipboard.writeText(labels.join(' '))` inside the `try` block. Because `writeText()` is not awaited, any asynchronous rejection (e.g., clipboard permission denied or unfocused document) bypasses the `try/catch` block, causing an unhandled promise rejection and falsely displaying `messages.copyMessage` (\"copied\") to the user instead of `messages.failedToCopy`. Meanwhile, `showNotification` is a Redux action creator mapped via `mapDispatchToProps` and returns a plain action object rather than a Promise, so awaiting it in `catch` has no effect.",
+      "file": "src/components/Board/Output/Output.container.js",
+      "line_hint": "handleCopyClick (lines 184-194)",
+      "severity": "major",
+      "suggested_fix": "Await `navigator.clipboard.writeText` in the `try` block and remove `await` from `showNotification` in the `catch` block:\n\n```js\n  handleCopyClick = async () => {\n    const { intl, showNotification } = this.props;\n    const labels = this.props.output.map(symbol => symbol.label);\n    try {\n      await navigator.clipboard.writeText(labels.join(' '));\n      showNotification(intl.formatMessage(messages.copyMessage));\n    } catch (err) {\n      showNotification(intl.formatMessage(messages.failedToCopy));\n      console.log(err.message);\n    }\n  };\n```",
+      "title": "`await` placed on `showNotification` in `catch` instead of `navigator.clipboard.writeText` in `try`",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Failing to await `navigator.clipboard.writeText()` causes async clipboard rejections to bypass `try/catch`, trigger an unhandled promise rejection, and falsely show the success notification instead of the failure notification, which is a behavioral defect (`bug`). While `writeText()` was already un-awaited in the base commit, this PR specifically converted `handleCopyClick` to `async` and added `await` onto `showNotification(...)` in the `catch` block rather than onto `navigator.clipboard.writeText(...)` in the `try` block, so the misplaced `await` defect was introduced by the PR (`introduced_by_pr`)."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 5413,
+    "est_output_tokens_flash": 578,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg0_baseline"
+  }
+}

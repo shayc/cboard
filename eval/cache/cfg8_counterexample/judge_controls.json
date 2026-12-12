@@ -1,0 +1,254 @@
+{
+  "config_id": "cfg8_counterexample",
+  "judge_model": "pro",
+  "split_nits": true,
+  "results": [
+    {
+      "case_id": "CTRL-01",
+      "pr_number": 2458,
+      "total_findings": 0,
+      "blocking_findings": 0,
+      "assessments": []
+    },
+    {
+      "case_id": "CTRL-02",
+      "pr_number": 2444,
+      "total_findings": 0,
+      "blocking_findings": 0,
+      "assessments": []
+    },
+    {
+      "case_id": "CTRL-03",
+      "pr_number": 2435,
+      "total_findings": 0,
+      "blocking_findings": 0,
+      "assessments": []
+    },
+    {
+      "case_id": "CTRL-04",
+      "pr_number": 2425,
+      "total_findings": 0,
+      "blocking_findings": 0,
+      "assessments": []
+    },
+    {
+      "case_id": "CTRL-05",
+      "pr_number": 2353,
+      "total_findings": 0,
+      "blocking_findings": 0,
+      "assessments": []
+    },
+    {
+      "case_id": "CTRL-06",
+      "pr_number": 2347,
+      "total_findings": 0,
+      "blocking_findings": 0,
+      "assessments": []
+    },
+    {
+      "case_id": "CTRL-07",
+      "pr_number": 2308,
+      "total_findings": 0,
+      "blocking_findings": 0,
+      "assessments": []
+    },
+    {
+      "case_id": "CTRL-08",
+      "pr_number": 2286,
+      "total_findings": 2,
+      "blocking_findings": 2,
+      "assessments": [
+        {
+          "finding_index": 0,
+          "reason": "In `src/components/Settings/Subscribe/SubscriptionPlans.js`, the PR adds the \"Fix Payment on PayPal\" button behind `!isCordova() && isLogged && status === SUSPENDED`, while gating the plan cards behind `status !== SUSPENDED` across all platforms. Existing logic in `SubscriptionPlans.js` shows that `isElectron()` is a Cordova-based platform (`window.cordova.plugins.DefaultBrowser.open(...)`) excluded by `!isCordova()` and uses PayPal plans (`product.paypalId`) via `app.cboard.io/settings/subscribe`. When a logged-in Electron user (or a Cordova mobile user with a PayPal subscription) has `status === 'suspended'`, they see the suspended PayPal alert instructing them to fix payment on PayPal, but neither the \"Fix Payment on PayPal\" button nor any plan cards render. This is a genuine platform/functional defect introduced by the PR.",
+          "verdict": "real_worth_acting_on"
+        },
+        {
+          "finding_index": 1,
+          "reason": "In `src/components/Settings/Subscribe/SubscriptionPlans.js`, `subscriptionStatus` evaluates `if (isOnTrialPeriod && !isSubscribed && status !== PROCCESING) return ON_TRIAL_PERIOD;` before falling through to `status`, and `SubscriptionProvider.actions.js` sets `isSubscribed = false` when `status` is `suspended`. Meanwhile, the PR added `suspended: 'error'` to `alertProps` and `messages.suspended` (both driven by `subscriptionStatus`), while gating the new \"Fix Payment on PayPal\" button and the plan-card suppression directly on `status === SUSPENDED` / `status !== SUSPENDED`. For a user within the 15-day `isOnTrialPeriod` window whose PayPal subscription becomes `suspended`, the `<Alert>` renders the blue `on_trial_period` info banner (\"You are on the 15 day free trial. After it ends, you will need to subscribe...\") while all plan cards are hidden and the \"Fix Payment on PayPal\" button is rendered without explanation. This is a concrete edge-case state/UI correctness bug introduced by the PR's incomplete `SUSPENDED` integration.",
+          "verdict": "real_worth_acting_on"
+        }
+      ]
+    },
+    {
+      "case_id": "CTRL-09",
+      "pr_number": 2229,
+      "total_findings": 0,
+      "blocking_findings": 0,
+      "assessments": []
+    },
+    {
+      "case_id": "CTRL-10",
+      "pr_number": 2216,
+      "total_findings": 0,
+      "blocking_findings": 0,
+      "assessments": []
+    },
+    {
+      "case_id": "CTRL-11",
+      "pr_number": 2209,
+      "total_findings": 0,
+      "blocking_findings": 0,
+      "assessments": []
+    },
+    {
+      "case_id": "CTRL-12",
+      "pr_number": 2133,
+      "total_findings": 3,
+      "blocking_findings": 3,
+      "assessments": [
+        {
+          "finding_index": 0,
+          "reason": "Verified in `src/components/Board/Board.container.js` and `src/components/UI/PinDialog/PinDialog.js`. `handleLockClick` computes `hasValidPinCode` (`typeof pinCode === 'string' && /^\\d{4}$/.test(pinCode)`), yet enters `if (pinLockEnabled && this.state.isLocked)` without checking `hasValidPinCode`, opening `PinDialog` with `pinError: !hasValidPinCode` (`true`). Meanwhile `handleLockNotify` skips `PinDialog` unless `pinCode && pinCode.length === 4` (allowing the final click to reach `handleLockClick`), `PinDialog` strips non-digits and disables submit when `value.length !== 4`, and `handlePinSubmit` checks `this.state.pinAttempt === pinCode`. Because `LOGIN_SUCCESS` in `src/components/App/App.reducer.js` merges `action.payload.settings.navigation` without validating `pinCode`, any state with `pinLockEnabled: true` and a missing, empty, non-string, or non-4-digit `pinCode` permanently traps the user in `PinDialog` unable to unlock settings.",
+          "verdict": "real_worth_acting_on"
+        },
+        {
+          "finding_index": 1,
+          "reason": "Verified in `src/components/Settings/Navigation/Navigation.component.js` and `src/components/Board/Board.container.js`. Enabling `quickUnlockActive` disables the PIN lock `Switch` and `TextField` (`disabled={this.state.quickUnlockActive}`) in `Navigation.component.js`, preventing the user from toggling `pinLockEnabled` off, while `toggleQuickUnlock` and `onSubmit` leave `pinLockEnabled: true` in `navigationSettings`. In `Board.container.js`, `handleLockNotify` sees `quickUnlockActive` is `true` and calls `this.handleLockClick()`, which enters `if (pinLockEnabled && this.state.isLocked)` without checking `!quickUnlockActive`\u2014so Quick Unlock still prompts for a PIN instead of unlocking in one click, and PIN lock remains uneditable in Settings while Quick Unlock is active.",
+          "verdict": "real_worth_acting_on"
+        },
+        {
+          "finding_index": 2,
+          "reason": "Verified in `src/components/Settings/Navigation/Navigation.component.js`. When a user toggles \"Enable PIN lock\" on (`pinLockEnabled: true`) and leaves `pinCode` empty (`''`), the `TextField` `error` and `helperText` props evaluate `this.state.pinCode?.length > 0 && this.state.pinCode?.length < 4` to `false`, showing no validation feedback. Submitting via `onSubmit` then computes `pinLockEnabled: navigationSettings.pinLockEnabled && hasValidPinCode`, silently coercing `pinLockEnabled` back to `false` for empty or `< 4`-digit PINs without blocking submission or notifying the user that PIN lock was not enabled.",
+          "verdict": "real_worth_acting_on"
+        }
+      ]
+    },
+    {
+      "case_id": "CTRL-13",
+      "pr_number": 2102,
+      "total_findings": 0,
+      "blocking_findings": 0,
+      "assessments": []
+    },
+    {
+      "case_id": "CTRL-14",
+      "pr_number": 2124,
+      "total_findings": 0,
+      "blocking_findings": 0,
+      "assessments": []
+    },
+    {
+      "case_id": "CTRL-15",
+      "pr_number": 2082,
+      "total_findings": 0,
+      "blocking_findings": 0,
+      "assessments": []
+    },
+    {
+      "case_id": "CTRL-16",
+      "pr_number": 2017,
+      "total_findings": 0,
+      "blocking_findings": 0,
+      "assessments": []
+    },
+    {
+      "case_id": "CTRL-17",
+      "pr_number": 1955,
+      "total_findings": 0,
+      "blocking_findings": 0,
+      "assessments": []
+    },
+    {
+      "case_id": "CTRL-18",
+      "pr_number": 1952,
+      "total_findings": 0,
+      "blocking_findings": 0,
+      "assessments": []
+    },
+    {
+      "case_id": "CTRL-19",
+      "pr_number": 1914,
+      "total_findings": 0,
+      "blocking_findings": 0,
+      "assessments": []
+    },
+    {
+      "case_id": "CTRL-20",
+      "pr_number": 1891,
+      "total_findings": 1,
+      "blocking_findings": 1,
+      "assessments": [
+        {
+          "finding_index": 0,
+          "reason": "In src/components/FixedGrid/utils.ts, the newly added getDeprecatedOrderedPages calls tileItems.find((item) => item.id === id) and tileItems.filter((item) => !orderedIds.has(item.id)) without guarding against null or undefined elements in tileItems. In src/components/Board/Board.container.js, handleAddRemoveRow and handleAddRemoveColumn now pass board.tiles directly to getTilesListForNewOrder -> getDeprecatedOrderedPages (whereas previously they only resized board.grid.order when order was non-empty). In the same file, BoardContainer.handleLayoutChange explicitly guards against falsy elements in board.tiles (if (!tile) return false; at line 728) and can itself produce undefined entries in board.tiles via tilesIds.map(t => board.tiles.find(...)) at line 726. When board.tiles contains a null or undefined entry, getDeprecatedOrderedPages iterates every element in filter (and in find whenever order contains null slots, such as after resize(..., null) when adding a row or column), throwing an unhandled TypeError inside the async row/column handler. This is a genuine edge-case crash introduced into those handlers by the PR.",
+          "verdict": "real_worth_acting_on"
+        }
+      ]
+    },
+    {
+      "case_id": "CTRL-21",
+      "pr_number": 1803,
+      "total_findings": 4,
+      "blocking_findings": 2,
+      "assessments": [
+        {
+          "finding_index": 0,
+          "reason": "Confirmed directly in the diff for `src/components/Communicator/CommunicatorDialog/CommunicatorDialogBoardItem.component.js` (`getFormattedName`). First, `const locale = lang.slice(0, 2).toLowerCase()` always produces at most a 2-character lowercase string (e.g., `'sr'`), so the immediately following check `locale === 'sr-ME'` can never evaluate to `true`, leaving Montenegrin (`'sr-ME'`) mapping broken. Second, `Language[formattedLocale]` is unguarded and spread directly into `<FormattedMessage {...Language[formattedLocale]} />`: if `board.locale` or fallback `navigator.language` maps to a key missing from `Language.messages.js` (or if `lang` is empty/undefined), `Language[formattedLocale]` is `undefined`, omitting the required `id` prop and crashing `react-intl` during render of `CommunicatorDialogBoardItem` (which calls `getFormattedName(board.locale)` unconditionally in `ListItemText` `secondary` as well as `PublicBoardInfo`).",
+          "verdict": "real_worth_acting_on"
+        },
+        {
+          "finding_index": 1,
+          "reason": "Confirmed directly in the diff: `src/components/Communicator/CommunicatorDialog/CommunicatorDialog.messages.js` adds `boardInfoLocale` with `id: 'cboard.components.CommunicatorDialog.boardInfoLanguage'`, which is rendered via `<FormattedMessage {...messages['boardInfoLocale']} />` in `PublicBoardInfo`, whereas `src/translations/src/cboard.json` adds `'cboard.components.CommunicatorDialog.boardInfoLocale': 'Language'`. Because the message IDs do not match, `'cboard.components.CommunicatorDialog.boardInfoLanguage'` is absent from the translation source file `cboard.json` (and `'cboard.components.CommunicatorDialog.boardInfoLocale'` is orphaned), preventing the new label from being extracted and translated for non-English locales.",
+          "verdict": "real_worth_acting_on"
+        }
+      ]
+    },
+    {
+      "case_id": "CTRL-22",
+      "pr_number": 1705,
+      "total_findings": 2,
+      "blocking_findings": 2,
+      "assessments": [
+        {
+          "finding_index": 0,
+          "reason": "The PR introduces `confirmationText` state and `handleDialogClose` (which resets `confirmationText` to `''` before calling `handleClose`) and wires `handleDialogClose` to the Cancel `<Button>`, but leaves `<Dialog onClose={handleClose}>` unchanged and omits `value={confirmationText}` from `<TextField>`. Because `DeleteConfirmationDialog` is controlled via `open` (and MUI `Dialog` unmounts its `Modal` children on close by default while `DeleteConfirmationDialog` remains mounted), dismissing the dialog via Escape or backdrop click bypasses `handleDialogClose` and leaves `confirmationText` set to `'delete-account'`; on reopen, the uncontrolled `<TextField>` renders empty while `disabled={confirmationText !== DELETE_ACCOUNT}` evaluates to `false`, enabling account deletion without re-typing the confirmation phrase.",
+          "verdict": "real_worth_acting_on"
+        },
+        {
+          "finding_index": 1,
+          "reason": "The PR adds `autoFocus={true}` to the new `<TextField>` inside `<DialogContent>` while leaving the existing `autoFocus` prop on the Cancel `<Button>` later in `<DialogActions>` (`!isDeletingAccount`). In React, `commitMount` focuses `autoFocus` host elements (`<input>`, `<button>`) in tree/commit order, so the Cancel `<Button>` receives focus immediately after `<TextField>`, breaking the newly added `autoFocus={true}` on the confirmation input and causing an initial-focus/accessibility defect in the dialog.",
+          "verdict": "real_worth_acting_on"
+        }
+      ]
+    },
+    {
+      "case_id": "CTRL-23",
+      "pr_number": 1634,
+      "total_findings": 0,
+      "blocking_findings": 0,
+      "assessments": []
+    },
+    {
+      "case_id": "CTRL-24",
+      "pr_number": 1544,
+      "total_findings": 1,
+      "blocking_findings": 1,
+      "assessments": [
+        {
+          "finding_index": 0,
+          "reason": "Verified directly against the PR diff for `src/components/Board/SymbolSearch/SymbolSearch.component.js`: the third replacement in `fixEspecialCharacters` is `.replace(/\u00c3/g, '\\u00ED') // Replace \u00ed`, matching bare `U+00C3` (`\u00c3`) rather than the two-character Latin-1 mojibake sequence `U+00C3 U+00AD`. Because this runs before 19 subsequent multi-character rules that all begin with `\u00c3` (`/\u00c3\u00b3/g`, `/\u00c3\u00ba/g`, `/\u00c3\u00b1/g`, `/\u00c3\u2018/g`, `/\u00c3\u20ac/g`, `/\u00c3\u02c6/g`, `/\u00c3\u0152/g`, `/\u00c3\u2019/g`, `/\u00c3\u2122/g`, `/\u00c3\u00a4/g`, `/\u00c3\u00ab/g`, `/\u00c3\u00af/g`, `/\u00c3\u00b6/g`, `/\u00c3\u00bc/g`, `/\u00c3\u201e/g`, `/\u00c3\u2039/g`, `/\u00c3/g`, `/\u00c3\u2013/g`, `/\u00c3\u0153/g`), it consumes the leading `\u00c3` in all of them\u2014turning them into `\u00ed` plus the trailing character (e.g., `\"ni\u00c3\u00b1o\"` -> `\"ni\u00ed\u00b1o\"`) and rendering all 19 rules unreachable. It also corrupts valid UTF-8 uppercase `\u00c3` (`U+00C3`), such as Portuguese labels (`\"N\u00c3O\"` -> `\"N\u00cdO\"`, `\"M\u00c3E\"` -> `\"M\u00cdE\"`), which is stored in `translatedId` and used as the tile `label` in `handleSuggestionSelected`. This is a genuine correctness defect introduced by the PR that directly breaks its character-decoding fix and causes regressions on valid text.",
+          "verdict": "real_worth_acting_on"
+        }
+      ]
+    },
+    {
+      "case_id": "CTRL-25",
+      "pr_number": 1496,
+      "total_findings": 4,
+      "blocking_findings": 2,
+      "assessments": [
+        {
+          "finding_index": 0,
+          "reason": "Factually accurate behavioral UI bug introduced by this PR. In src/components/Settings/People/People.component.js, handleCloseDeleteDialog only calls setOpenDeleteConfirmation(false) and never resets errorDeletingAccount (nor does the opening Button's onClick), so reopening DeleteConfirmationDialog after a failed delete attempt displays messages.errorDeletingAccount instead of messages.deleteAccountConfirmation. Additionally, src/components/Settings/People/DeleteConfirmationDialog.js hides DialogActions when isDeletingAccount is true but still passes onClose={handleClose} unconditionally to Material-UI Dialog without disabling backdrop click / Escape key down or guarding handleCloseDeleteDialog on isDeletingAccount, allowing the user to dismiss the dialog mid-request and miss any subsequent error feedback or experience an unexpected logout/redirect on completion.",
+          "verdict": "real_worth_acting_on"
+        },
+        {
+          "finding_index": 2,
+          "reason": "Factually accurate edge-case and error-handling correctness bug introduced in src/api/api.js. Unlike getAuthToken() in the same file (which guards with getUserData() || {}), API.deleteAccount() directly dereferences getUserData().id, throwing a TypeError if userData is null or undefined. More critically, wrapping the entire deletion logic in `if (userId)` without an `else` throw (unlike postTransaction() and updateSubscriber() directly above it, which throw when subscriberId is missing) causes deleteAccount() to skip the auth check and DELETE request and resolve `undefined` when userId is falsy; PeopleContainer.handleDeleteAccount then treats resolution as success and calls this.handleLogout() and redirects to '/login-signup/' without deleting the account on the server (including if userData is cleared while DeleteConfirmationDialog, rendered outside `{isLogged && ...}`, remains open).",
+          "verdict": "real_worth_acting_on"
+        }
+      ]
+    }
+  ]
+}

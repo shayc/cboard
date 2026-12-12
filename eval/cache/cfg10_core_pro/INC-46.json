@@ -1,0 +1,17 @@
+{
+  "case_id": "INC-46",
+  "pr_number": 2264,
+  "kind": "incident",
+  "severity": "minor",
+  "config_id": "cfg10_core_pro",
+  "findings": [],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 0,
+    "est_output_tokens_flash": 0,
+    "est_input_tokens_pro": 12400,
+    "est_output_tokens_pro": 4,
+    "high_risk_escalated": true
+  },
+  "trace": {}
+}

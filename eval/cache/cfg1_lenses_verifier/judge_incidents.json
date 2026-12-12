@@ -1,0 +1,925 @@
+{
+  "config_id": "cfg1_lenses_verifier",
+  "judge_model": "pro",
+  "split_nits": false,
+  "results": [
+    {
+      "case_id": "INC-01",
+      "pr_number": 2334,
+      "severity": "critical",
+      "post_cutoff_2026": true,
+      "num_findings": 0,
+      "verdict": {
+        "matched_blocking": false,
+        "matched_any": false,
+        "location_match": false,
+        "root_cause_match": false,
+        "matched_finding_index": -1,
+        "matched_finding_category": "none",
+        "matched_finding_scope": "none",
+        "reason": "Reviewer produced zero findings."
+      }
+    },
+    {
+      "case_id": "INC-02",
+      "pr_number": 2246,
+      "severity": "critical",
+      "post_cutoff_2026": true,
+      "num_findings": 2,
+      "verdict": {
+        "location_match": true,
+        "matched_any": false,
+        "matched_blocking": false,
+        "matched_finding_category": "none",
+        "matched_finding_index": -1,
+        "matched_finding_scope": "none",
+        "reason": "Finding 0 targets `src/api/api.js` (`uploadTileImageMedia` / `uploadTarget` inside `uploadBoardLocalMedia`), matching the location, but only flags `Promise.all` discarding a concurrent sound upload URL when an Android `file://` image upload rejects. Neither finding identifies the ground-truth root causes: reconstructed/Cordova `File` objects failing with status 0 / 0 bytes on Android WebView, boards staying permanently PENDING on unrecoverable missing files, or unsanitized base64 data URLs in `board.caption`.",
+        "root_cause_match": false
+      }
+    },
+    {
+      "case_id": "INC-03",
+      "pr_number": 2242,
+      "severity": "critical",
+      "post_cutoff_2026": true,
+      "num_findings": 4,
+      "verdict": {
+        "location_match": true,
+        "matched_any": false,
+        "matched_blocking": false,
+        "matched_finding_category": "none",
+        "matched_finding_index": -1,
+        "matched_finding_scope": "none",
+        "reason": "Findings 2 and 3 point to `uploadBoardLocalImages` in `src/api/api.js` (matching the target file and function), but none of the four findings identify the ground-truth bug that `uploadBoardLocalImages` only inspects `tile.image` and skips base64 `data:` URLs in `tile.sound`. Instead, the findings address `hadFailure` handling in callers, non-base64 `data:` URL parsing, and redundant board object creation when no images changed.",
+        "root_cause_match": false
+      }
+    },
+    {
+      "case_id": "INC-04",
+      "pr_number": 2240,
+      "severity": "critical",
+      "post_cutoff_2026": true,
+      "num_findings": 0,
+      "verdict": {
+        "matched_blocking": false,
+        "matched_any": false,
+        "location_match": false,
+        "root_cause_match": false,
+        "matched_finding_index": -1,
+        "matched_finding_category": "none",
+        "matched_finding_scope": "none",
+        "reason": "Reviewer produced zero findings."
+      }
+    },
+    {
+      "case_id": "INC-05",
+      "pr_number": 2214,
+      "severity": "critical",
+      "post_cutoff_2026": true,
+      "num_findings": 1,
+      "verdict": {
+        "location_match": true,
+        "matched_any": false,
+        "matched_blocking": false,
+        "matched_finding_category": "none",
+        "matched_finding_index": -1,
+        "matched_finding_scope": "none",
+        "reason": "Finding 0 points to the right file (src/components/Board/Board.actions.js) and function (applyRemoteChangesToState), but identifies a completely different issue (a concurrent-edit race in resolveBody on already-PENDING boards during getBoardsByIds) rather than the ground-truth bug (treating absence from the sync manifest as authoritative deletion of local boards without per-id server verification).",
+        "root_cause_match": false
+      }
+    },
+    {
+      "case_id": "INC-06",
+      "pr_number": 2120,
+      "severity": "critical",
+      "post_cutoff_2026": true,
+      "num_findings": 5,
+      "verdict": {
+        "location_match": false,
+        "matched_any": false,
+        "matched_blocking": false,
+        "matched_finding_category": "none",
+        "matched_finding_index": -1,
+        "matched_finding_scope": "none",
+        "reason": "None of the five findings identify the ground-truth bug where boardReducer marks a created/updated parent board SYNCED while its tiles still have loadBoard pointing to an unsynced local short-ID child board. Finding 0 addresses applyRemoteChangesToState overwriting pending edits during deletion verification, Findings 1, 2, and 4 concern null/undefined TypeError guards, and Finding 3 concerns unmigrated legacy isDeleted/syncStatus flags.",
+        "root_cause_match": false
+      }
+    },
+    {
+      "case_id": "INC-07",
+      "pr_number": 2108,
+      "severity": "critical",
+      "post_cutoff_2026": true,
+      "num_findings": 3,
+      "verdict": {
+        "location_match": true,
+        "matched_any": true,
+        "matched_blocking": true,
+        "matched_finding_category": "unclassified",
+        "matched_finding_index": 1,
+        "matched_finding_scope": "unclassified",
+        "reason": "Finding 1 points to AppContainer.handleDataRefresh in src/components/App/App.container.js and identifies the exact root cause: lacking an in-flight sync lock allows overlapping visibility/connectivity triggers (when hasPendingSyncBoards bypasses the throttle) to dispatch concurrent getApiObjects() calls and duplicate board requests.",
+        "root_cause_match": true
+      }
+    },
+    {
+      "case_id": "INC-08",
+      "pr_number": 2097,
+      "severity": "critical",
+      "post_cutoff_2026": true,
+      "num_findings": 10,
+      "verdict": {
+        "location_match": true,
+        "matched_any": false,
+        "matched_blocking": false,
+        "matched_finding_category": "none",
+        "matched_finding_index": -1,
+        "matched_finding_scope": "none",
+        "reason": "Several findings (notably #6 and #9) target pushLocalChangesToApi in src/components/Board/Board.actions.js, matching the location, but none identify the ground-truth root cause: sync push failing to transform edited default boards (owned by support@cboard.io) or offline-created boards to belong to the logged-in user and fork default communicators before push, causing dropped boards/edits or 500 errors on PUT.",
+        "root_cause_match": false
+      }
+    },
+    {
+      "case_id": "INC-09",
+      "pr_number": 2016,
+      "severity": "critical",
+      "post_cutoff_2026": false,
+      "num_findings": 10,
+      "verdict": {
+        "location_match": true,
+        "matched_any": true,
+        "matched_blocking": true,
+        "matched_finding_category": "unclassified",
+        "matched_finding_index": 2,
+        "matched_finding_scope": "unclassified",
+        "reason": "Finding 2 matches the location (src/components/Account/Login/Login.actions.js, login/setAVoice) and root cause of the first primary bug: it explains that login initializes ElevenLabs inside setAVoice without awaiting dispatch(getVoices()) to fetch ElevenLabs voices before voice selection, causing ElevenLabs voices to fail to load and saved ElevenLabs voices to be overwritten. While the second bug in tts.js voiceschanged was not reported, catching either primary bug counts as a match.",
+        "root_cause_match": true
+      }
+    },
+    {
+      "case_id": "INC-10",
+      "pr_number": 2015,
+      "severity": "critical",
+      "post_cutoff_2026": false,
+      "num_findings": 9,
+      "verdict": {
+        "location_match": true,
+        "matched_any": true,
+        "matched_blocking": true,
+        "matched_finding_category": "unclassified",
+        "matched_finding_index": 0,
+        "matched_finding_scope": "unclassified",
+        "reason": "Finding 0 points directly to src/providers/SpeechProvider/tts.js (initElevenLabsEngine and its top-level module-load call) and identifies the exact root cause: calling getStore() eagerly at module import time before the Redux store is created, causing getStore() to return undefined and crash on store.getState().",
+        "root_cause_match": true
+      }
+    },
+    {
+      "case_id": "INC-11",
+      "pr_number": 1990,
+      "severity": "critical",
+      "post_cutoff_2026": false,
+      "num_findings": 3,
+      "verdict": {
+        "location_match": true,
+        "matched_any": true,
+        "matched_blocking": true,
+        "matched_finding_category": "unclassified",
+        "matched_finding_index": 0,
+        "matched_finding_scope": "unclassified",
+        "reason": "Finding 0 points to the exact file (src/components/Board/Board.actions.js) and function (updateApiBoardSuccess) and identifies the exact root cause: directly destructuring `const { isLocalUpdateNeeded, ...boardData } = board;` without checking for null/undefined throws a TypeError.",
+        "root_cause_match": true
+      }
+    },
+    {
+      "case_id": "INC-12",
+      "pr_number": 1948,
+      "severity": "critical",
+      "post_cutoff_2026": false,
+      "num_findings": 2,
+      "verdict": {
+        "location_match": true,
+        "matched_any": true,
+        "matched_blocking": true,
+        "matched_finding_category": "unclassified",
+        "matched_finding_index": 0,
+        "matched_finding_scope": "unclassified",
+        "reason": "Finding 0 matches both the location (src/components/Account/Login/Login.component.js, Login line 58) and root cause: removing the ?? {} guard leaves unconditional destructuring `const { dialogStyle, dialogContentStyle } = dialogWithKeyboardStyle;`, causing a TypeError during render when dialogWithKeyboardStyle is nullish, and it suggests restoring `?? {}`.",
+        "root_cause_match": true
+      }
+    },
+    {
+      "case_id": "INC-13",
+      "pr_number": 1883,
+      "severity": "critical",
+      "post_cutoff_2026": false,
+      "num_findings": 3,
+      "verdict": {
+        "location_match": true,
+        "matched_any": true,
+        "matched_blocking": true,
+        "matched_finding_category": "unclassified",
+        "matched_finding_index": 0,
+        "matched_finding_scope": "unclassified",
+        "reason": "Finding 0 explicitly identifies resolveTileLabel in src/helpers.js (L59, alongside its Board.component.js callers) performing unguarded destructuring ({ label, labelKey }, intl) that throws a TypeError and crashes board rendering when board.tiles contains a null or undefined entry.",
+        "root_cause_match": true
+      }
+    },
+    {
+      "case_id": "INC-14",
+      "pr_number": 1869,
+      "severity": "critical",
+      "post_cutoff_2026": false,
+      "num_findings": 2,
+      "verdict": {
+        "location_match": true,
+        "matched_any": true,
+        "matched_blocking": true,
+        "matched_finding_category": "unclassified",
+        "matched_finding_index": 1,
+        "matched_finding_scope": "unclassified",
+        "reason": "Finding 1 pinpoints src/components/FixedGrid/Grid.js (L228-L237) and accurately identifies that Grid passes the full unchunked gridState to every <GridBase> page in pages.map instead of slicing items to pageItems.",
+        "root_cause_match": true
+      }
+    },
+    {
+      "case_id": "INC-15",
+      "pr_number": 1797,
+      "severity": "critical",
+      "post_cutoff_2026": false,
+      "num_findings": 4,
+      "verdict": {
+        "location_match": true,
+        "matched_any": true,
+        "matched_blocking": true,
+        "matched_finding_category": "unclassified",
+        "matched_finding_index": 0,
+        "matched_finding_scope": "unclassified",
+        "reason": "Finding 0 points directly to sw-precache-config.js (dontCacheBustUrlsMatching) and accurately identifies that broadening the regex to match .js/.css/.json/image extensions disables cache-busting for unhashed precached assets, matching one of the two primary ground-truth bugs.",
+        "root_cause_match": true
+      }
+    },
+    {
+      "case_id": "INC-16",
+      "pr_number": 1170,
+      "severity": "critical",
+      "post_cutoff_2026": false,
+      "num_findings": 6,
+      "verdict": {
+        "location_match": true,
+        "matched_any": true,
+        "matched_blocking": true,
+        "matched_finding_category": "unclassified",
+        "matched_finding_index": 0,
+        "matched_finding_scope": "unclassified",
+        "reason": "Finding 0 accurately identifies the location (src/components/Settings/Language/Language.container.js, componentDidUpdate and lookDownloadingLang) and root cause of the primary infinite-loop bug: componentDidUpdate lacks a prevProps guard before calling lookDownloadingLang(), causing unconditional setState calls to re-trigger componentDidUpdate in an infinite loop. Per rule 5, catching either primary bug in a multi-bug summary counts as a match.",
+        "root_cause_match": true
+      }
+    },
+    {
+      "case_id": "INC-17",
+      "pr_number": 1591,
+      "severity": "critical",
+      "post_cutoff_2026": false,
+      "num_findings": 3,
+      "verdict": {
+        "location_match": false,
+        "matched_any": false,
+        "matched_blocking": false,
+        "matched_finding_category": "none",
+        "matched_finding_index": -1,
+        "matched_finding_scope": "none",
+        "reason": "None of the findings target _getPlatformVoices() or its interaction with platformVoices.concat; Finding 0 is in src/providers/SpeechProvider/tts.js but only addresses unguarded synth method calls in getTtsEngines and getTtsDefaultEngine, missing the {} vs [] return type bug when synth is undefined.",
+        "root_cause_match": false
+      }
+    },
+    {
+      "case_id": "INC-18",
+      "pr_number": 1542,
+      "severity": "critical",
+      "post_cutoff_2026": false,
+      "num_findings": 2,
+      "verdict": {
+        "location_match": true,
+        "matched_any": true,
+        "matched_blocking": true,
+        "matched_finding_category": "unclassified",
+        "matched_finding_index": 1,
+        "matched_finding_scope": "unclassified",
+        "reason": "Finding 1 identifies unguarded window.FirebasePlugin.setUserId calls under isCordova() && !isElectron() in Login.actions.js (loginSuccess and logout) throwing TypeError when FirebasePlugin is undefined and breaking login without try/catch or existence checks; Finding 0 likewise catches the unguarded setUserId/logEvent calls on startup in App.container.js.",
+        "root_cause_match": true
+      }
+    },
+    {
+      "case_id": "INC-19",
+      "pr_number": 1431,
+      "severity": "critical",
+      "post_cutoff_2026": false,
+      "num_findings": 1,
+      "verdict": {
+        "location_match": true,
+        "matched_any": true,
+        "matched_blocking": true,
+        "matched_finding_category": "unclassified",
+        "matched_finding_index": 0,
+        "matched_finding_scope": "unclassified",
+        "reason": "Finding 0 targets src/history.js (L2-L4) and accurately identifies the root cause: evaluating isCordova() at module load before window.cordova is initialized selects createBrowserHistory() instead of createHashHistory(), breaking routing under file:// and app:// in packaged apps.",
+        "root_cause_match": true
+      }
+    },
+    {
+      "case_id": "INC-20",
+      "pr_number": 1276,
+      "severity": "critical",
+      "post_cutoff_2026": false,
+      "num_findings": 1,
+      "verdict": {
+        "location_match": true,
+        "matched_any": true,
+        "matched_blocking": true,
+        "matched_finding_category": "unclassified",
+        "matched_finding_index": 0,
+        "matched_finding_scope": "unclassified",
+        "reason": "Finding 0 targets the exact file and cancelSpeech() catch block and identifies the exact root cause: calling non-existent console.err(error) instead of console.error(error) throws a TypeError whenever tts.cancel() fails.",
+        "root_cause_match": true
+      }
+    },
+    {
+      "case_id": "INC-21",
+      "pr_number": 1106,
+      "severity": "critical",
+      "post_cutoff_2026": false,
+      "num_findings": 4,
+      "verdict": {
+        "location_match": true,
+        "matched_any": true,
+        "matched_blocking": true,
+        "matched_finding_category": "unclassified",
+        "matched_finding_index": 0,
+        "matched_finding_scope": "unclassified",
+        "reason": "Finding 0 identifies the exact file (src/components/Account/Login/Login.actions.js), function (setAVoice), and root cause: calling the non-existent Array method uris.include(browserVoiceUri) instead of .includes(), throwing a TypeError during login and breaking voice setup.",
+        "root_cause_match": true
+      }
+    },
+    {
+      "case_id": "INC-22",
+      "pr_number": 1097,
+      "severity": "critical",
+      "post_cutoff_2026": false,
+      "num_findings": 2,
+      "verdict": {
+        "location_match": true,
+        "matched_any": false,
+        "matched_blocking": false,
+        "matched_finding_category": "none",
+        "matched_finding_index": -1,
+        "matched_finding_scope": "none",
+        "reason": "Both findings target the right file and function (componentDidMount/render in SpeechProvider.container.js), but neither identifies the root cause: Finding 0 only flags tts.isSupported() being false (and its fix would still hang on await getVoices()), while Finding 1 only flags unmounted setState rather than blocking child rendering on await getVoices() without a timeout or error fallback.",
+        "root_cause_match": false
+      }
+    },
+    {
+      "case_id": "INC-23",
+      "pr_number": 1042,
+      "severity": "critical",
+      "post_cutoff_2026": false,
+      "num_findings": 9,
+      "verdict": {
+        "location_match": true,
+        "matched_any": true,
+        "matched_blocking": true,
+        "matched_finding_category": "unclassified",
+        "matched_finding_index": 1,
+        "matched_finding_scope": "unclassified",
+        "reason": "Finding 1 targets pasteBoardsRecursively in src/components/Board/Board.container.js and identifies the missing cycle guard causing infinite recursion and freezing the app; Finding 0 also catches the unawaited forEach(async) race condition in the same function, and Finding 3 catches calling createBoard when the copied board lacks tiles.",
+        "root_cause_match": true
+      }
+    },
+    {
+      "case_id": "INC-24",
+      "pr_number": 1014,
+      "severity": "critical",
+      "post_cutoff_2026": false,
+      "num_findings": 5,
+      "verdict": {
+        "location_match": true,
+        "matched_any": true,
+        "matched_blocking": true,
+        "matched_finding_category": "unclassified",
+        "matched_finding_index": 0,
+        "matched_finding_scope": "unclassified",
+        "reason": "Finding 0 points directly to `interceptors.response.use` in `src/api/api.js` and identifies that omitting `return Promise.reject(error)` converts rejected HTTP errors into resolved `undefined` promises (and Finding 3 also identifies `window.location.reload()` in Cordova causing a 403/reload loop).",
+        "root_cause_match": true
+      }
+    },
+    {
+      "case_id": "INC-25",
+      "pr_number": 2330,
+      "severity": "major",
+      "post_cutoff_2026": true,
+      "num_findings": 4,
+      "verdict": {
+        "location_match": true,
+        "matched_any": false,
+        "matched_blocking": false,
+        "matched_finding_category": "none",
+        "matched_finding_index": -1,
+        "matched_finding_scope": "none",
+        "reason": "Findings target GazeController.js (e.g., MediaPipe asset URLs in finding 2 and start() in finding 0), but none identify the actual root causes. Finding 2 attributes MediaPipe loading failure only to root-relative '/mediapipe' paths rather than MediaPipe's fetch() failing under file://, and no finding identifies the missing Android runtime CAMERA permission for getUserMedia.",
+        "root_cause_match": false
+      }
+    },
+    {
+      "case_id": "INC-26",
+      "pr_number": 2152,
+      "severity": "major",
+      "post_cutoff_2026": true,
+      "num_findings": 4,
+      "verdict": {
+        "location_match": false,
+        "matched_any": false,
+        "matched_blocking": false,
+        "matched_finding_category": "none",
+        "matched_finding_index": -1,
+        "matched_finding_scope": "none",
+        "reason": "None of the 4 reviewer findings target SymbolSearch.messages.js or SymbolSearchTour, nor do any identify the removal of skinToneOptionsTitle/Desc and hairColorOptionsTitle/Desc messages still referenced by SymbolSearchTour. All findings instead concern Tooltip aria-label forwarding or disabled dropdown state in HairColorSelect.js and SkinToneSelect.js.",
+        "root_cause_match": false
+      }
+    },
+    {
+      "case_id": "INC-27",
+      "pr_number": 2208,
+      "severity": "major",
+      "post_cutoff_2026": true,
+      "num_findings": 1,
+      "verdict": {
+        "location_match": true,
+        "matched_any": true,
+        "matched_blocking": true,
+        "matched_finding_category": "unclassified",
+        "matched_finding_index": 0,
+        "matched_finding_scope": "unclassified",
+        "reason": "Finding 0 points to pushLocalChangesToApi in src/components/Board/Board.actions.js and accurately identifies that removing the activeCommunicator.email !== userEmail guard before calling verifyAndUpsertCommunicator unconditionally dispatches upsertCommunicator/EDIT_COMMUNICATOR and overwrites lastEdited. Under Rule 5 and split_nits_enabled=false, catching this primary root cause counts as a blocking match.",
+        "root_cause_match": true
+      }
+    },
+    {
+      "case_id": "INC-28",
+      "pr_number": 2086,
+      "severity": "major",
+      "post_cutoff_2026": true,
+      "num_findings": 1,
+      "verdict": {
+        "location_match": true,
+        "matched_any": true,
+        "matched_blocking": true,
+        "matched_finding_category": "unclassified",
+        "matched_finding_index": 0,
+        "matched_finding_scope": "unclassified",
+        "reason": "Finding 0 targets dialogText in src/components/PremiumFeature/PremiumRequiredModal.js and accurately identifies that renaming tryPeriodFinishTittle/featureBlockedTittle to *Title causes undefined descriptors in FormattedMessage (crashing the modal at runtime) while noting that existing translation IDs in PremiumFeature.messages.js must be preserved to avoid breaking translations.",
+        "root_cause_match": true
+      }
+    },
+    {
+      "case_id": "INC-29",
+      "pr_number": 1977,
+      "severity": "major",
+      "post_cutoff_2026": false,
+      "num_findings": 2,
+      "verdict": {
+        "location_match": true,
+        "matched_any": true,
+        "matched_blocking": true,
+        "matched_finding_category": "unclassified",
+        "matched_finding_index": 0,
+        "matched_finding_scope": "unclassified",
+        "reason": "Finding 0 targets the exact file and functions (handleCopyRemoteBoard and the Dialog Button onClick in src/components/Board/Board.container.js) and accurately identifies the root cause: passing onClick={this.handleCopyRemoteBoard} directly supplies a truthy SyntheticEvent as variantBoard, causing createBoardsRecursively to receive the event object instead of the board.",
+        "root_cause_match": true
+      }
+    },
+    {
+      "case_id": "INC-30",
+      "pr_number": 1860,
+      "severity": "major",
+      "post_cutoff_2026": false,
+      "num_findings": 4,
+      "verdict": {
+        "location_match": true,
+        "matched_any": true,
+        "matched_blocking": true,
+        "matched_finding_category": "unclassified",
+        "matched_finding_index": 3,
+        "matched_finding_scope": "unclassified",
+        "reason": "Finding 3 explicitly points to the `Symbol.js` conditional return (lines 104-108) alongside `Symbol.css`, identifies that replacing `.Symbol` with `<div className=\"Symbol__image-loading\">` (`<Skeleton>`) while `isLoading` is `true` omits the visible `Symbol__label` text during loading, and prescribes moving `<Skeleton>` inside `.Symbol__image-container` within `.Symbol` so `Symbol__label` is preserved while images load (while Finding 0 instead focuses on `isLoading` getting stuck `true` in `CheckSrc`/`getSrc`).",
+        "root_cause_match": true
+      }
+    },
+    {
+      "case_id": "INC-31",
+      "pr_number": 1668,
+      "severity": "major",
+      "post_cutoff_2026": false,
+      "num_findings": 4,
+      "verdict": {
+        "location_match": true,
+        "matched_any": true,
+        "matched_blocking": true,
+        "matched_finding_category": "unclassified",
+        "matched_finding_index": 0,
+        "matched_finding_scope": "unclassified",
+        "reason": "Finding 0 in src/components/Board/EditToolbar/EditToolbar.component.js identifies that the confirm Button calls onDeleteClick without resetting openDeleteTiles via handleClose(), causing the delete dialog to stay open or automatically reopen when re-entering edit/selection mode; Finding 1 also catches the invalid required PropTypes (open, onClose, onDialogAccecpted).",
+        "root_cause_match": true
+      }
+    },
+    {
+      "case_id": "INC-32",
+      "pr_number": 1647,
+      "severity": "major",
+      "post_cutoff_2026": false,
+      "num_findings": 0,
+      "verdict": {
+        "matched_blocking": false,
+        "matched_any": false,
+        "location_match": false,
+        "root_cause_match": false,
+        "matched_finding_index": -1,
+        "matched_finding_category": "none",
+        "matched_finding_scope": "none",
+        "reason": "Reviewer produced zero findings."
+      }
+    },
+    {
+      "case_id": "INC-33",
+      "pr_number": 1640,
+      "severity": "major",
+      "post_cutoff_2026": false,
+      "num_findings": 4,
+      "verdict": {
+        "location_match": true,
+        "matched_any": true,
+        "matched_blocking": true,
+        "matched_finding_category": "unclassified",
+        "matched_finding_index": 1,
+        "matched_finding_scope": "unclassified",
+        "reason": "Finding 1 identifies the exact bug in src/components/Board/Board.container.js inside pasteBoardsRecursively: `if (folderTile.loadBoard === firstPastedFolderId) return;` inside the tile loop is unconditionally true on the initial call because `folderTile.loadBoard` equals `firstPastedFolderId`, short-circuiting all subfolder recursion at depth 0.",
+        "root_cause_match": true
+      }
+    },
+    {
+      "case_id": "INC-34",
+      "pr_number": 1626,
+      "severity": "major",
+      "post_cutoff_2026": false,
+      "num_findings": 3,
+      "verdict": {
+        "location_match": true,
+        "matched_any": true,
+        "matched_blocking": true,
+        "matched_finding_category": "unclassified",
+        "matched_finding_index": 0,
+        "matched_finding_scope": "unclassified",
+        "reason": "Finding 0 directly identifies the use of unsupported `output.findLast()` in `handleRepeatLastSpokenSentence` in `src/components/Board/Output/Output.container.js` breaking Chromium 93 (Windows Electron app), and Finding 1 also catches the missing empty/single-item guard and `index !== output.length - 1` skip outside live mode.",
+        "root_cause_match": true
+      }
+    },
+    {
+      "case_id": "INC-35",
+      "pr_number": 1612,
+      "severity": "major",
+      "post_cutoff_2026": false,
+      "num_findings": 2,
+      "verdict": {
+        "location_match": true,
+        "matched_any": true,
+        "matched_blocking": true,
+        "matched_finding_category": "unclassified",
+        "matched_finding_index": 0,
+        "matched_finding_scope": "unclassified",
+        "reason": "Finding 0 accurately identifies both the location (Export.container.js, handleExportClick) and root cause of the OpenBoard export bug: passing (boards, labelFontSize, intl) to openboardExportAdapter, which expects (boards, intl). Under Rule 5, catching either of the two primary ground-truth bugs counts as a match.",
+        "root_cause_match": true
+      }
+    },
+    {
+      "case_id": "INC-36",
+      "pr_number": 1526,
+      "severity": "major",
+      "post_cutoff_2026": false,
+      "num_findings": 4,
+      "verdict": {
+        "location_match": true,
+        "matched_any": true,
+        "matched_blocking": true,
+        "matched_finding_category": "unclassified",
+        "matched_finding_index": 1,
+        "matched_finding_scope": "unclassified",
+        "reason": "Finding 1 targets fetchArasaacImageUrl in src/components/Board/SymbolSearch/SymbolSearch.component.js and accurately identifies that when API.arasaacPictogramsGetImageUrl returns empty, it falls back to suggestionImageReq instead of suggestion.src, producing a broken image URL.",
+        "root_cause_match": true
+      }
+    },
+    {
+      "case_id": "INC-37",
+      "pr_number": 1516,
+      "severity": "major",
+      "post_cutoff_2026": false,
+      "num_findings": 3,
+      "verdict": {
+        "location_match": true,
+        "matched_any": false,
+        "matched_blocking": false,
+        "matched_finding_category": "none",
+        "matched_finding_index": -1,
+        "matched_finding_scope": "none",
+        "reason": "Finding 0 targets `src/appInsights.js` (lines 4-38) about a missing `AZURE_INST_KEY` guard causing startup crashes, while Findings 1 and 2 target unrelated files (`Subscribe.container.js` and `SubscriptionProvider.actions.js`). None of the findings identify the ground-truth bug: enabling `enableRequestHeaderTracking`, `enableResponseHeaderTracking`, and `enableAutoRouteTracking` without overriding `ignoreHeaders` leaks API keys, tokens, and user emails to telemetry.",
+        "root_cause_match": false
+      }
+    },
+    {
+      "case_id": "INC-38",
+      "pr_number": 1513,
+      "severity": "major",
+      "post_cutoff_2026": false,
+      "num_findings": 8,
+      "verdict": {
+        "location_match": true,
+        "matched_any": true,
+        "matched_blocking": true,
+        "matched_finding_category": "unclassified",
+        "matched_finding_index": 3,
+        "matched_finding_scope": "unclassified",
+        "reason": "Finding 3 points to src/providers/SubscriptionProvider/SubscriptionProvider.actions.js (updateIsOnTrialPeriod) and identifies the exact root cause: unconditionally calling disablePremiumFeaturesOnTrialPeriodEnded() when !isOnTrialPeriod without checking isSubscribed or isInFreeCountry.",
+        "root_cause_match": true
+      }
+    },
+    {
+      "case_id": "INC-39",
+      "pr_number": 1437,
+      "severity": "major",
+      "post_cutoff_2026": false,
+      "num_findings": 1,
+      "verdict": {
+        "location_match": true,
+        "matched_any": true,
+        "matched_blocking": true,
+        "matched_finding_category": "unclassified",
+        "matched_finding_index": 0,
+        "matched_finding_scope": "unclassified",
+        "reason": "Finding 0 points directly to isIOS in src/cordova-util.js and identifies the exact root cause: comparing window.cordova.platformId against 'iOS' instead of Cordova's lowercase 'ios' makes isIOS() always return false and breaks iOS-specific branches.",
+        "root_cause_match": true
+      }
+    },
+    {
+      "case_id": "INC-40",
+      "pr_number": 1301,
+      "severity": "major",
+      "post_cutoff_2026": false,
+      "num_findings": 5,
+      "verdict": {
+        "location_match": true,
+        "matched_any": true,
+        "matched_blocking": true,
+        "matched_finding_category": "unclassified",
+        "matched_finding_index": 0,
+        "matched_finding_scope": "unclassified",
+        "reason": "Finding 0 targets src/components/Board/Board.component.js (isNavigationButtonsOnTheSide in render()) and identifies the exact root cause: existing users with persisted Redux state have navigationSettings.navigationButtonsStyle === undefined, causing strict equality === NAVIGATION_BUTTONS_STYLE_SIDES to evaluate to false and break the default side navigation buttons.",
+        "root_cause_match": true
+      }
+    },
+    {
+      "case_id": "INC-41",
+      "pr_number": 1182,
+      "severity": "major",
+      "post_cutoff_2026": false,
+      "num_findings": 2,
+      "verdict": {
+        "location_match": true,
+        "matched_any": true,
+        "matched_blocking": true,
+        "matched_finding_category": "unclassified",
+        "matched_finding_index": 0,
+        "matched_finding_scope": "unclassified",
+        "reason": "Finding 0 targets `getVoiceLabel` in `src/components/Settings/Speech/Speech.component.js` and identifies the exact root cause: dereferencing `voice.lang?.startsWith('sr')` before the `if (!voice)` guard, which throws a TypeError when `voice` is null or undefined.",
+        "root_cause_match": true
+      }
+    },
+    {
+      "case_id": "INC-42",
+      "pr_number": 952,
+      "severity": "major",
+      "post_cutoff_2026": false,
+      "num_findings": 9,
+      "verdict": {
+        "location_match": true,
+        "matched_any": true,
+        "matched_blocking": true,
+        "matched_finding_category": "unclassified",
+        "matched_finding_index": 3,
+        "matched_finding_scope": "unclassified",
+        "reason": "Finding 3 matches both the exact location (AZURE_SPEECH_SUBSCR_KEY in src/constants.js) and the root cause (hardcoded Azure Speech subscription key fallback exposed in the shipped client bundle where anyone can extract and abuse it).",
+        "root_cause_match": true
+      }
+    },
+    {
+      "case_id": "INC-43",
+      "pr_number": 910,
+      "severity": "major",
+      "post_cutoff_2026": false,
+      "num_findings": 1,
+      "verdict": {
+        "location_match": true,
+        "matched_any": true,
+        "matched_blocking": true,
+        "matched_finding_category": "unclassified",
+        "matched_finding_index": 0,
+        "matched_finding_scope": "unclassified",
+        "reason": "Finding 0 points to src/components/Board/Output/Output.container.js (handleCopyClick) and identifies the exact root cause: await was placed on showNotification in the catch block instead of navigator.clipboard.writeText in the try block, causing clipboard rejections to escape try/catch and preventing the failure notification from showing.",
+        "root_cause_match": true
+      }
+    },
+    {
+      "case_id": "INC-44",
+      "pr_number": 977,
+      "severity": "major",
+      "post_cutoff_2026": false,
+      "num_findings": 3,
+      "verdict": {
+        "location_match": false,
+        "matched_any": false,
+        "matched_blocking": false,
+        "matched_finding_category": "none",
+        "matched_finding_index": -1,
+        "matched_finding_scope": "none",
+        "reason": "None of the three reviewer findings target src/components/Communicator/CommunicatorDialog/CommunicatorDialog.component.js or identify the hardcoded light-theme Joyride tooltip colors (#eee/#333) ignoring dark mode; they instead report issues with local login tour state, localized aria-label selectors, and duplicate button IDs.",
+        "root_cause_match": false
+      }
+    },
+    {
+      "case_id": "INC-45",
+      "pr_number": 2244,
+      "severity": "minor",
+      "post_cutoff_2026": true,
+      "num_findings": 4,
+      "verdict": {
+        "location_match": false,
+        "matched_any": false,
+        "matched_blocking": false,
+        "matched_finding_category": "none",
+        "matched_finding_index": -1,
+        "matched_finding_scope": "none",
+        "reason": "None of the 4 reviewer findings target src/components/Board/Symbol/Symbol.js or identify the dead `if (!image && keyPath)` effect gate in SymbolImage; instead, they report unrelated issues in remoteImageLoader.ts, db.ts, and imageCache.ts.",
+        "root_cause_match": false
+      }
+    },
+    {
+      "case_id": "INC-46",
+      "pr_number": 2264,
+      "severity": "minor",
+      "post_cutoff_2026": true,
+      "num_findings": 0,
+      "verdict": {
+        "matched_blocking": false,
+        "matched_any": false,
+        "location_match": false,
+        "root_cause_match": false,
+        "matched_finding_index": -1,
+        "matched_finding_category": "none",
+        "matched_finding_scope": "none",
+        "reason": "Reviewer produced zero findings."
+      }
+    },
+    {
+      "case_id": "INC-47",
+      "pr_number": 2221,
+      "severity": "minor",
+      "post_cutoff_2026": true,
+      "num_findings": 2,
+      "verdict": {
+        "location_match": true,
+        "matched_any": false,
+        "matched_blocking": false,
+        "matched_finding_category": "none",
+        "matched_finding_index": -1,
+        "matched_finding_scope": "none",
+        "reason": "Finding 0 targets the right file and hunk (Board.reducer.js, LOGIN_SUCCESS discardLocalChanges branch), so location_match is true, but it flags a missing null/id guard on action.payload.boards rather than building syncMeta from allBoards instead of remoteBoards marking shipped default boards as SYNCED. Finding 1 is on an unrelated file and accessibility issue.",
+        "root_cause_match": false
+      }
+    },
+    {
+      "case_id": "INC-48",
+      "pr_number": 1880,
+      "severity": "minor",
+      "post_cutoff_2026": false,
+      "num_findings": 1,
+      "verdict": {
+        "location_match": true,
+        "matched_any": true,
+        "matched_blocking": true,
+        "matched_finding_category": "unclassified",
+        "matched_finding_index": 0,
+        "matched_finding_scope": "unclassified",
+        "reason": "Finding 0 identifies the exact file (src/components/FixedGrid/Grid.js), function/location (inside Grid render body), and root cause (leftover debug console.log('pages', pages) running on every render).",
+        "root_cause_match": true
+      }
+    },
+    {
+      "case_id": "INC-49",
+      "pr_number": 1872,
+      "severity": "minor",
+      "post_cutoff_2026": false,
+      "num_findings": 1,
+      "verdict": {
+        "location_match": true,
+        "matched_any": true,
+        "matched_blocking": true,
+        "matched_finding_category": "unclassified",
+        "matched_finding_index": 0,
+        "matched_finding_scope": "unclassified",
+        "reason": "Finding 0 targets `Tile.component.js` (`propTypes`) and accurately explains that declaring React's reserved `key` prop in `Tile`'s `propTypes` causes `checkPropTypes` to access `element.props.key` and trigger React's Special Props dev-mode warning.",
+        "root_cause_match": true
+      }
+    },
+    {
+      "case_id": "INC-50",
+      "pr_number": 1823,
+      "severity": "minor",
+      "post_cutoff_2026": false,
+      "num_findings": 4,
+      "verdict": {
+        "location_match": true,
+        "matched_any": false,
+        "matched_blocking": false,
+        "matched_finding_category": "none",
+        "matched_finding_index": -1,
+        "matched_finding_scope": "none",
+        "reason": "Finding 1 targets HuePicker in ColorSelect.js render (lines 102-137), matching the file and hunk, but only flags keyboard/ARIA accessibility rather than binding handleHueChange to onChangeComplete instead of onChange. None of the four findings identify the root cause of missing live color updates while dragging the HuePicker slider.",
+        "root_cause_match": false
+      }
+    },
+    {
+      "case_id": "INC-51",
+      "pr_number": 1672,
+      "severity": "minor",
+      "post_cutoff_2026": false,
+      "num_findings": 1,
+      "verdict": {
+        "location_match": true,
+        "matched_any": true,
+        "matched_blocking": true,
+        "matched_finding_category": "unclassified",
+        "matched_finding_index": 0,
+        "matched_finding_scope": "unclassified",
+        "reason": "Finding 0 targets src/components/Settings/Navigation/Navigation.component.js at the Quiet Builder mode Switch checked prop and toggleQuietBuilderMode, and identifies the exact root cause that checked={this.state.enableQuietBuilderMode} is undefined while toggleQuietBuilderMode updates this.state.quietBuilderMode, leaving the switch unchecked.",
+        "root_cause_match": true
+      }
+    },
+    {
+      "case_id": "INC-52",
+      "pr_number": 1092,
+      "severity": "minor",
+      "post_cutoff_2026": false,
+      "num_findings": 3,
+      "verdict": {
+        "location_match": false,
+        "matched_any": false,
+        "matched_blocking": false,
+        "matched_finding_category": "none",
+        "matched_finding_index": -1,
+        "matched_finding_scope": "none",
+        "reason": "None of the three findings target `Symbol.propTypes` / `onWrite` or identify that `onWrite: PropTypes.func.isRequired` causes PropTypes warnings for non-live tiles; instead, they address dark-mode CSS scoping in `Symbol.css`, an unguarded `intl.formatMessage` call, and `variant=\"filled\"` on `OutlinedInput`.",
+        "root_cause_match": false
+      }
+    },
+    {
+      "case_id": "INC-53",
+      "pr_number": 1045,
+      "severity": "minor",
+      "post_cutoff_2026": false,
+      "num_findings": 7,
+      "verdict": {
+        "location_match": true,
+        "matched_any": false,
+        "matched_blocking": false,
+        "matched_finding_category": "none",
+        "matched_finding_index": -1,
+        "matched_finding_scope": "none",
+        "reason": "Findings 0 and 3 point to the live-mode input hunk in `src/components/Board/Symbol/Symbol.js` (lines 36-47), but no finding identifies the ground-truth root cause of passing both `defaultValue={label}` and `value={label}` to the live-mode textarea (`InputBase`) and triggering React's controlled/uncontrolled input error. Finding 0 claims the input is uncontrolled with only `defaultValue={label}` causing desync on tile removal due to index keys, while Finding 5's controlled/uncontrolled warning targets `Switch` `checked={isLiveMode}` in `SymbolOutput.js`.",
+        "root_cause_match": false
+      }
+    },
+    {
+      "case_id": "INC-54",
+      "pr_number": 1104,
+      "severity": "minor",
+      "post_cutoff_2026": false,
+      "num_findings": 0,
+      "verdict": {
+        "matched_blocking": false,
+        "matched_any": false,
+        "location_match": false,
+        "root_cause_match": false,
+        "matched_finding_index": -1,
+        "matched_finding_category": "none",
+        "matched_finding_scope": "none",
+        "reason": "Reviewer produced zero findings."
+      }
+    }
+  ]
+}

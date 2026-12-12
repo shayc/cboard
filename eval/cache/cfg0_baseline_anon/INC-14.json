@@ -1,0 +1,42 @@
+{
+  "case_id": "INC-14",
+  "pr_number": 1869,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg0_baseline_anon",
+  "findings": [
+    {
+      "explanation": "When `gridState.items` is empty, `chunks(items, itemsPerPage)` returns `[]` so `pages.length === 0`. In `Grid.js`, the fallback branch renders `<GridBase {...other} className={gridClassName} page={0} />` without passing `gridState` (which was destructured out of `props` earlier in `Grid`). In `GridBase.js`, `const { items, order } = gridState;` then throws `TypeError: Cannot destructure property 'items' of 'gridState' as it is undefined`, crashing empty fixed boards (or boards after all tiles are deleted) to a blank screen.",
+      "file": "src/components/FixedGrid/Grid.js",
+      "line_hint": "L237-L239 (and GridBase.js L28)",
+      "severity": "critical",
+      "suggested_fix": "Pass `gridState={gridState}` to the fallback `<GridBase>` in `Grid.js` (`<GridBase {...other} className={gridClassName} gridState={gridState} page={0} />`), and provide a safe default for `gridState` in `GridBase.js`.",
+      "title": "Empty fixed boards crash with TypeError because gridState is omitted in Grid's empty-pages branch"
+    },
+    {
+      "explanation": "In `Grid.js`, `pages.map((pageItems, i) => ...)` previously passed `items={pageItems}` to each `<GridBase>`. The PR replaces `items={pageItems}` with `gridState={gridState}`, leaving `pageItems` unused. Because `gridState.items` contains the full `board.tiles` array, every `<GridBase>` calls `utils.sortGrid({ columns, rows, order, items })` with all tiles on every page, duplicating the first page's layout across all pages and making tiles on subsequent pages unreachable.",
+      "file": "src/components/FixedGrid/Grid.js",
+      "line_hint": "L228-L236",
+      "severity": "major",
+      "suggested_fix": "Pass the per-page `pageItems` slice to each `<GridBase>` instead of the full `gridState.items`, e.g., `gridState={{ items: pageItems, order: gridState.order }}` (or keep `items={pageItems}` and `order={gridState.order}` as `GridBase` props).",
+      "title": "Multi-page fixed boards duplicate first page and hide tiles on subsequent pages"
+    },
+    {
+      "explanation": "`GridBase` no longer destructures `items` or `order` from `props`, yet `GridBase.defaultProps` still sets `items: []` and `order: []` instead of `gridState`. As a result, `items` and `order` are collected into `...other` and spread onto `<div className={gridClassName} {...other}>`, triggering React invalid DOM prop warnings while leaving `gridState` without a default.",
+      "file": "src/components/FixedGrid/GridBase.js",
+      "line_hint": "L104-L107 (and L39)",
+      "severity": "minor",
+      "suggested_fix": "Update `GridBase.defaultProps` to `{ gridState: { items: [], order: [] } }` (or default `gridState = { items: [], order: [] }` when destructuring `props`) and remove the stale `items` and `order` defaultProps.",
+      "title": "Stale GridBase.defaultProps spreads items and order onto DOM div and omits gridState default"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 6631,
+    "est_output_tokens_flash": 700,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

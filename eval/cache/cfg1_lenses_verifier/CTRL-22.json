@@ -1,0 +1,37 @@
+{
+  "case_id": "CTRL-22",
+  "pr_number": 1705,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "In `DeleteConfirmationDialog`, `confirmationText` is stored in `useState('')` and only cleared inside `handleDialogClose`, which is wired to the Cancel `<Button>`'s `onClick`. However, `<Dialog>` still passes `onClose={handleClose}` instead of `onClose={handleDialogClose}`, so closing the dialog by clicking the backdrop or pressing Escape bypasses `handleDialogClose` and leaves `confirmationText` set (e.g., to `'delete-account'`). Because `DeleteConfirmationDialog` remains mounted while `open` is `false` (and `confirmationText` is not reset when `open` changes), reopening the dialog mounts an empty `<TextField>` while `disabled={confirmationText !== DELETE_ACCOUNT}` evaluates to `false`, leaving the destructive delete button enabled without confirmation. In addition, `<TextField>` is uncontrolled (missing `value={confirmationText}`), so resetting `confirmationText` in state would not clear the DOM input if its content remains mounted.",
+      "file": "src/components/Settings/People/DeleteConfirmationDialog.js",
+      "line_hint": "DeleteConfirmationDialog (Dialog onClose, handleDialogClose, TextField, Delete Button)",
+      "severity": "major",
+      "suggested_fix": "Pass `value={confirmationText}` to `<TextField>` to make it controlled, pass `onClose={handleDialogClose}` to `<Dialog>`, and reset `confirmationText` to `''` when `open` transitions to `false` (e.g., via `useEffect`) so state and input always reset regardless of how the dialog closes.",
+      "title": "Backdrop/Escape close bypasses confirmationText reset and uncontrolled TextField desyncs Delete button state"
+    },
+    {
+      "explanation": "Both the newly added `<TextField autoFocus={true}>` in `<DialogContent>` and the Cancel `<Button variant=\"outlined\" onClick={handleDialogClose} autoFocus>` in `<DialogActions>` declare `autoFocus`. Because both elements mount inside the same `<Dialog>` when `!isDeletingAccount`, the later Cancel button steals initial focus from the confirmation `<TextField>`.",
+      "file": "src/components/Settings/People/DeleteConfirmationDialog.js",
+      "line_hint": "TextField autoFocus={true} and Cancel Button autoFocus",
+      "severity": "minor",
+      "suggested_fix": "Remove `autoFocus` from the Cancel `<Button>` so `<TextField autoFocus={true}>` reliably receives initial dialog focus (or remove `autoFocus` from `<TextField>` if Cancel is intended to have initial focus).",
+      "title": "Conflicting autoFocus props on TextField and Cancel Button"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 11812,
+    "est_output_tokens_flash": 1942,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 4,
+    "post_verifier_count": 2
+  }
+}

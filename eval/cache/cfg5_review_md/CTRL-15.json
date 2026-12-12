@@ -1,0 +1,40 @@
+{
+  "case_id": "CTRL-15",
+  "pr_number": 2082,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg5_review_md",
+  "findings": [
+    {
+      "explanation": "`tts.js` initializes `let synth = window.speechSynthesis;` at module load time (line 16), and other methods in `tts.js` (`_getPlatformVoices`, `getTtsEngines`, and the updated `setTtsEngine`) explicitly guard against `synth === undefined` (for example on Cordova when `window.speechSynthesis` is populated after module evaluation). However, in `getPlatformVoicesAsync()`, `'onvoiceschanged' in synth` runs before `this._getPlatformVoices()` and without checking whether `synth` is defined. If `synth` is `undefined` or `null` when `getPlatformVoicesAsync()` is called (such as on Cordova iOS where `isAndroid()` is false so `getTtsEngines()` never refreshes `synth`), `'onvoiceschanged' in synth` throws a `TypeError` synchronously inside the `Promise` executor, causing `getPlatformVoicesAsync()` to reject and `getVoices()` (`Promise.allSettled`) to drop all platform voices (`[]`). Additionally, if `synth` is a Cordova shim that defines `onvoiceschanged` without `addEventListener`/`removeEventListener`, removing the `isCordova()` short-circuit causes `synth.addEventListener('voiceschanged', ...)` to throw and reject for the same reason.",
+      "file": "src/providers/SpeechProvider/tts.js",
+      "line_hint": "getPlatformVoicesAsync (lines 199-231)",
+      "severity": "major",
+      "suggested_fix": "Refresh `synth` if undefined (`if (!synth) { synth = window.speechSynthesis; }`) at the start of `getPlatformVoicesAsync()`, guard the property and event listener checks (`const supportsVoicesChanged = Boolean(synth && 'onvoiceschanged' in synth && typeof synth.addEventListener === 'function');`), and return `[]` safely if `synth` is still unavailable.",
+      "title": "getPlatformVoicesAsync crashes on `'onvoiceschanged' in synth` when `synth` is undefined or lacks `addEventListener`",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "This is a functional runtime bug where `getPlatformVoicesAsync` can throw a `TypeError` (causing `getVoices` to drop platform voices) when `synth` is undefined on `'onvoiceschanged' in synth` or when `synth` lacks `addEventListener`/`removeEventListener`. While `'onvoiceschanged' in synth` was present in the base commit, this PR directly modified `getPlatformVoicesAsync` to remove the `isCordova()` short-circuit (`if (initialVoices.length > 0 || !supportsVoicesChanged)`), introducing the crash path to `synth.addEventListener`/`removeEventListener` on Cordova shims and worsening the unguarded `synth` handling in the modified function."
+    },
+    {
+      "explanation": "`setTtsEngine` introduces `console.log('[TTS] Setting engine to:', ...)` and `console.log('[TTS] setEngine callback received, voices:', ...)` statements that are leftover debug logging in production code.",
+      "file": "src/providers/SpeechProvider/tts.js",
+      "line_hint": "setTtsEngine (lines 270-291)",
+      "severity": "minor",
+      "suggested_fix": "Remove the `console.log('[TTS] ...')` debug statements from `setTtsEngine`.",
+      "title": "Leftover debug `console.log` statements in `setTtsEngine`",
+      "category": "nit",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Leftover debug `console.log` statements (`[TTS] Setting engine to:` and `[TTS] setEngine callback received, voices:`) are non-functional logging polish, and they were newly added in `setTtsEngine` by this PR's diff."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 15567,
+    "est_output_tokens_flash": 838,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

@@ -1,0 +1,29 @@
+{
+  "case_id": "CTRL-07",
+  "pr_number": 2308,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "In `updateIsSubscribed`, this PR replaces `status.toLowerCase()` with `normalizeStatus(status)` inside the `dispatch(updateSubscription(...))` payload (line 223 in the base file), but leaves earlier `status.toLowerCase()` calls untouched at lines 193-196 (`isSubscribed` check) and line 215 (`paypalFixPaymentUrl` check). Because `normalizeStatus` guards against missing or non-string statuses (`typeof status === 'string' ? status.toLowerCase() : ''`), a missing (`undefined` or `null`) or non-string `status` throws a `TypeError` at line 193 before `normalizeStatus(status)` is ever reached. Execution jumps to `catch (err)` (line 230), skipping the `updateSubscription` dispatch and falling back to stale `state.subscription` values (and potentially offline expiry/grace-period logic) instead of normalizing the status to `NOT_SUBSCRIBED`.",
+      "file": "src/providers/SubscriptionProvider/SubscriptionProvider.actions.js",
+      "line_hint": "L192-L228 (updateIsSubscribed)",
+      "severity": "major",
+      "suggested_fix": "Compute `const normalizedStatus = normalizeStatus(status);` once before line 192 and use `normalizedStatus` for the `isSubscribed` check (`normalizedStatus === ACTIVE || normalizedStatus === CANCELED || normalizedStatus === IN_GRACE_PERIOD`), the `SUSPENDED` check at line 215 (`normalizedStatus === SUSPENDED`), and the dispatched `status` field (`status: normalizedStatus`).",
+      "title": "Unguarded status.toLowerCase() calls throw TypeError before normalizeStatus(status) runs in updateIsSubscribed"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 18780,
+    "est_output_tokens_flash": 1425,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 3,
+    "post_verifier_count": 1
+  }
+}

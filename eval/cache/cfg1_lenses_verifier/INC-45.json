@@ -1,0 +1,53 @@
+{
+  "case_id": "INC-45",
+  "pr_number": 2244,
+  "kind": "incident",
+  "severity": "minor",
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "`remoteImageLoader.ts` tracks attempted URLs in a module-level `handled` `Set<string>` (`handled.add(url)`), and `storeRemoteImage` returns immediately whenever `handled.has(url)` is true. However, `clearCachedMedia()` (called in `Login.actions.js` inside `logout()`) clears the IndexedDB `cached` object store without clearing `handled`, and `evict()` in `imageCache.ts` deletes LRU entries without removing them from `handled`. Additionally, `putCachedImage()` catches errors internally rather than rethrowing, so a failed write never triggers `handled.delete(url)`. If a user logs out and logs back in within the same session (without a full page reload), or if an entry is LRU-evicted and the user revisits that board while online, `storeRemoteImage` skips re-caching those URLs, causing offline rendering to fail for those symbols later.",
+      "file": "src/idb/media/remoteImageLoader.ts",
+      "line_hint": "handled / storeRemoteImage (lines 3-29)",
+      "severity": "major",
+      "suggested_fix": "Export reset helpers from `remoteImageLoader.ts` (e.g., `clearHandledUrls()` and `forgetHandledUrl(url)`) and call them from `clearCachedMedia()` and after `evict()` commits deletions of evicted URLs, or track only in-flight requests in memory and rely on IndexedDB for cache presence.",
+      "title": "In-memory `handled` Set prevents re-caching after logout (`clearCachedMedia`) or LRU eviction"
+    },
+    {
+      "explanation": "`db.ts` creates a single module-level `dbPromise` via `openDB<MediaDB>('cboard-media', 1, ...)` and tracks `openedDB`. In the `blocking()` handler it calls `openedDB?.close(); openedDB = null;`, and in `terminated()` it sets `openedDB = null`. Because `imageCache.ts` (`getCachedImage`, `putCachedImage`, `clearCachedMedia`) always awaits the original `dbPromise`, it continues to receive that closed or terminated `IDBPDatabase` instance forever after a version-upgrade block or abnormal browser/WebView termination. Every subsequent cache read, write, and clear throws `InvalidStateError`, breaking offline symbol caching for the rest of the session.",
+      "file": "src/idb/media/db.ts",
+      "line_hint": "dbPromise / blocking / terminated (lines 42-65)",
+      "severity": "major",
+      "suggested_fix": "Replace the static `dbPromise` export with a `getMediaDB()` helper that lazily opens the database and resets the cached promise to `null` inside `blocking()`, `terminated()`, and on open rejection so future calls open a fresh connection.",
+      "title": "`dbPromise` caches a closed or terminated IndexedDB connection forever"
+    },
+    {
+      "explanation": "`db.ts` invokes `openDB<MediaDB>('cboard-media', 1, ...)` synchronously at module evaluation time, and `db.ts` is transitively imported by `Symbol.js` and `Login.actions.js` via `imageCache.ts`. Although the comment in `db.ts` expects `dbPromise` to reject gracefully when IndexedDB is unavailable, `idb`'s `openDB` accesses `indexedDB.open` synchronously. In any environment where `globalThis.indexedDB` is `undefined` or `null` (such as restricted WebViews, SSR, or tests that do not install `fake-indexeddb`), importing `Symbol.js` or `Login.actions.js` throws a synchronous `ReferenceError`/`TypeError` at module load time instead of returning a rejected promise.",
+      "file": "src/idb/media/db.ts",
+      "line_hint": "dbPromise = openDB(...) (lines 44-75)",
+      "severity": "major",
+      "suggested_fix": "Open the database lazily inside an `async function getMediaDB()` (checking `typeof indexedDB !== 'undefined'` first) rather than calling `openDB` synchronously at module top level.",
+      "title": "Eager `openDB` at module import time throws synchronously when `indexedDB` is unavailable"
+    },
+    {
+      "explanation": "`putCachedImage` calls `await evict(db, image, budget)` and `await store(db, image)` in two separate `readwrite` transactions with no concurrency serialization. When a board renders multiple uncached remote symbols simultaneously, several `evict` transactions can run before any `store` transaction commits\u2014each reading the pre-store `meta['totalBytes']` and skipping eviction\u2014allowing the subsequent `store` transactions to push total cached bytes past `budget`. Additionally, if `logout()` invokes `clearCachedMedia()` while `storeRemoteImage` has a `fetch(url)` in flight, the subsequent `putCachedImage` call can write the fetched image back into `cached` after `clearCachedMedia()` has completed.",
+      "file": "src/idb/media/imageCache.ts",
+      "line_hint": "putCachedImage / evict / store / clearCachedMedia (lines 85-176)",
+      "severity": "minor",
+      "suggested_fix": "Serialize `putCachedImage` and `clearCachedMedia` through a promise queue/mutex so each `(evict, store)` pair observes prior updates while keeping `evict` and `store` in separate transactions for `QuotaExceededError` recovery, and track an epoch counter incremented by `clearCachedMedia()` so in-flight `storeRemoteImage`/`putCachedImage` calls started before logout abort without writing stale data.",
+      "title": "Concurrent `putCachedImage` calls can bypass the cache budget and race with `clearCachedMedia`"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 67776,
+    "est_output_tokens_flash": 3340,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 7,
+    "post_verifier_count": 4
+  }
+}

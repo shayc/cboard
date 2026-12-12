@@ -1,0 +1,29 @@
+{
+  "case_id": "INC-49",
+  "pr_number": 1872,
+  "kind": "incident",
+  "severity": "minor",
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "`key` is a reserved React prop that `React.createElement` strips from `props` and attaches to `element.key` (defining a dev-mode warning getter on `element.props.key` whenever `key` is passed, as in `Board.component.js`). Declaring `key: PropTypes.string` in `Tile`'s `propTypes` causes `checkPropTypes` to read `element.props.key` during validation, triggering React's dev-mode console warning (`Tile: \\`key\\` is not a prop. Trying to access it will result in \\`undefined\\` being returned.`) while never actually validating the `key` value passed in JSX (it always checks `undefined`).",
+      "file": "src/components/Board/Tile/Tile.component.js",
+      "line_hint": "propTypes (L28-L33)",
+      "severity": "minor",
+      "suggested_fix": "Remove `key: PropTypes.string` from `propTypes` in `src/components/Board/Tile/Tile.component.js`; React handles `key` on elements automatically without declaring it in component `propTypes`.",
+      "title": "Reserved React `key` prop declared in `Tile` `propTypes`"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 12332,
+    "est_output_tokens_flash": 516,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 1,
+    "post_verifier_count": 1
+  }
+}

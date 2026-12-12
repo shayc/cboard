@@ -1,0 +1,48 @@
+{
+  "case_id": "INC-06",
+  "pr_number": 2120,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [
+    {
+      "category": "bug",
+      "explanation": "In `applyRemoteChangesToState`, when verifying boards in `boardIdsToDelete` via `API.getBoard(boardId)`, the guard `if (!wasPending && isNowPending) return;` only skips `dispatch(updateBoard(res, true))` if the board became `PENDING` while the fetch was in flight. However, `classifyRemoteBoards` adds any server board absent from `remoteBoards` that has a `syncMeta` entry \u2014 including boards that were already `SYNC_STATUS.PENDING` before sync started (e.g. if omitted due to `BOARDS_PAGE_LIMIT = 500` or a partial `remoteBoards` list). In that case both `wasPending` and `isNowPending` are `true`, so `!wasPending && isNowPending` evaluates to `false`, and `dispatch(updateBoard(res, true))` overwrites the user's pending local edits with the server version (without even checking `lastEdited`) and resets `syncMeta[boardId].status` to `SYNCED`. Additionally, `getState().board.syncMeta` is accessed without a fallback (`?? {}`), which would throw if `syncMeta` is undefined.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "applyRemoteChangesToState (lines 582-600)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Skip the remote overwrite whenever the board is currently pending (`if (isNowPending) return;`), and default `preFetchSyncMeta` and `postFetchMeta` with `?? {}` so undefined `syncMeta` does not throw.",
+      "title": "applyRemoteChangesToState overwrites pre-existing pending local edits during server verification"
+    },
+    {
+      "category": "bug",
+      "explanation": "`hasPendingSyncBoards`, `getPendingSyncBoardsCount`, and `getDeletedBoardIds` guard against a missing `syncMeta` with `state.board.syncMeta ?? {}`, but `getPendingSyncBoards` and `getVisibleBoards` index `state.board.syncMeta[b.id]` directly. If `state.board.syncMeta` is `undefined` (for example in unmigrated state or partial state passed by callers/tests), `getVisibleBoards` (used in `Board.container.js`, `CommunicatorDialog.container.js`, and `Analytics.container.js`) and `getPendingSyncBoards` will throw a `TypeError`.",
+      "file": "src/components/Board/Board.selectors.js",
+      "line_hint": "getPendingSyncBoards, getVisibleBoards",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Use optional chaining when reading `syncMeta` by board ID: `state.board.syncMeta?.[b.id]?.status === SYNC_STATUS.PENDING` in `getPendingSyncBoards` and `!state.board.syncMeta?.[b.id]?.isDeleted` in `getVisibleBoards`.",
+      "title": "Missing null-safety on state.board.syncMeta in getVisibleBoards and getPendingSyncBoards"
+    },
+    {
+      "category": "bug",
+      "explanation": "`MARK_BOARD_DIRTY` and `DELETE_BOARD` write `status: SYNC_STATUS.PENDING` to `state.syncMeta[boardId]` without verifying that `boardId` is truthy or exists in `state.boards` (unlike `UPDATE_BOARD`, which checks `index !== -1` first). Meanwhile, `hasPendingSyncBoards` and `getPendingSyncBoardsCount` count all entries in `Object.values(state.board.syncMeta ?? {})` with `status === SYNC_STATUS.PENDING`, whereas `getPendingSyncBoards` and `pushLocalChangesToApi` only iterate over `state.board.boards`. An orphaned `syncMeta` entry (e.g. from a missing or invalid `boardId`) can never be pushed or cleared by `pushLocalChangesToApi`, causing `hasPendingSyncBoards` and `getPendingSyncBoardsCount` to permanently disagree with `getPendingSyncBoards`.",
+      "file": "src/components/Board/Board.reducer.js",
+      "line_hint": "MARK_BOARD_DIRTY, DELETE_BOARD",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "In `MARK_BOARD_DIRTY` and `DELETE_BOARD`, only update `syncMeta` for truthy `boardId`s that exist in `state.boards` (and/or derive `hasPendingSyncBoards` and `getPendingSyncBoardsCount` in `Board.selectors.js` from `getPendingSyncBoards(state)`).",
+      "title": "MARK_BOARD_DIRTY and DELETE_BOARD can create orphaned pending syncMeta entries"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 21613,
+    "est_output_tokens_flash": 969,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

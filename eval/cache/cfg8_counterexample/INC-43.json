@@ -1,0 +1,30 @@
+{
+  "case_id": "INC-43",
+  "pr_number": 910,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg8_counterexample",
+  "findings": [
+    {
+      "explanation": "`handleCopyClick` was changed to `async` to handle clipboard errors, but `await` was placed on the Redux action dispatch `showNotification(...)` inside the `catch` block instead of on `navigator.clipboard.writeText(labels.join(' '))`. Because `navigator.clipboard.writeText` returns a `Promise` and is not awaited, the `try` block always immediately executes `showNotification(intl.formatMessage(messages.copyMessage))` and exits before `writeText` settles, so any asynchronous rejection from `writeText` bypasses the `catch` block completely. Meanwhile, `showNotification` is a synchronous Redux action creator, so awaiting it in `catch` has no useful effect.",
+      "failure_trace": "1. User has symbols in the output bar and clicks Copy in an environment where `navigator.clipboard` exists but `writeText` rejects asynchronously (e.g., clipboard permission denied, document unfocused, or restricted WebView/iframe context).\n2. `handleCopyClick` (src/components/Board/Output/Output.container.js:184-194) calls `navigator.clipboard.writeText(labels.join(' '))` at line 188 without `await`, while `await` is instead placed on `showNotification(...)` at line 191 inside `catch (err)`.\n3. `showNotification(intl.formatMessage(messages.copyMessage))` executes immediately, falsely notifying the user that the text was copied; `writeText`'s rejected Promise is never caught by `catch (err)`, `messages.failedToCopy` is never displayed, and an unhandled Promise rejection is raised.",
+      "file": "src/components/Board/Output/Output.container.js",
+      "line_hint": "handleCopyClick (lines 184-194)",
+      "severity": "major",
+      "suggested_fix": "Await `navigator.clipboard.writeText(labels.join(' '))` inside the `try` block and remove `await` from `showNotification`:\n\n```js\n  handleCopyClick = async () => {\n    const { intl, showNotification } = this.props;\n    const labels = this.props.output.map(symbol => symbol.label);\n    try {\n      await navigator.clipboard.writeText(labels.join(' '));\n      showNotification(intl.formatMessage(messages.copyMessage));\n    } catch (err) {\n      showNotification(intl.formatMessage(messages.failedToCopy));\n      console.log(err.message);\n    }\n  };\n```",
+      "title": "`await` placed on `showNotification` in `catch` instead of `navigator.clipboard.writeText`",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Making `handleCopyClick` async and placing `await` on `showNotification(...)` in the `catch` block instead of on `navigator.clipboard.writeText(...)` leaves the clipboard promise unawaited, causing async clipboard rejections to go uncaught while falsely showing the copy-success notification. This is a behavioral/async error-handling defect in the async/await change introduced by this PR's diff."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 8015,
+    "est_output_tokens_flash": 706,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

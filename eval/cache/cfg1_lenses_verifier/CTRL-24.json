@@ -1,0 +1,29 @@
+{
+  "case_id": "CTRL-24",
+  "pr_number": 1544,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "In `fixEspecialCharacters` inside `fetchGlobalsymbolsSuggestions`, the third replacement `.replace(/\u00c3/g, '\\u00ED')` matches a bare `\u00c3` (U+00C3) instead of the two-character mojibake sequence for `\u00ed` (`\u00c3\\u00AD`). Because it runs before all 19 subsequent `.replace` rules that start with `\u00c3` (`\\u00F3` through `\\u00DC`), `/\u00c3/g` replaces every `\u00c3` with `\u00ed` (`\\u00ED`) first. As a result: (1) all 19 subsequent `.replace` rules are dead code and never match, corrupting strings like `\u00c3\u00b1` (`\u00f1`) into `\u00ed\u00b1` and `\u00c3\u00b3` (`\u00f3`) into `\u00ed\u00b3`; (2) `\u00c3\\u00AD` (`\u00ed`) becomes `\u00ed\\u00AD` with a stray soft hyphen; (3) any valid uppercase `\u00c3` (U+00C3, e.g., in Portuguese) is corrupted into `\u00ed`; and (4) the `\u00cf` rule `.replace(/\u00c3/g, '\\u00CF')` contains a U+FFFD replacement character (``) instead of `\\u008F`. Since `symbolText` is stored in `translatedId` and used by `handleSuggestionSelected` as the board tile's `label` via `onChange` (when `autoFill` is empty), corrupted labels are persisted onto user boards and spoken by TTS.",
+      "file": "src/components/Board/SymbolSearch/SymbolSearch.component.js",
+      "line_hint": "L222-L255 (fetchGlobalsymbolsSuggestions / fixEspecialCharacters)",
+      "severity": "major",
+      "suggested_fix": "Replace the ad-hoc `.replace` chain with proper Latin-1-to-UTF-8 decoding guarded against already-valid UTF-8 strings (e.g., converting code points `<= 0xFF` and decoding with `new TextDecoder('utf-8', { fatal: true })` inside a `try/catch`, falling back to `text`). If explicit replacements are kept, match `/\u00c3\\u00AD/g` for `\\u00ED` and `/\u00c3\\u008F/g` for `\\u00CF` instead of bare `/\u00c3/g` or U+FFFD.",
+      "title": "Bare `/\u00c3/g` replacement shadows 19 subsequent rules and corrupts Global Symbols labels"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 12360,
+    "est_output_tokens_flash": 1418,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 2,
+    "post_verifier_count": 1
+  }
+}

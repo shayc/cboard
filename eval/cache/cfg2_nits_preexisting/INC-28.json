@@ -1,0 +1,38 @@
+{
+  "case_id": "INC-28",
+  "pr_number": 2086,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [
+    {
+      "category": "bug",
+      "explanation": "PremiumRequiredModal.js changed `messages.tryPeriodFinishTittle` to `messages.tryPeriodFinishTitle` and `messages.featureBlockedTittle` to `messages.featureBlockedTitle`, but `src/components/PremiumFeature/PremiumFeature.messages.js` still defines `tryPeriodFinishTittle` and `featureBlockedTittle`. Because both referenced properties are `undefined`, `<FormattedMessage {...undefined} />` renders without an `id` prop, causing `react-intl` to throw an error and crash the app when the modal opens (for example, when clicking the lock button while `isSubscriptionRequired` is true or accessing any blocked premium feature).",
+      "file": "src/components/PremiumFeature/PremiumRequiredModal.js",
+      "line_hint": "dialogText (lines 25-30)",
+      "scope": "introduced_by_pr",
+      "severity": "critical",
+      "suggested_fix": "Reference `messages.tryPeriodFinishTittle` and `messages.featureBlockedTittle` in `PremiumRequiredModal.js` (while keeping `dialogText.title`), or rename the object keys in `src/components/PremiumFeature/PremiumFeature.messages.js` to `tryPeriodFinishTitle` and `featureBlockedTitle` while keeping their existing `id` strings (`cboard.components.PremiumFeature.tryPeriodFinishTittle` and `cboard.components.PremiumFeature.featureBlockedTittle`) intact so existing translations remain valid.",
+      "title": "Undefined message keys in PremiumRequiredModal crash modal rendering"
+    },
+    {
+      "category": "bug",
+      "explanation": "`unlockBoardText` (`id: 'cboard.components.PremiumFeature.unlockBoardText'`) was added to `PremiumFeature.messages.js`, but `src/translations/src/cboard.json` was not updated in this PR. Without updating `src/translations/src/cboard.json`, the new string will not be picked up for Crowdin localization and non-English users will only see the English `defaultMessage`.",
+      "file": "src/components/PremiumFeature/PremiumFeature.messages.js",
+      "line_hint": "unlockBoardText (lines 15-19)",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Add the `cboard.components.PremiumFeature.unlockBoardText` message entry to `src/translations/src/cboard.json` and run `node scripts/check-messages.js` to confirm 0 missing strings.",
+      "title": "New unlockBoardText message is missing from src/translations/src/cboard.json"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 10054,
+    "est_output_tokens_flash": 572,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

@@ -1,0 +1,66 @@
+{
+  "case_id": "INC-10",
+  "pr_number": 2015,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg8_counterexample",
+  "findings": [
+    {
+      "explanation": "`initElevenLabsEngine()` is invoked synchronously at top-level module evaluation in `src/providers/SpeechProvider/tts.js`, calling `getStore().getState()` during import. This violates Cboard's startup invariant against reading the Redux store or initializing TTS engines at module import time (which throws if `getStore()` is not yet initialized when `tts.js` is imported). Moreover, because `initElevenLabsEngine()` only runs once at module load (before `redux-persist` rehydration or `LOGIN_SUCCESS` populates `state.speech.elevenLabsApiKey`) and `SpeechContainer.componentDidMount()` in `src/components/Settings/Speech/Speech.container.js` is empty (`async componentDidMount() {}`), a saved or server-synced `elevenLabsApiKey` is never loaded into `elevenLabsEngine` on app startup or login.",
+      "failure_trace": "1. User has a saved `elevenLabsApiKey` in user settings or persisted Redux state and opens Cboard / logs in (`LOGIN_SUCCESS` updates `state.speech.elevenLabsApiKey` to `'sk_...'`).\n2. At module import time, `src/providers/SpeechProvider/tts.js` line 85 runs `initElevenLabsEngine()` while `store.getState().speech.elevenLabsApiKey` is still `initialState` (`''`) \u2014 or crashes if `getStore()` is not yet initialized.\n3. `SpeechContainer.componentDidMount()` (`src/components/Settings/Speech/Speech.container.js` line 50) is empty and no post-rehydration/login hook calls `tts.reinitializeElevenLabs()`.\n4. `elevenLabsEngine.isInitialized()` remains `false` (`apiKey === null`), so `getElevenLabsVoices()` returns `[]` and `synthesizeSpeechElevenLabs()` throws `'ElevenLabs engine not initialized'` until the user manually re-submits their API key.",
+      "file": "src/providers/SpeechProvider/tts.js",
+      "line_hint": "lines 53-62, 85 (initElevenLabsEngine) & src/components/Settings/Speech/Speech.container.js line 50 (componentDidMount)",
+      "severity": "major",
+      "suggested_fix": "Remove the top-level `initElevenLabsEngine()` call from `src/providers/SpeechProvider/tts.js`. Instead, initialize `elevenLabsEngine` lazily or via a lifecycle/action hook after store rehydration and `LOGIN_SUCCESS` (and in `SpeechContainer.componentDidMount()` if `this.props.elevenLabsApiKey` is present), guarding `store?.getState()?.speech`.",
+      "title": "Module-load store read in tts.js and missing post-login/mount ElevenLabs initialization",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Calling initElevenLabsEngine() at module top level in src/providers/SpeechProvider/tts.js reads getStore().getState() during module evaluation (which can fail before store creation and runs before redux-persist rehydration or LOGIN_SUCCESS), while SpeechContainer.componentDidMount() is empty and no rehydration/login hook reinitializes the engine\u2014causing saved or synced ElevenLabs keys not to load into elevenLabsEngine. All affected code was added by this PR."
+    },
+    {
+      "explanation": "When a user clears their ElevenLabs API key via `handleUpdateElevenLabsApiKey('')` (or `null`), Redux updates `state.speech.elevenLabsApiKey` to `''` and calls `tts.reinitializeElevenLabs()`. However, `initElevenLabsEngine()` only calls `elevenLabsEngine.initialize(elevenLabsApiKey)` when `elevenLabsApiKey` is truthy and never calls `elevenLabsEngine.reset()` when it is empty. Additionally, `ElevenLabsEngine.isInitialized()` only checks `this.apiKey !== null`, so passing `''` or `undefined` to `initialize()` would still report `true`. As a result, the previously configured API key remains active in `elevenLabsEngine`.",
+      "failure_trace": "1. User configures a valid key `'sk_...'` so `elevenLabsEngine.apiKey === 'sk_...'`.\n2. User clears the key by calling `handleUpdateElevenLabsApiKey('')` (`src/components/Settings/Speech/Speech.container.js` lines 52-60), which dispatches `changeElevenLabsApiKey('')` and calls `tts.reinitializeElevenLabs()`.\n3. `initElevenLabsEngine()` (`src/providers/SpeechProvider/tts.js` lines 59-61) evaluates `if (elevenLabsApiKey)` as `false` for `''` and returns without calling `elevenLabsEngine.reset()`.\n4. `elevenLabsEngine.isInitialized()` still returns `true` and `elevenLabsEngine.apiKey` retains the removed `'sk_...'` key, continuing to authenticate requests with the deleted credential.",
+      "file": "src/providers/SpeechProvider/tts.js",
+      "line_hint": "lines 53-62 (initElevenLabsEngine) & src/providers/SpeechProvider/engine/elevenlabs.js lines 12-14 (isInitialized)",
+      "severity": "major",
+      "suggested_fix": "In `initElevenLabsEngine()`, add an `else { elevenLabsEngine.reset(); }` branch when `elevenLabsApiKey` is falsy. Also update `ElevenLabsEngine.isInitialized()` to `return Boolean(this.apiKey);` (and normalize empty values to `null` in `initialize()`).",
+      "title": "Clearing ElevenLabs API key does not reset the ElevenLabs engine",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "initElevenLabsEngine() in src/providers/SpeechProvider/tts.js only initializes when elevenLabsApiKey is truthy and never calls elevenLabsEngine.reset() when cleared, and ElevenLabsEngine.isInitialized() only checks this.apiKey !== null. As a result, clearing the API key leaves the old credential active in memory. All affected code was introduced by this PR."
+    },
+    {
+      "explanation": "`synthesizeSpeechElevenLabs` defaults `model_id` to `'elevenlabs_multilingual_v2'`. ElevenLabs' multilingual v2 model ID is `'eleven_multilingual_v2'`, not `'elevenlabs_multilingual_v2'`, so default TTS synthesis requests without an explicit `settings.model_id` will be rejected by the ElevenLabs API.",
+      "failure_trace": "1. Caller invokes `elevenLabsEngine.synthesizeSpeechElevenLabs('Hello', voiceId)` with default `settings = {}`.\n2. Line 65 of `src/providers/SpeechProvider/engine/elevenlabs.js` sets `model_id: settings.model_id || 'elevenlabs_multilingual_v2'` in the `POST /v1/text-to-speech/${voiceId}` payload.\n3. The ElevenLabs API rejects the unknown `model_id` with a 4xx HTTP error, causing `if (!response.ok)` (lines 73-81) to throw an error and fail speech synthesis.",
+      "file": "src/providers/SpeechProvider/engine/elevenlabs.js",
+      "line_hint": "line 65 (synthesizeSpeechElevenLabs)",
+      "severity": "major",
+      "suggested_fix": "Change the default `model_id` from `'elevenlabs_multilingual_v2'` to `'eleven_multilingual_v2'`.",
+      "title": "Invalid default ElevenLabs model_id ('elevenlabs_multilingual_v2') causes TTS requests to fail",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "synthesizeSpeechElevenLabs() in the newly added src/providers/SpeechProvider/engine/elevenlabs.js defaults model_id to 'elevenlabs_multilingual_v2' instead of ElevenLabs' valid 'eleven_multilingual_v2', causing default TTS synthesis requests to fail with a 4xx API error. This file and line were introduced by this PR."
+    },
+    {
+      "explanation": "In the `LOGIN_SUCCESS` reducer case, `elevenLabsApiKey` is checked with truthiness (`speech && speech.elevenLabsApiKey ? speech.elevenLabsApiKey : state.elevenLabsApiKey`). If a user intentionally cleared their API key (`''`) on another device and saved that to server settings, logging in on a device that still has a cached `state.elevenLabsApiKey` will treat `''` as falsy and preserve the old key instead of clearing it.",
+      "failure_trace": "1. Local state has `state.speech.elevenLabsApiKey = 'sk_old...'`, while server user settings have `settings.speech.elevenLabsApiKey = ''` (cleared on another device).\n2. User logs in and `LOGIN_SUCCESS` is dispatched with `action.payload.settings.speech.elevenLabsApiKey === ''`.\n3. Lines 50-53 of `src/providers/SpeechProvider/SpeechProvider.reducer.js` evaluate `speech && speech.elevenLabsApiKey` as falsy (`''`) and fall back to `state.elevenLabsApiKey` (`'sk_old...'`).\n4. The cleared API key is unexpectedly restored in Redux state.",
+      "file": "src/providers/SpeechProvider/SpeechProvider.reducer.js",
+      "line_hint": "lines 50-53 (LOGIN_SUCCESS)",
+      "severity": "minor",
+      "suggested_fix": "Check for `undefined` rather than truthiness: `speech && speech.elevenLabsApiKey !== undefined ? speech.elevenLabsApiKey : state.elevenLabsApiKey`.",
+      "title": "LOGIN_SUCCESS treats empty string elevenLabsApiKey as unset and keeps stale local key",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The LOGIN_SUCCESS branch added in src/providers/SpeechProvider/SpeechProvider.reducer.js uses a truthiness check (speech && speech.elevenLabsApiKey) instead of checking !== undefined, causing an intentionally cleared key ('') from server settings to retain a stale local API key in Redux state. This logic was added by this PR."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 28966,
+    "est_output_tokens_flash": 2169,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

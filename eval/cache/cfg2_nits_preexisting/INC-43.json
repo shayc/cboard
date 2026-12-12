@@ -1,0 +1,38 @@
+{
+  "case_id": "INC-43",
+  "pr_number": 910,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [
+    {
+      "category": "bug",
+      "explanation": "This PR makes `handleCopyClick` `async` and places `await` on `showNotification(intl.formatMessage(messages.failedToCopy))` inside the `catch` block instead of on `navigator.clipboard.writeText(labels.join(' '))` inside the `try` block. `showNotification` is a Redux action creator bound via `mapDispatchToProps` and dispatches synchronously, so awaiting it has no effect. Meanwhile, `navigator.clipboard.writeText(...)` returns a Promise that remains unawaited: if copying fails asynchronously (e.g., clipboard permission denied or document unfocused), the `try`/`catch` block will not catch the rejection, `messages.copyMessage` will be shown as if copying succeeded, `messages.failedToCopy` will never be shown, and an unhandled promise rejection will occur.",
+      "file": "src/components/Board/Output/Output.container.js",
+      "line_hint": "handleCopyClick (lines 184-194)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Move `await` from `showNotification(...)` in the `catch` block to `navigator.clipboard.writeText(...)` in the `try` block:\n\n```js\n  handleCopyClick = async () => {\n    const { intl, showNotification } = this.props;\n    const labels = this.props.output.map(symbol => symbol.label);\n    try {\n      await navigator.clipboard.writeText(labels.join(' '));\n      showNotification(intl.formatMessage(messages.copyMessage));\n    } catch (err) {\n      showNotification(intl.formatMessage(messages.failedToCopy));\n      console.log(err.message);\n    }\n  };\n```",
+      "title": "`await` placed on `showNotification` instead of `navigator.clipboard.writeText`"
+    },
+    {
+      "category": "nit",
+      "explanation": "`handleCopyClick = async() => {` omits the space between `async` and `()`, which is inconsistent with the formatting in the rest of the file (e.g. `async frame =>`) and Prettier formatting rules.",
+      "file": "src/components/Board/Output/Output.container.js",
+      "line_hint": "handleCopyClick (line 184)",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Add a space between `async` and `()`: `handleCopyClick = async () => {`.",
+      "title": "Missing space after `async` keyword in arrow function"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 2590,
+    "est_output_tokens_flash": 549,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

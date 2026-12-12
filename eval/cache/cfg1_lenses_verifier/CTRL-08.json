@@ -1,0 +1,45 @@
+{
+  "case_id": "CTRL-08",
+  "pr_number": 2286,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "In `SubscriptionPlans.js`, the \"Fix Payment on PayPal\" button is gated by `!isCordova() && isLogged && status === SUSPENDED`, while all subscription plan cards are hidden whenever `status !== SUSPENDED` is false (`{status !== SUSPENDED && plans.map(...)}`). Because `isCordova()` is true on all packaged Cordova apps\u2014including the Windows Electron app (which relies on web PayPal via external browser, as seen in the `isElectron()` subscribe button calling `window.cordova.plugins.DefaultBrowser.open`) as well as Android and iOS (where an account that subscribed via PayPal on web still receives `status === 'suspended'` from `API.getSubscriber`)\u2014users on those platforms (and any `!isLogged` state) see the red alert telling them to fix their payment on PayPal with no \"Fix Payment on PayPal\" button and no plan cards. Additionally, inside packaged Cordova/Electron WebViews (`file://` or `app://localhost`), opening external PayPal URLs should use `window.cordova.plugins.DefaultBrowser.open` rather than `<a target=\"_blank\">`.",
+      "file": "src/components/Settings/Subscribe/SubscriptionPlans.js",
+      "line_hint": "SubscriptionPlans (lines 194-223, status === SUSPENDED button and plans.map guard)",
+      "severity": "major",
+      "suggested_fix": "Show the \"Fix Payment on PayPal\" action on `isElectron()` (and on Cordova apps when `status === SUSPENDED`) using `window.cordova.plugins.DefaultBrowser.open(paypalFixPaymentUrl || 'https://www.paypal.com/myaccount/autopay/')` instead of hiding the button behind `!isCordova()`, or align the plan-hiding guard with the button visibility condition so `status === SUSPENDED` never leaves an empty action area.",
+      "title": "Fix Payment button is hidden on Electron and Cordova apps while plan cards are also hidden"
+    },
+    {
+      "explanation": "In `SubscriptionProvider.actions.js`, a `SUSPENDED` subscription sets `isSubscribed = false`. In `SubscriptionPlans.js`, the `subscriptionStatus` IIFE evaluates `if (isOnTrialPeriod && !isSubscribed && status !== PROCCESING) return ON_TRIAL_PERIOD;` before falling back to `status`. If a user subscribes during their 15-day trial and the PayPal subscription enters `suspended` within that window, `subscriptionStatus` resolves to `ON_TRIAL_PERIOD` (rendering the blue `info` alert for the free trial) while the newly added JSX checks `status === SUSPENDED` directly\u2014hiding all plan cards and rendering the \"Fix Payment on PayPal\" button beneath an unrelated trial-period alert.",
+      "file": "src/components/Settings/Subscribe/SubscriptionPlans.js",
+      "line_hint": "subscriptionStatus (lines 97-105) and status === SUSPENDED JSX checks",
+      "severity": "major",
+      "suggested_fix": "Exclude `SUSPENDED` from the `ON_TRIAL_PERIOD` branch in `subscriptionStatus` (e.g., `if (isOnTrialPeriod && !isSubscribed && status !== PROCCESING && status !== SUSPENDED)` or check `if (status === SUSPENDED) return SUSPENDED;` before the trial check) so the alert message and action UI stay consistent.",
+      "title": "Inconsistent state when subscription is suspended during the 15-day trial period"
+    },
+    {
+      "explanation": "Two new `react-intl` message keys (`cboard.components.Settings.Subscribe.suspended` and `cboard.components.Settings.Subscribe.fixPaymentOnPaypal`) were added to `Subscribe.messages.js`, but `src/translations/src/cboard.json` was not updated in this PR. Without these entries in the source message catalog, `scripts/check-messages.js` will report missing keys and Crowdin will not receive the new strings for translation.",
+      "file": "src/components/Settings/Subscribe/Subscribe.messages.js",
+      "line_hint": "88-96",
+      "severity": "minor",
+      "suggested_fix": "Add `cboard.components.Settings.Subscribe.suspended` and `cboard.components.Settings.Subscribe.fixPaymentOnPaypal` to `src/translations/src/cboard.json` and verify `node scripts/check-messages.js` reports 0 missing.",
+      "title": "New message keys not added to src/translations/src/cboard.json"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 49549,
+    "est_output_tokens_flash": 2478,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 5,
+    "post_verifier_count": 3
+  }
+}

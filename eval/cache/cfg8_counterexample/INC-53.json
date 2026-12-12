@@ -1,0 +1,66 @@
+{
+  "case_id": "INC-53",
+  "pr_number": 1045,
+  "kind": "incident",
+  "severity": "minor",
+  "config_id": "cfg8_counterexample",
+  "findings": [
+    {
+      "explanation": "`SymbolOutput.js` adds a Live Mode switch guarded by `navigationSettings.liveMode` and renders `label={intl.formatMessage(messages.live)}`. However, `SymbolOutput.js` does not import `messages` (from `../../Board.messages`, where the `live` message was added) or `injectIntl`, does not destructure `intl` from `this.props`, and `Output.container.js` does not pass `intl` to `SymbolOutput`. Enabling `navigationSettings.liveMode` immediately throws a `ReferenceError` during render. Note that `SymbolOutput.test.js` did not catch this because `props.navigationSettings.liveMode` is `undefined` in the test fixture.",
+      "failure_trace": "1. User opens Settings -> Navigation, turns on \"Use the Live Mode\" (`navigationSettings.liveMode = true`), and saves.\n2. `SymbolOutput.render()` in `src/components/Board/Output/SymbolOutput/SymbolOutput.js` evaluates `{navigationSettings.liveMode && (... label={intl.formatMessage(messages.live)} ...)}`.\n3. `intl` (and `messages`) is neither imported nor destructured from `this.props` in `SymbolOutput.js`, throwing `ReferenceError: intl is not defined`.\n4. The Board view crashes to a blank screen, preventing the user from communicating.",
+      "file": "src/components/Board/Output/SymbolOutput/SymbolOutput.js",
+      "line_hint": "render() around lines 61-72 and 138-153",
+      "severity": "critical",
+      "suggested_fix": "Import `injectIntl` and `intlShape` from `react-intl` and `messages` from `../../Board.messages` in `SymbolOutput.js`, destructure `intl` from `this.props` in `render()`, and export `injectIntl(SymbolOutput)` (and update `SymbolOutput.test.js` to provide `intl` and cover `navigationSettings.liveMode: true`).",
+      "title": "Missing `intl` and `messages` in `SymbolOutput.js` crashes Board when Live Mode is enabled",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "SymbolOutput.js adds `label={intl.formatMessage(messages.live)}` inside the `navigationSettings.liveMode` block without importing `messages` or `injectIntl` or receiving `intl`, causing a runtime `ReferenceError` crash whenever Live Mode is enabled in settings."
+    },
+    {
+      "explanation": "`SymbolOutput.js` keys each output item by its array index (`key={index}`), while `Symbol.js` renders live tiles as an uncontrolled Material-UI `<TextField defaultValue={label} ... />`. When a live tile earlier in the output bar is removed (such as after pressing Enter to create a second live tile and then deleting the first), React reuses the `<TextField>` instance at the shifted index. Because `defaultValue` is only applied on initial mount, the `<textarea>` retains the deleted tile's text even though the underlying Redux `board.output` state now holds the remaining tile's text.",
+      "failure_trace": "1. User enables Live Mode (`isLiveMode = true`), types `\"hello\"` in the first live tile (`index = 0`), and presses Enter, calling `addLiveOutputTile()` to append a second live tile (`index = 1`) where the user types `\"world\"`.\n2. User clicks the remove button (`ClearIcon`) on the first tile (`onRemoveClick(0)`), leaving `symbols` as `[{ type: 'live', label: 'world', ... }]` at `index = 0`.\n3. In `src/components/Board/Output/SymbolOutput/SymbolOutput.js` line 93, `<div className=\"SymbolOutput__value\" key={index}>` causes React to reuse the existing `<Symbol>` and `<TextField>` at `key={0}` while passing `label=\"world\"`.\n4. In `src/components/Board/Symbol/Symbol.js` line 44, `<TextField defaultValue={label} ... />` ignores prop updates to `label` after mount, so the input continues displaying `\"hello\"` while `board.output[0].label` in Redux is `\"world\"`.",
+      "file": "src/components/Board/Symbol/Symbol.js",
+      "line_hint": "Symbol TextField (lines 36-46) and SymbolOutput.js line 93",
+      "severity": "major",
+      "suggested_fix": "Make `<TextField>` controlled by replacing `defaultValue={label}` with `value={label || ''}` in `Symbol.js` (and avoid a hardcoded duplicate `id=\"outlined-multiline-static\"` across multiple live tiles), and key items in `SymbolOutput.js` by a stable unique ID (e.g. `id || index`) rather than array index alone.",
+      "title": "Uncontrolled `TextField` with `key={index}` desyncs displayed text from Redux state when deleting live tiles",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR adds live tiles rendered via an uncontrolled `<TextField defaultValue={label}>` in Symbol.js while SymbolOutput.js keys items by array index (`key={index}`), causing displayed text to desync from Redux state when an earlier live tile is deleted."
+    },
+    {
+      "explanation": "`Symbol` is a shared component rendered across the entire board grid (`Tile`, `TileEditor`, etc.) where `type` is not `'live'` and `onWrite` is not passed. Marking `onWrite: PropTypes.func.isRequired` causes React PropType validation failures on every standard symbol render in development and tests.",
+      "failure_trace": "1. Any board renders a standard symbol tile via `<Symbol image={...} label={...} labelpos=\"Below\" />` without an `onWrite` prop.\n2. React checks `Symbol.propTypes` in `src/components/Board/Symbol/Symbol.js` line 20 (`onWrite: PropTypes.func.isRequired`).\n3. React logs a `Failed prop type: The prop 'onWrite' is marked as required in 'Symbol', but its value is 'undefined'` console error for every tile on the board.",
+      "file": "src/components/Board/Symbol/Symbol.js",
+      "line_hint": "propTypes (line 20)",
+      "severity": "minor",
+      "suggested_fix": "Change `onWrite: PropTypes.func.isRequired` to `onWrite: PropTypes.func` in `src/components/Board/Symbol/Symbol.js`.",
+      "title": "`onWrite` prop is marked `.isRequired` on shared `Symbol` component",
+      "category": "nit",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Adding `onWrite: PropTypes.func.isRequired` to the shared Symbol component triggers a React PropTypes validation warning in development/tests for standard tiles that omit `onWrite`, without causing a runtime behavioral failure."
+    },
+    {
+      "explanation": "Existing users upgrading with persisted Redux state in storage do not have `board.isLiveMode` defined yet (`undefined`). Unlike `Navigation.component.js` (which uses `this.state.liveMode || false`), `SymbolOutput.js` passes `checked={isLiveMode}` directly to Material-UI `<Switch>`. Passing `undefined` initializes the `Switch` as uncontrolled, then transitions to controlled (`true`) when `CHANGE_LIVE_MODE` runs (`!undefined === true`), triggering React controlled/uncontrolled warnings.",
+      "failure_trace": "1. An existing user upgrades with persisted `board` state that lacks `isLiveMode`, so `board.isLiveMode` is `undefined`.\n2. When `navigationSettings.liveMode` is enabled, `SymbolOutput.js` renders `<Switch checked={isLiveMode} ... />` with `checked={undefined}`.\n3. User toggles the switch, dispatching `CHANGE_LIVE_MODE` (`isLiveMode: !state.isLiveMode` -> `true`), transitioning the underlying checkbox input from uncontrolled (`undefined`) to controlled (`true`) and triggering a React uncontrolled-to-controlled warning.",
+      "file": "src/components/Board/Output/SymbolOutput/SymbolOutput.js",
+      "line_hint": "Switch checked prop (line 145)",
+      "severity": "minor",
+      "suggested_fix": "Pass `checked={Boolean(isLiveMode)}` (or `isLiveMode || false`) to `<Switch>` in `SymbolOutput.js`.",
+      "title": "`<Switch checked={isLiveMode}>` receives `undefined` for upgrading users with persisted state",
+      "category": "nit",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR passes `checked={isLiveMode}` to `<Switch>` in SymbolOutput.js without coalescing `undefined` (for persisted state without `board.isLiveMode`), triggering a React uncontrolled-to-controlled component warning on first toggle."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 34559,
+    "est_output_tokens_flash": 1934,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

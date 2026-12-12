@@ -1,0 +1,29 @@
+{
+  "case_id": "INC-47",
+  "pr_number": 2221,
+  "kind": "incident",
+  "severity": "minor",
+  "config_id": "cfg7_base_callers",
+  "findings": [
+    {
+      "explanation": "`Dialog` specifies `aria-labelledby=\"dialog\"`, but neither the heading `<Typography variant=\"h3\">` nor any other element inside `UnauthenticatedEditModal` defines `id=\"dialog\"`, leaving the modal dialog with a dangling `aria-labelledby` reference and no accessible name for screen readers.",
+      "file": "src/components/LoggedInFeature/UnauthenticatedEditModal.js",
+      "line_hint": "UnauthenticatedEditModal Dialog / Typography variant=\"h3\" (lines 15-25)",
+      "severity": "minor",
+      "suggested_fix": "Add `id=\"dialog\"` (or a more specific ID such as `id=\"unauthenticated-edit-dialog-title\"` matching `aria-labelledby`) to the `<Typography variant=\"h3\">` title element.",
+      "title": "Missing `id=\"dialog\"` target for `aria-labelledby` on `UnauthenticatedEditModal`",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "`UnauthenticatedEditModal` is a new component added in this PR, and its `Dialog` sets `aria-labelledby=\"dialog\"` with no element defining `id=\"dialog\"`, leaving the modal dialog without an accessible name for screen readers (an accessibility defect)."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 31860,
+    "est_output_tokens_flash": 289,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

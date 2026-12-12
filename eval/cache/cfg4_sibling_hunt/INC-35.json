@@ -1,0 +1,43 @@
+{
+  "case_id": "INC-35",
+  "pr_number": 1612,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg4_sibling_hunt",
+  "findings": [
+    {
+      "explanation": "In `ExportContainer.handleExportClick`, the `else if (type !== 'pdf' && !singleBoard)` branch handles exporting all boards in OpenBoard format (`type === 'openboard'`), where `exportConfig.callback` is `'openboardExportAdapter'`. This PR added `labelFontSize` as the second argument in `EXPORT_HELPERS[exportConfig.callback](boards, labelFontSize, intl)`, but `openboardExportAdapter` in `Export.helpers.js` was not updated and still expects `(boards, intl)` (as seen in the `type === 'openboard' && singleBoard` branch above it). Passing `labelFontSize` (a number such as `12`) as the second argument binds `intl` to a number inside `openboardExportAdapter`, causing `intl.formatMessage` to fail with a `TypeError` whenever a user exports all boards as OpenBoard.",
+      "file": "src/components/Settings/Export/Export.container.js",
+      "line_hint": "handleExportClick, lines 61-67 (PR diff)",
+      "severity": "major",
+      "suggested_fix": "Remove `labelFontSize` from the `else if (type !== 'pdf' && !singleBoard)` call so it remains `await EXPORT_HELPERS[exportConfig.callback](boards, intl);` (or handle `type === 'openboard'` explicitly before the PDF branches).",
+      "title": "Exporting all boards in OpenBoard format passes labelFontSize as intl, breaking OpenBoard export",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR modified the `else if (type !== 'pdf' && !singleBoard)` branch in `Export.container.js` to pass `labelFontSize` as the second argument to `EXPORT_HELPERS[exportConfig.callback]`, but `openboardExportAdapter` still expects `(boards, intl)`, causing a runtime `TypeError` when exporting all boards in OpenBoard format."
+    },
+    {
+      "explanation": "The new PDF Settings `ListItem` for Font size includes `{this.state.loadingAll && (<CircularProgress ... />)}` inside `Export__SelectContainer`, which appears to be copied from the \"Export All Boards\" section. Because `Export__SelectContainer` uses a CSS grid layout and the font size `Select` is not hidden or disabled during `loadingAll`, triggering an \"Export All Boards\" action renders a spurious loading spinner above the Font size dropdown.",
+      "file": "src/components/Settings/Export/Export.component.js",
+      "line_hint": "render, lines 325-332 (PR diff)",
+      "severity": "minor",
+      "suggested_fix": "Remove the `{this.state.loadingAll && (<CircularProgress ... />)}` block from the PDF Settings font size `ListItemSecondaryAction`.",
+      "title": "Spurious CircularProgress spinner shown on Font size selector during Export All Boards",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The new PDF Settings Font size section added in this PR renders `{this.state.loadingAll && <CircularProgress ... />}` inside `Export__SelectContainer` without hiding or disabling the `Select`, causing an unrelated loading spinner to appear above the Font size dropdown whenever an Export All Boards action is in progress."
+    }
+  ],
+  "usage": {
+    "llm_calls": 3,
+    "est_input_tokens_flash": 42860,
+    "est_output_tokens_flash": 748,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg2b_posthoc_nits",
+    "sibling_candidate_count": 0
+  }
+}

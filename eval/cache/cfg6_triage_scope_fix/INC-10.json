@@ -1,0 +1,64 @@
+{
+  "case_id": "INC-10",
+  "pr_number": 2015,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg6_triage_scope_fix",
+  "findings": [
+    {
+      "explanation": "`tts.js` invokes `initElevenLabsEngine()` during top-level module evaluation, which calls `getStore().getState()` and destructures `speech.elevenLabsApiKey`. Per Cboard's startup rules, Redux store reads and TTS engine initialization must not run at module import time: if `tts.js` is imported before the store is configured (or in contexts where `getStore()` or `state.speech` is undefined), this throws an uncaught `TypeError` at startup and crashes the app to a blank screen. In addition, reading the store once at module load time misses asynchronously rehydrated persisted state and `LOGIN_SUCCESS` settings updates, so a previously saved key is never initialized into `elevenLabsEngine`.",
+      "file": "src/providers/SpeechProvider/tts.js",
+      "line_hint": "initElevenLabsEngine / top-level call (lines 53-62, 85)",
+      "severity": "critical",
+      "suggested_fix": "Remove the top-level `initElevenLabsEngine()` call from module evaluation. Initialize `elevenLabsEngine` lazily when needed or after store rehydration / `LOGIN_SUCCESS` / `SpeechContainer` mount, using null-safe reads (`getStore()?.getState()?.speech?.elevenLabsApiKey`).",
+      "title": "Top-level Redux store read and TTS initialization at module import time",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Calling initElevenLabsEngine() during top-level module evaluation reads getStore().getState() before the store may be configured or rehydrated, risking an uncaught TypeError at startup and missing persisted/LOGIN_SUCCESS state. This top-level initialization and function were added in this PR."
+    },
+    {
+      "explanation": "In `tts.js`, `initElevenLabsEngine()` only calls `elevenLabsEngine.initialize(elevenLabsApiKey)` inside `if (elevenLabsApiKey)`. When a user clears their API key via `handleUpdateElevenLabsApiKey('')`, `changeElevenLabsApiKey('')` updates Redux to `''` and calls `tts.reinitializeElevenLabs()`, which skips updating `elevenLabsEngine` because `''` is falsy\u2014leaving the previous API key active in `elevenLabsEngine.apiKey`. Separately, in `elevenlabs.js`, `isInitialized()` checks `this.apiKey !== null`, so passing `''` or `undefined` to `initialize()` causes `isInitialized()` to erroneously return `true`.",
+      "file": "src/providers/SpeechProvider/engine/elevenlabs.js",
+      "line_hint": "isInitialized (lines 12-14) and initElevenLabsEngine in src/providers/SpeechProvider/tts.js (lines 53-62)",
+      "severity": "major",
+      "suggested_fix": "In `initElevenLabsEngine()`, call `elevenLabsEngine.reset()` when `elevenLabsApiKey` is falsy. In `ElevenLabsEngine.isInitialized()`, return `Boolean(this.apiKey)` instead of `this.apiKey !== null`.",
+      "title": "Clearing ElevenLabs API key does not reset the engine and empty/undefined keys pass isInitialized()",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "initElevenLabsEngine() skips updating/resetting elevenLabsEngine when elevenLabsApiKey is falsy (leaving stale keys active after clearing), and ElevenLabsEngine.isInitialized() only checks !== null (treating '' or undefined as initialized). Both defects are in code newly added by this PR."
+    },
+    {
+      "explanation": "In `SpeechProvider.reducer.js`, `elevenLabsApiKey` is stored at `state.speech.elevenLabsApiKey` (not inside `state.speech.options`). However, `SpeechContainer.render()` destructures `elevenLabsApiKey` from `speech.options` (`options: { voiceURI, pitch, rate, elevenLabsApiKey }`), where it will always be `undefined`. Furthermore, `handleUpdateElevenLabsApiKey` is defined on `SpeechContainer` but never passed as a prop to `<Speech />`, and `componentDidMount()` remains empty despite the PR description stating it initializes the engine with the stored key on mount.",
+      "file": "src/components/Settings/Speech/Speech.container.js",
+      "line_hint": "componentDidMount, handleUpdateElevenLabsApiKey, and render (lines 50-60, 130-137)",
+      "severity": "major",
+      "suggested_fix": "Read `elevenLabsApiKey` from `this.props.speech` (or `this.props.elevenLabsApiKey`), pass `elevenLabsApiKey` and `handleUpdateElevenLabsApiKey` down to `<Speech />` if used by the component, and initialize `elevenLabsEngine` with any stored `elevenLabsApiKey` on mount (or via `tts.reinitializeElevenLabs()`).",
+      "title": "SpeechContainer destructures elevenLabsApiKey from speech.options instead of speech and leaves handler/mount unwired",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "SpeechContainer.render() destructures elevenLabsApiKey from speech.options instead of speech (where the reducer stores it), making it always undefined, and leaves handleUpdateElevenLabsApiKey and componentDidMount unwired. All of these changes were introduced by this PR."
+    },
+    {
+      "explanation": "`ELEVENLABS_API_BASE_URL` and `ELEVENLABS_DEFAULT_TIMEOUT` are imported in `src/api/api.js` but never used there, and `ELEVENLABS_DEFAULT_TIMEOUT` is never used by `elevenlabs.js` (its `fetch` calls have no timeout).",
+      "file": "src/api/api.js",
+      "line_hint": "import block (lines 10-11) and fetch calls in src/providers/SpeechProvider/engine/elevenlabs.js (lines 27, 53)",
+      "severity": "minor",
+      "suggested_fix": "Remove the unused `ELEVENLABS_API_BASE_URL` and `ELEVENLABS_DEFAULT_TIMEOUT` imports from `src/api/api.js`. If timeouts are intended in `elevenlabs.js`, use `AbortController` + `setTimeout` with `ELEVENLABS_DEFAULT_TIMEOUT` (avoiding `AbortSignal.timeout` to preserve Chromium 93 compatibility).",
+      "title": "Unused ElevenLabs imports in api.js and unused ELEVENLABS_DEFAULT_TIMEOUT constant",
+      "category": "nit",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Unused ELEVENLABS_API_BASE_URL and ELEVENLABS_DEFAULT_TIMEOUT imports in src/api/api.js and the unused ELEVENLABS_DEFAULT_TIMEOUT constant are lint/dead-code cleanup issues rather than a runtime or functional defect, and were added by this PR."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 28219,
+    "est_output_tokens_flash": 1479,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg5_review_md"
+  }
+}

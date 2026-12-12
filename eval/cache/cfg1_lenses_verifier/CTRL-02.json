@@ -1,0 +1,45 @@
+{
+  "case_id": "CTRL-02",
+  "pr_number": 2444,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "In `copyBoardTreeStep`, `dispatch(updateCopiedBoardReferences(board, newBoard, records))` executes synchronously before `await dispatch(updateApiObjectsNoChild(newBoard, true))` resolves with the server-assigned `boardId`. At that point, `newBoard.id` is still the temporary `shortid.generate()` value, so `updateCopiedBoardReferences` rewrites matching `loadBoard` tiles in visible boards\u2014including the parent board copied in the previous recursion step (already uploaded to the API), existing visible boards, and `newBoard` itself\u2014to that temporary `shortid`. After `updateApiObjectsNoChild` returns `boardId`, only `records.find(({ prev }) => prev === board.id).next` and the local `newBoard` variable are updated; `updateCopiedBoardReferences` is never re-run (nor is any affected parent board re-synced), leaving rewritten `loadBoard` tiles pointing to the stale temporary `shortid` instead of `boardId`.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "updateCopiedBoardReferences (lines 1312-1341) and copyBoardTreeStep (lines 1356-1402)",
+      "severity": "major",
+      "suggested_fix": "When `isLogged` is true, resolve `boardId` from `updateApiObjectsNoChild` before running `updateCopiedBoardReferences`, or perform a reference-update pass remapping tiles (and syncing affected parent boards) from the temporary `shortid` to the final `boardId` once `updateApiObjectsNoChild` resolves.",
+      "title": "Dangling loadBoard references to temporary shortid when logged-in API assigns a new boardId"
+    },
+    {
+      "explanation": "`copyBoardTreeStep` creates `newBoard = { ...board, ... }`, sharing the same `tiles` array reference as `board`, and dispatches `createBoard(newBoard)` before calling `updateCopiedBoardReferences` and looping over `board.tiles`. Because `updateCopiedBoardReferences` mutates `b.tiles` in place with `b.tiles.splice(...)` across `getVisibleBoards(getState())`: (1) copying a local/visible board mutates the original source board's `tiles` array in place so source tiles point to the copied IDs; and (2) if `board` contains a self-link (`tile.loadBoard === board.id`) or links to a previously copied board in `records`, `updateCopiedBoardReferences` rewrites `newBoard.tiles` (which is `board.tiles`) before `for (const tile of board.tiles)` runs, causing the traversal to call `API.getBoard` with the newly generated ID (or temporary `shortid` when logged in) instead of the original `loadBoard` ID.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "updateCopiedBoardReferences (lines 1316-1339) and copyBoardTreeStep (lines 1356-1416)",
+      "severity": "major",
+      "suggested_fix": "Deep-clone `tiles` when constructing `newBoard` (e.g., `tiles: Array.isArray(board.tiles) ? board.tiles.map((t) => (t ? { ...t } : t)) : []`) and, in `updateCopiedBoardReferences`, construct a new `tiles` array on `{ ...b, tiles: updatedTiles }` before dispatching `updateBoard` instead of mutating `b.tiles` in place with `splice`.",
+      "title": "In-place splice on shared tiles array corrupts source board tiles and mutates board.tiles mid-traversal"
+    },
+    {
+      "explanation": "`copyBoardTreeStep` accesses `board.tiles.length` and `tile.loadBoard` without checking that `board.tiles` is an array or that each `tile` is truthy (even though `updateCopiedBoardReferences` checks `if (tile && tile.loadBoard ...)`). Likewise, `updateCopiedBoardReferences` calls `b.tiles.forEach(...)` without verifying `Array.isArray(b.tiles)`. If any fetched, local, or visible board has `tiles` missing (`undefined`/`null`) or contains a `null`/`undefined` entry in `tiles`, an uncaught `TypeError` is thrown and aborts `copyBoardTree` mid-tree after earlier boards and communicator entries have already been created.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "updateCopiedBoardReferences (line 1317) and copyBoardTreeStep (lines 1404-1409)",
+      "severity": "major",
+      "suggested_fix": "Guard `if (!Array.isArray(b?.tiles)) return;` in `updateCopiedBoardReferences`, and check `if (!Array.isArray(board.tiles) || board.tiles.length < 1) { return newBoard; }` and `if (tile && tile.loadBoard && !tile.linkedBoard)` in `copyBoardTreeStep`.",
+      "title": "Missing null/array guards on tiles and tile entries crash copyBoardTreeStep mid-tree"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 42079,
+    "est_output_tokens_flash": 3013,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 6,
+    "post_verifier_count": 3
+  }
+}

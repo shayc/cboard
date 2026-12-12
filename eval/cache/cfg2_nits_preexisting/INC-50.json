@@ -1,0 +1,68 @@
+{
+  "case_id": "INC-50",
+  "pr_number": 1823,
+  "kind": "incident",
+  "severity": "minor",
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [
+    {
+      "category": "bug",
+      "explanation": "`getOriginalTileBackground()` uses optional chaining (`editingTiles?.[activeStep]?.backgroundColor`) and `render()` checks `this.editingTile()`, acknowledging that `this.props.editingTiles` can be `undefined` (e.g. when creating a new tile). However, `handleColorChange` accesses `this.props.editingTiles.length` without guarding against `undefined`, which throws `TypeError: Cannot read properties of undefined (reading 'length')` whenever `color` is falsy and `editingTiles` is `undefined`.",
+      "file": "src/components/Board/TileEditor/TileEditor.component.js",
+      "line_hint": "handleColorChange (lines 405-417)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Use `this.editingTile()` (consistent with `render()`) or optional chaining `this.props.editingTiles?.length` instead of `this.props.editingTiles.length`.",
+      "title": "Potential TypeError on `this.props.editingTiles.length` in `handleColorChange`"
+    },
+    {
+      "category": "bug",
+      "explanation": "`HuePicker` from `react-color` renders `<div>` elements with only mouse and touch handlers (`onMouseDown`, `onTouchStart`) and provides no `tabIndex`, keyboard event handling, or ARIA slider attributes (`role=\"slider\"`, `aria-label`, `aria-valuenow`). Additionally, rendering a drag slider inside Material-UI's `<RadioGroup>` (`role=\"radiogroup\"`) violates ARIA `radiogroup` semantics. Keyboard, switch-scanning, and screen-reader users cannot adjust or select a custom color.",
+      "file": "src/components/UI/ColorSelect/ColorSelect.js",
+      "line_hint": "render() (<RadioGroup> / <HuePicker>)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Render the custom color control outside `<RadioGroup>` when `'Custom'` is active, and provide keyboard- and screen-reader-accessible controls (such as an `<input type=\"color\">` / hex input or an accessible slider wrapper with `role=\"slider\"`, `tabIndex={0}`, `aria-label`, and arrow-key support).",
+      "title": "`HuePicker` inside `RadioGroup` is inaccessible to keyboard and screen-reader users"
+    },
+    {
+      "category": "bug",
+      "explanation": "The new `'Custom'` entry in `colorSchemes` is a hardcoded English UI string rendered directly in `<MenuItem>{scheme.name}</MenuItem>`, rather than localized via `react-intl` (`ColorSelect.messages.js` and `src/translations/src/cboard.json`). Non-English locales will display untranslated `'Custom'` text in the Color Scheme dropdown.",
+      "file": "src/components/UI/ColorSelect/ColorSelect.js",
+      "line_hint": "colorSchemes ('Custom') and MenuItem in render()",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Add a `custom` message to `ColorSelect.messages.js` and `src/translations/src/cboard.json`, and format the `'Custom'` scheme label with `intl.formatMessage` when rendering `<MenuItem>`.",
+      "title": "Hardcoded untranslated 'Custom' color scheme label"
+    },
+    {
+      "category": "bug",
+      "explanation": "Older saved tiles can lack a `backgroundColor` property (as handled in `getOriginalTileBackground()`). When `this.state.selectedBackgroundColor` is `''` and `tileInView.backgroundColor` is `undefined`, `this.state.selectedBackgroundColor || tileInView.backgroundColor` evaluates to `undefined`. This violates `ColorSelect.propTypes` (`selectedColor: PropTypes.string.isRequired`), switches Material-UI's `RadioGroup` from controlled to uncontrolled, and causes `defaultColor !== selectedColor` to evaluate to `true` so the clear-selection button appears even when no custom color is selected.",
+      "file": "src/components/Board/TileEditor/TileEditor.component.js",
+      "line_hint": "render() (<ColorSelect selectedColor={...} />, around line 663)",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Fall back to `this.getDefaultColor()` (or `''`), e.g. `selectedColor={this.state.selectedBackgroundColor || tileInView.backgroundColor || this.getDefaultColor()}`.",
+      "title": "`selectedColor` can evaluate to `undefined` when `tileInView.backgroundColor` is missing"
+    },
+    {
+      "category": "bug",
+      "explanation": "`react-color`'s `HuePicker` defaults to a fixed `width` of `316px`. Placed inside the `flexDirection: 'row'` container alongside the clear-selection `IconButton`, the combined width exceeds narrow mobile viewports (e.g. 320px-360px inside dialog padding), causing horizontal overflow or clipping.",
+      "file": "src/components/UI/ColorSelect/ColorSelect.js",
+      "line_hint": "render() (<div style={hueItemStyle}><HuePicker ... /></div>)",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Pass a responsive `width` prop to `HuePicker` (e.g. `width=\"100%\"` with `flex: 1, minWidth: 0` on the wrapper `div`, or allow flex wrapping).",
+      "title": "`HuePicker` fixed default width (`316px`) can overflow narrow mobile screens"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 7628,
+    "est_output_tokens_flash": 1193,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

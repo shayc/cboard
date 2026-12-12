@@ -1,0 +1,34 @@
+{
+  "case_id": "INC-41",
+  "pr_number": 1182,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg0_baseline",
+  "findings": [
+    {
+      "explanation": "`getVoiceLabel` reads `voice.lang?.startsWith('sr')` before the `if (!voice)` guard. Because optional chaining is only applied to `.lang` and not to `voice` itself (`voice?.lang`), passing `undefined` or `null` as `voice` throws a `TypeError` (`Cannot read properties of undefined (reading 'lang')`) and crashes the `Speech` settings component instead of returning `undefined`.",
+      "file": "src/components/Settings/Speech/Speech.component.js",
+      "line_hint": "getVoiceLabel (line 53)",
+      "severity": "major",
+      "suggested_fix": "Move `const isSerbianVoice = voice.lang?.startsWith('sr');` below the `if (!voice) { return undefined; }` guard (or use `voice?.lang?.startsWith('sr')` after the guard).",
+      "title": "Dereferencing `voice.lang` before null/undefined check in `getVoiceLabel`"
+    },
+    {
+      "explanation": "`localizeSerbianVoicesNames` matches any `voiceLang` starting with `'sr'`, but `getNativeNameOfDialect` only handles `'sr-ME'`, `'sr-SP'`, and `'sr-RS'` with no fallback. For any other Serbian/Bosnian-Serbian/script-tagged locale (such as `'sr'`, `'sr-BA'`, `'sr-Latn-RS'`, `'sr-Cyrl-RS'`, or underscore variants), `getNativeNameOfDialect(voiceLang)` returns `undefined`, causing `voice.name` to become `\"<voiceName> - undefined\"`. Additionally, if `voiceName` is `undefined` (when neither `name` nor `DisplayName` was provided), `voice.name` is turned into `\"undefined - <dialect>\"`.",
+      "file": "src/providers/SpeechProvider/SpeechProvider.actions.js",
+      "line_hint": "getVoices -> localizeSerbianVoicesNames (lines 162-172, 198)",
+      "severity": "minor",
+      "suggested_fix": "Only append the dialect suffix when both `voiceName` and `dialectName` are truthy (e.g. return `dialectName ? `${voiceName} - ${dialectName}` : voiceName` when `voiceName` is defined), and consider handling standard `'sr'` / `'sr-*-RS'` / `'sr-BA'` tags or falling back to `voiceName` when no dialect mapping matches.",
+      "title": "Unmatched `sr*` voice locales produce `\" - undefined\"` in `localizeSerbianVoicesNames`"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 4024,
+    "est_output_tokens_flash": 505,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

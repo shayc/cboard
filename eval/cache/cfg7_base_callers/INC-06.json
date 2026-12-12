@@ -1,0 +1,29 @@
+{
+  "case_id": "INC-06",
+  "pr_number": 2120,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg7_base_callers",
+  "findings": [
+    {
+      "explanation": "In `applyRemoteChangesToState`, `boardIdsToDelete` can include boards that already had `SYNC_STATUS.PENDING` before `syncBoards` started (because `classifyRemoteBoards` includes any server board with `syncMeta[local.id] != null` that is absent from `remoteBoards`). When `API.getBoard(boardId)` resolves with the board from the server (e.g., due to a lagging/stale `remoteBoards` manifest), the guard `if (!wasPending && isNowPending) return;` only skips overwriting if the board *became* `PENDING` during the fetch. If the board was *already* `PENDING` before the fetch (`wasPending === true` and `isNowPending === true`), `!wasPending && isNowPending` evaluates to `false`, causing `dispatch(updateBoard(res, true))` to overwrite the user's unsynced local edits with the server version (without even checking `lastEdited`) and reset `syncMeta[boardId].status` to `SYNC_STATUS.SYNCED`, permanently losing the pending changes before `pushLocalChangesToApi` runs. Additionally, `preFetchSyncMeta` should fall back to `{}` if `syncMeta` is undefined.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "applyRemoteChangesToState (lines 582-600)",
+      "severity": "critical",
+      "suggested_fix": "Skip overwriting whenever the board is currently `PENDING` or locally deleted (`if (isNowPending || postFetchMeta?.[boardId]?.isDeleted) return;`), and guard `preFetchSyncMeta` / `postFetchMeta` with `|| {}`. Also consider only calling `dispatch(updateBoard(res, true))` if `moment(res.lastEdited).isAfter(localBoard.lastEdited)`.",
+      "title": "applyRemoteChangesToState overwrites already-PENDING boards when verifying server deletions",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "This is a functional data-loss sync bug: an already-PENDING board in boardIdsToDelete gets overwritten with server data and reset to SYNCED before pushLocalChangesToApi runs, and reading preFetchSyncMeta[boardId]/postFetchMeta[boardId] can throw if syncMeta is undefined. It is introduced_by_pr because the PR rewrote applyRemoteChangesToState for concurrent verification with syncMeta and introduced the new incomplete guard `if (!wasPending && isNowPending) return;` (omitting the case where the board was already PENDING before the fetch, as well as undefined syncMeta guards)."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 47615,
+    "est_output_tokens_flash": 588,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

@@ -1,0 +1,28 @@
+{
+  "case_id": "INC-48",
+  "pr_number": 1880,
+  "kind": "incident",
+  "severity": "minor",
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [
+    {
+      "category": "nit",
+      "explanation": "The PR adds `console.log('pages', pages);` inside the `Grid` component body, which logs the `pages` array to the console on every render.",
+      "file": "src/components/FixedGrid/Grid.js",
+      "line_hint": "line 45, Grid",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Remove the leftover `console.log('pages', pages);` debug statement.",
+      "title": "Leftover console.log debug statement in Grid"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 2947,
+    "est_output_tokens_flash": 115,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

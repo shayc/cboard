@@ -1,0 +1,45 @@
+{
+  "case_id": "CTRL-22",
+  "pr_number": 1705,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg12_skeptic_pass",
+  "findings": [
+    {
+      "explanation": "`DeleteConfirmationDialog` stays mounted while `open` toggles, and `handleDialogClose` (which resets `confirmationText` to `''`) is only wired to the Cancel button's `onClick`. `<Dialog>` still passes `onClose={handleClose}` directly. When a user types `'delete-account'` and closes the dialog via backdrop click or the Escape key, `confirmationText` is never cleared. Upon reopening the dialog, MUI `Dialog` mounts a fresh empty `<TextField>` (which also lacks a `value={confirmationText}` prop, leaving it uncontrolled), while `confirmationText` remains `'delete-account'`\u2014immediately enabling the \"Delete this account\" button with an empty input and bypassing the confirmation safeguard. Additionally, closing via Cancel during exit transitions or parent-driven `open={false}` can leave the uncontrolled input and `confirmationText` out of sync.",
+      "file": "src/components/Settings/People/DeleteConfirmationDialog.js",
+      "line_hint": "DeleteConfirmationDialog (onClose={handleClose}, TextField, handleDialogClose)",
+      "severity": "major",
+      "suggested_fix": "Pass `handleDialogClose` to `<Dialog onClose={handleDialogClose}>`, make `<TextField>` controlled with `value={confirmationText}`, and reset `confirmationText` whenever `open` transitions to `false` (e.g., via `useEffect`).",
+      "title": "Confirmation text state is not reset on Escape/backdrop close and TextField is uncontrolled",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "User opens DeleteConfirmationDialog and types 'delete-account' into <TextField> -> confirmationText state becomes 'delete-account' -> user closes dialog via Escape or backdrop click -> <Dialog onClose={handleClose}> runs instead of handleDialogClose, leaving confirmationText='delete-account' -> user reopens dialog -> MUI Dialog mounts a fresh uncontrolled <TextField> (missing value={confirmationText}) showing empty text while disabled={confirmationText !== DELETE_ACCOUNT} is false, enabling the delete button with an empty input.",
+      "_triage_reason": "Verified directly in DeleteConfirmationDialog.js diff: handleDialogClose resets confirmationText but is only wired to the Cancel button's onClick, while <Dialog onClose={handleClose}> bypasses the reset on Escape/backdrop close, and <TextField> lacks a value prop. This directly violates the dialog state reset rule and bypasses the confirmation guard on reopen."
+    },
+    {
+      "explanation": "`autoFocus={true}` was added to the new `<TextField>`, while the Cancel `<Button>` later in the same `<Dialog>` still has `autoFocus`. Because React applies `autoFocus` in DOM mount order, the Cancel button's `autoFocus` executes after `<TextField>` and steals focus away from the text field when the dialog opens.",
+      "file": "src/components/Settings/People/DeleteConfirmationDialog.js",
+      "line_hint": "TextField (autoFocus={true}) and Cancel Button (autoFocus)",
+      "severity": "minor",
+      "suggested_fix": "Remove the `autoFocus` prop from the Cancel `<Button>` so `<TextField>` receives initial focus as intended (or remove `autoFocus={true}` from `<TextField>` if the Cancel button should remain focused by default).",
+      "title": "Duplicate autoFocus causes Cancel button to steal focus from TextField",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "Dialog opens with !isDeletingAccount -> React commits <DialogContent> containing <TextField autoFocus={true} /> and then <DialogActions> containing Cancel <Button ... autoFocus> -> React calls focus() on both elements in commit order, so the Cancel button's autoFocus executes last and steals initial focus away from <TextField>.",
+      "_triage_reason": "Verified in DeleteConfirmationDialog.js diff: the PR adds autoFocus={true} to <TextField> while leaving the existing autoFocus prop on the Cancel <Button> later in the same <Dialog>, causing duplicate autoFocus and defeating the intended focus on the text field."
+    }
+  ],
+  "usage": {
+    "llm_calls": 3,
+    "est_input_tokens_flash": 13559,
+    "est_output_tokens_flash": 1252,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg10_core_pro",
+    "skeptic_dropped": 0
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "case_id": "INC-22",
+  "pr_number": 1097,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg9_posthoc_ce_triage",
+  "findings": [
+    {
+      "explanation": "`this.setState({ voicesRecived: true })` was placed inside the `if (tts.isSupported())` block in `componentDidMount()`. When `tts.isSupported()` returns `false` (for example on environments where `window.speechSynthesis` or the native TTS bridge is unavailable), `this.state.voicesRecived` stays `false` forever and `render()` permanently returns `null`, leaving the user on a blank screen with no way to load boards or communicate.",
+      "file": "src/providers/SpeechProvider/SpeechProvider.container.js",
+      "line_hint": "componentDidMount / render (around lines 32-61)",
+      "severity": "critical",
+      "suggested_fix": "Move `this.setState({ voicesRecived: true })` outside the `if (tts.isSupported())` branch (e.g., at the end of `componentDidMount` or in a `finally` block) so the app still mounts its children when TTS is not supported.",
+      "title": "App stays stuck on a blank screen when tts.isSupported() is false",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "tts.isSupported() returns false -> componentDidMount() skips the `if (tts.isSupported())` block containing `this.setState({ voicesRecived: true })` (line 52 in head) -> `this.state.voicesRecived` remains `false` -> `render()` executes `if (!this.state.voicesRecived) return null;` forever, leaving the app on a blank screen.",
+      "_triage_reason": "Verified directly in the diff: `this.setState({ voicesRecived: true })` is placed inside `if (tts.isSupported())`, while `render()` unconditionally blocks mounting `children` until `this.state.voicesRecived` is `true`."
+    },
+    {
+      "explanation": "`render()` returns `null` until `this.state.voicesRecived` becomes `true`, which only happens after `await setTtsEngine(ttsEngine.name)`, `await getVoices()`, and `await updateLangSpeechStatus(voices)` finish. Neither `setTtsEngine` nor `getVoices` has a bounded timeout. On browsers, OSes, or headless/missing TTS environments where `voiceschanged` never fires or a native TTS call never resolves, `componentDidMount` hangs forever and Cboard freezes on a blank screen. In addition, because `this.setState({ voicesRecived: true })` is not inside a `finally` block, a non-Error rejection in `getVoices()`/`updateLangSpeechStatus()` where `err.message` throws in `catch` would also skip updating state and keep `render()` returning `null`.",
+      "file": "src/providers/SpeechProvider/SpeechProvider.container.js",
+      "line_hint": "componentDidMount (await setTtsEngine / await getVoices / await updateLangSpeechStatus) and render",
+      "severity": "critical",
+      "suggested_fix": "Guard the startup TTS initialization with a bounded timeout (for example using `Promise.race` with a timeout or a `setTimeout` fallback cleaned up on unmount) and set `voicesRecived: true` in a `finally` block (with safe error logging such as `err?.message || err`) so the app always mounts within a bounded time even if TTS APIs hang or reject.",
+      "title": "Root rendering blocks indefinitely without a bounded timeout if getVoices() or setTtsEngine() hangs",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "tts.isSupported() returns true -> `render()` returns `null` until `this.setState({ voicesRecived: true })` runs -> `componentDidMount()` awaits `setTtsEngine(ttsEngine.name)`, `getVoices()`, and `updateLangSpeechStatus(voices)` with no bounded timeout and sets `voicesRecived: true` outside a `finally` block -> if `getVoices()` / `setTtsEngine()` hangs (e.g., `voiceschanged` never fires) or a `catch (err)` throws on `err.message` when `err` is null/undefined, `this.setState({ voicesRecived: true })` never runs and the app stays on a blank screen indefinitely.",
+      "_triage_reason": "Directly violates the Cboard critical-path rule against gating root app mounting on unbounded startup TTS awaits (`getVoices`/`setTtsEngine`) without a timeout or guaranteed fallback, and `render()` gating on `voicesRecived` was introduced by this PR."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 7601,
+    "est_output_tokens_flash": 998,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg5_review_md",
+    "posthoc_dropped_fps": 0
+  }
+}

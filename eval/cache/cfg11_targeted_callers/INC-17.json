@@ -1,0 +1,56 @@
+{
+  "case_id": "INC-17",
+  "pr_number": 1591,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg11_targeted_callers",
+  "findings": [
+    {
+      "explanation": "At module evaluation time (line 14), `let synth = window.speechSynthesis;` can capture `undefined` before Cordova finishes initializing (or on environments without `speechSynthesis`). In `getTtsEngines()`, the PR re-reads `window.speechSynthesis` only if `synth === undefined`, and then unconditionally executes `synth.getEngines() || {}`. If `window.speechSynthesis` is still `undefined`/`null`, or is a standard WebView `SpeechSynthesis` instance without Cordova's `getEngines` method, `synth.getEngines()` throws an uncaught `TypeError` instead of returning `[]`. Even worse, `getTtsDefaultEngine()` neither refreshes `synth` from `window.speechSynthesis` nor checks that `synth` and `synth.getDefaultEngine` exist before calling `synth.getDefaultEngine() || {}`, so calling `getTtsDefaultEngine()` while `synth` is still `undefined` also throws an uncaught `TypeError`.",
+      "file": "src/providers/SpeechProvider/tts.js",
+      "line_hint": "getTtsEngines / getTtsDefaultEngine (L170-L189)",
+      "severity": "major",
+      "suggested_fix": "Guard `synth` and the Cordova plugin methods in both helpers before invoking them, and return consistent fallback types:\n```js\ngetTtsEngines() {\n  if (!isAndroid()) {\n    return [];\n  }\n  if (!synth) {\n    synth = window.speechSynthesis;\n  }\n  if (!synth || typeof synth.getEngines !== 'function') {\n    return [];\n  }\n  const ttsEngs = synth.getEngines() || {};\n  return ttsEngs._list || [];\n},\ngetTtsDefaultEngine() {\n  if (!isAndroid()) {\n    return {};\n  }\n  if (!synth) {\n    synth = window.speechSynthesis;\n  }\n  if (!synth || typeof synth.getDefaultEngine !== 'function') {\n    return {};\n  }\n  return synth.getDefaultEngine() || {};\n}\n```",
+      "title": "`getTtsEngines` and `getTtsDefaultEngine` still throw `TypeError` when `synth` is `undefined` or lacks Cordova TTS methods",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "On Android before Cordova's TTS plugin populates window.speechSynthesis (or on a WebView SpeechSynthesis lacking Cordova plugin methods): (1) calling tts.getTtsDefaultEngine() (src/providers/SpeechProvider/tts.js:181-188) never refreshes module-level `synth` (initialized at L14) and calls `synth.getDefaultEngine() || {}`, throwing an uncaught TypeError; (2) calling tts.getTtsEngines() (L170-179) re-assigns `synth = window.speechSynthesis` only when `synth === undefined` and then calls `synth.getEngines() || {}` without checking that `synth` is defined or has a `getEngines` function, throwing an uncaught TypeError.",
+      "_triage_reason": "The PR's attempt to guard against `synth` being `undefined` in `tts.js` is incomplete: `getTtsEngines` still invokes `synth.getEngines()` without verifying `synth` is non-null/defined or that `getEngines` is a function after re-reading `window.speechSynthesis`, and `getTtsDefaultEngine` omits the `synth === undefined` refresh and method guard entirely while touching the return fallback."
+    },
+    {
+      "explanation": "When `continueOnline` is `true`, `onDialogAcepted` invokes `this.handleSubmit(lang)` without `await`ing it and immediately calls `navigator.app.exitApp()`. `handleSubmit` (L95-L107) is `async`: it triggers `onLangChange` (calling `updateUserData()`), `this.initArasaacDB(selectedLang)`, and `await API.updateSettings({ language: { lang: selectedLang } })`. Terminating the app synchronously on the very next line aborts the in-flight `API.updateSettings` network request, `updateUserData`, and IndexedDB store initialization before they can complete. In addition, calling `navigator.app.exitApp()` synchronously right after `window.cordova.plugins.market.open(marketId)` races with Cordova's asynchronous native bridge dispatch to open the Play Store intent and forcefully exits the AAC app mid-session.",
+      "file": "src/components/Settings/Language/Language.container.js",
+      "line_hint": "onDialogAcepted (L196-L211)",
+      "severity": "major",
+      "suggested_fix": "Make `onDialogAcepted` `async` and `await this.handleSubmit(lang)` when `continueOnline` is `true` before opening the store, and avoid unconditionally killing the app with `navigator.app.exitApp()` right after `window.cordova.plugins.market.open(marketId)` (or, if a restart is strictly required on Android, wait for `market.open`'s success callback and guard `navigator.app?.exitApp?.()` only after all async persistence finishes).",
+      "title": "`onDialogAcepted` exits the app without awaiting `handleSubmit(lang)` and races with `market.open`",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "When a user accepts the download dialog in `LanguageContainer.onDialogAcepted` (src/components/Settings/Language/Language.container.js:196-211) with `continueOnline === true`, L208 calls `this.handleSubmit(lang)` (an async method at L95-107 that dispatches `onLangChange`, initializes ArasaacDB, and awaits `API.updateSettings`) without `await`ing it, then L209 calls `window.cordova.plugins.market.open(marketId)`, and L210 synchronously calls `navigator.app.exitApp()`, terminating the app before the API/IDB persistence or async Play Store bridge dispatch completes.",
+      "_triage_reason": "Adding synchronous `navigator.app.exitApp()` at the end of `onDialogAcepted` aborts unawaited async work in `this.handleSubmit(lang)` (specifically `API.updateSettings`, `updateUserData`, and `initArasaacDB`) and races with `window.cordova.plugins.market.open(marketId)`."
+    },
+    {
+      "explanation": "The `CHANGE_LANG` handler handles `action.isNewVoiceAvailable` inconsistently across its two branches:\n1. In the Serbian branch (`action.lang === 'sr-SP' || action.lang === 'sr-RS'`), `voiceURI` is only recalculated when `state.options.lang !== language` (`'sr-RS'`) and does not check `|| action.isNewVoiceAvailable`. If the user already has `'sr-RS'` active (e.g., a cloud voice) and downloads a local Serbian TTS voice, `voiceURI` will not switch to the newly downloaded voice.\n2. In the `else` branch, `action.isNewVoiceAvailable` was added to the `voiceURI` condition, but `options.lang` still only checks `state.options.lang.substring(0, 2) !== action.lang.substring(0, 2)`. When a newly downloaded voice shares the same two-letter language code as the current voice (e.g., switching from `es-ES` to `es-AR` or `pt-PT` to `pt-BR`), `options.voiceURI` updates to the new regional voice while `options.lang` stays at the previous regional code.",
+      "file": "src/providers/SpeechProvider/SpeechProvider.reducer.js",
+      "line_hint": "speechProviderReducer case CHANGE_LANG (L104-L137)",
+      "severity": "major",
+      "suggested_fix": "Include `|| action.isNewVoiceAvailable` in both the Serbian branch's `voiceURI` check and the `else` branch's `lang` update:\n```js\nif (action.lang === 'sr-SP' || action.lang === 'sr-RS') {\n  const language = 'sr-RS';\n  return {\n    ...state,\n    options: {\n      ...state.options,\n      voiceURI:\n        state.options.lang !== language || action.isNewVoiceAvailable\n          ? getVoiceURI(language, state.voices)\n          : state.options.voiceURI,\n      lang: language\n    },\n    langs: ['sr-SP', 'sr-RS']\n  };\n} else {\n  const shouldUpdateLang =\n    state.options.lang.substring(0, 2) !== action.lang.substring(0, 2) ||\n    action.isNewVoiceAvailable;\n  return {\n    ...state,\n    options: {\n      ...state.options,\n      voiceURI: shouldUpdateLang\n        ? getVoiceURI(action.lang, state.voices)\n        : state.options.voiceURI,\n      lang: shouldUpdateLang ? action.lang : state.options.lang\n    }\n  };\n}\n```",
+      "title": "`CHANGE_LANG` skips `isNewVoiceAvailable` for Serbian and leaves `options.lang` stale for same-prefix regional voices",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "When `lookDownloadingLang` finishes installing a local voice (src/components/Settings/Language/Language.container.js:466-467), it calls `this.handleSubmit(selectedLang, true)` -> `changeLang(selectedLang, true)`, dispatching `CHANGE_LANG` with `isNewVoiceAvailable: true` to `speechProviderReducer` (src/providers/SpeechProvider/SpeechProvider.reducer.js:104-136). (1) If `selectedLang` is `'sr-RS'`/`'sr-SP'` and `state.options.lang` is already `'sr-RS'`, L114 (`state.options.lang !== language`) evaluates to `false` because `action.isNewVoiceAvailable` is not checked, leaving `voiceURI` on the old voice. (2) If `selectedLang` shares a 2-letter prefix with `state.options.lang` (e.g., `'es-ES'` -> `'es-AR'`), L126-129 updates `options.voiceURI` because `|| action.isNewVoiceAvailable` is `true`, while L131-133 skips updating `options.lang` because it only checks `state.options.lang.substring(0, 2) !== action.lang.substring(0, 2)`, leaving `options.lang` stale.",
+      "_triage_reason": "The PR added `|| action.isNewVoiceAvailable` only to `options.voiceURI` in the `else` branch of `CHANGE_LANG`, omitting it from both the Serbian `'sr-SP'`/`'sr-RS'` branch's `voiceURI` check and the `else` branch's `options.lang` update."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 13948,
+    "est_output_tokens_flash": 856,
+    "est_input_tokens_pro": 12173,
+    "est_output_tokens_pro": 1402,
+    "high_risk_escalated": true
+  },
+  "trace": {
+    "posthoc_dropped_fps": 0
+  }
+}

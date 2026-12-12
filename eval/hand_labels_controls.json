@@ -1,0 +1,132 @@
+{
+  "config_id": "cfg6_triage_scope_fix",
+  "protocol": "Blind hand-labeling of all 21 blocking control findings in cfg6_triage_scope_fix inspected against raw PR diffs before comparing against judge_controls.json.",
+  "labels": [
+    {
+      "case_id": "CTRL-07",
+      "finding_index": 0,
+      "hand_verdict": "real_worth_acting_on",
+      "note": "lines 193-196 and 215 still call status.toLowerCase() before line 223 normalizeStatus(status)"
+    },
+    {
+      "case_id": "CTRL-08",
+      "finding_index": 0,
+      "hand_verdict": "real_worth_acting_on",
+      "note": "Electron has isCordova()===true so suspended PayPal hides both plan cards and Fix Payment button"
+    },
+    {
+      "case_id": "CTRL-08",
+      "finding_index": 1,
+      "hand_verdict": "real_worth_acting_on",
+      "note": "isOnTrialPeriod overrides SUSPENDED alert while body hides plans and renders Fix Payment"
+    },
+    {
+      "case_id": "CTRL-12",
+      "finding_index": 0,
+      "hand_verdict": "real_worth_acting_on",
+      "note": "pinLockEnabled with missing/non-4-digit pinCode causes permanent unlock lockout"
+    },
+    {
+      "case_id": "CTRL-12",
+      "finding_index": 1,
+      "hand_verdict": "real_worth_acting_on",
+      "note": "Quick Unlock can be toggled while pinLockEnabled remains true, breaking Quick Unlock"
+    },
+    {
+      "case_id": "CTRL-12",
+      "finding_index": 2,
+      "hand_verdict": "real_worth_acting_on",
+      "note": "Enabling PIN lock with empty pinCode silently disables it on save with no error"
+    },
+    {
+      "case_id": "CTRL-15",
+      "finding_index": 0,
+      "hand_verdict": "false_positive_or_noise",
+      "note": "onvoiceschanged in synth was pre-existing base code and removing isCordova() was intentional"
+    },
+    {
+      "case_id": "CTRL-16",
+      "finding_index": 0,
+      "hand_verdict": "real_worth_acting_on",
+      "note": "isRetryableError calls error.message.toLowerCase() unguarded inside catch, risking stuck isSpeaking"
+    },
+    {
+      "case_id": "CTRL-16",
+      "finding_index": 1,
+      "hand_verdict": "real_worth_acting_on",
+      "note": "ElevenLabs async retry/fallback ignores tts.cancel() during backoff delays"
+    },
+    {
+      "case_id": "CTRL-16",
+      "finding_index": 2,
+      "hand_verdict": "real_worth_acting_on",
+      "note": "Fallback SpeechSynthesisUtterance omits onerror handler, leaving isSpeaking stuck on error"
+    },
+    {
+      "case_id": "CTRL-17",
+      "finding_index": 0,
+      "hand_verdict": "false_positive_or_noise",
+      "note": "Removed unused named export SignUp without evidence of any caller breaking"
+    },
+    {
+      "case_id": "CTRL-20",
+      "finding_index": 0,
+      "hand_verdict": "false_positive_or_noise",
+      "note": "Speculative null slot claim on TS-typed Array<TileItem>"
+    },
+    {
+      "case_id": "CTRL-20",
+      "finding_index": 1,
+      "hand_verdict": "minor_valid_nit",
+      "note": "lodash.chunk(rest, 0) on empty order is real technically but guarded by newRows>=1 in callers"
+    },
+    {
+      "case_id": "CTRL-21",
+      "finding_index": 0,
+      "hand_verdict": "real_worth_acting_on",
+      "note": "lang.slice(0,2).toLowerCase() === 'sr-ME' is dead code and unguarded Language[locale] crashes FormattedMessage"
+    },
+    {
+      "case_id": "CTRL-21",
+      "finding_index": 1,
+      "hand_verdict": "real_worth_acting_on",
+      "note": "Mismatched i18n ID boardInfoLanguage vs boardInfoLocale fails check-messages.js / Crowdin"
+    },
+    {
+      "case_id": "CTRL-21",
+      "finding_index": 3,
+      "hand_verdict": "minor_valid_nit",
+      "note": "Inline <PublicBoardInfo /> inside render() remounts dialog + div inside p warning"
+    },
+    {
+      "case_id": "CTRL-22",
+      "finding_index": 0,
+      "hand_verdict": "real_worth_acting_on",
+      "note": "confirmationText not cleared on Escape/backdrop close + uncontrolled TextField bypasses delete guard"
+    },
+    {
+      "case_id": "CTRL-22",
+      "finding_index": 1,
+      "hand_verdict": "minor_valid_nit",
+      "note": "Duplicate autoFocus lets Cancel button steal focus from TextField"
+    },
+    {
+      "case_id": "CTRL-24",
+      "finding_index": 0,
+      "hand_verdict": "real_worth_acting_on",
+      "note": "Bare /Ã/g regex destroys 19 subsequent mojibake replacements and corrupts valid Ã"
+    },
+    {
+      "case_id": "CTRL-25",
+      "finding_index": 0,
+      "hand_verdict": "real_worth_acting_on",
+      "note": "errorDeletingAccount never reset on dialog close and dialog dismissible mid-deletion"
+    },
+    {
+      "case_id": "CTRL-25",
+      "finding_index": 1,
+      "hand_verdict": "real_worth_acting_on",
+      "note": "API.deleteAccount() dereferences getUserData().id unguarded and resolves undefined on missing userId"
+    }
+  ]
+}

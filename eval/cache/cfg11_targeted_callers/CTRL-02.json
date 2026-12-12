@@ -1,0 +1,56 @@
+{
+  "case_id": "CTRL-02",
+  "pr_number": 2444,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg11_targeted_callers",
+  "findings": [
+    {
+      "explanation": "In `copyBoardTreeStep`, `updateCopiedBoardReferences(board, newBoard, records)` is dispatched while `newBoard.id` is still the temporary client-side `shortid`, before `await dispatch(updateApiObjectsNoChild(newBoard, true))` creates the board on the API and updates `records` with the server-assigned `boardId`. Because `updateCopiedBoardReferences` is never re-run with `boardId` (and `updateApiObjectsNoChild` does not rewrite `tile.loadBoard` across other boards), any existing visible board, earlier-copied parent board, or self-linking tile that referenced `board.id` is left pointing to the dead temporary `shortid` instead of `boardId` in Redux state (and on the API for self-links). In addition, when copying a tree while logged in, parent `newBoard` is uploaded via `updateApiObjectsNoChild(newBoard, true)` before its child boards are copied, so the parent board stored on the server retains the original public child `loadBoard` IDs instead of the user's copied child board IDs (and `updateCopiedBoardReferences` only dispatches local `updateBoard`, not `updateApiBoard`). Note that this bug is not exercised by `Board.copyBoardTree.test.js`, which uses `redux-mock-store` (where store state never updates) and only tests the logged-out path.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "copyBoardTreeStep / updateCopiedBoardReferences (lines ~1311-1406)",
+      "severity": "major",
+      "suggested_fix": "When `isLogged` is true, obtain the server `boardId` before updating references (or re-run reference updates after `boardId` is returned, replacing any temporary IDs as well as `board.id`), and push/update parent boards on the API after their child boards have been created and `tile.loadBoard` references have been rewritten to the final server IDs (or keep parent boards unsynced/pending until child references are resolved).",
+      "title": "Logged-in board copy writes temporary shortid into parent/existing/self tile references and uploads parents before children",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "copyBoardTree(board, intl) -> copyBoardTreeStep: newBoard gets temporary id = shortid.generate(), dispatch(createBoard(newBoard)) adds it to Redux, records gets { prev: board.id, next: newBoard.id }, and dispatch(updateCopiedBoardReferences(board, newBoard, records)) rewrites matching tile.loadBoard === board.id in getVisibleBoards(getState()) (existing boards, earlier-copied parents, or self-linking newBoard) to the temporary shortid while only dispatching local updateBoard(b). Next, if (isLogged) calls await dispatch(updateApiObjectsNoChild(newBoard, true)) BEFORE copying child boards in board.tiles (uploading original public child loadBoard IDs / temporary shortid self-links to the server), and records.find(...).next = boardId updates records without re-running updateCopiedBoardReferences or calling updateApiBoard on modified parents.",
+      "_triage_reason": "Verified real sync/reference-integrity bug: temporary shortids remain in tile.loadBoard references across Redux boards and parent boards are created on the API before their children are copied and rewritten. The PR moved this logic into copyBoardTreeStep, switched to live getVisibleBoards(getState()), and added an incomplete logged-in records update (next = boardId) after references and the parent API create already ran."
+    },
+    {
+      "explanation": "`copyBoardTreeStep` constructs `newBoard = { ...board, ... }` without cloning `board.tiles`, so `newBoard.tiles` shares the same array reference as `board.tiles`. Meanwhile, `updateCopiedBoardReferences` mutates `b.tiles` directly in place with `b.tiles.splice(...)` on boards returned by `getVisibleBoards(getState())`. In a real Redux store (unlike the `redux-mock-store` tests), `dispatch(createBoard(newBoard))` adds `newBoard` to `state.board.boards`, causing two concrete bugs: (1) if `board` is already in Redux state (e.g., copying a local/visible board or falling back to a local board when `API.getBoard` fails), splicing `newBoard.tiles` or `board.tiles` directly mutates the original source board's `tiles` array in Redux state; (2) splicing `newBoard.tiles` mutates `board.tiles` before or while `for (const tile of board.tiles)` iterates over it, so a self-link (`loadBoard === board.id`) or a second tile pointing to an already-copied child has its `loadBoard` overwritten to the temporary `shortid` before the loop visits it, triggering a failing `API.getBoard(shortId)` request\u2014and when logged in, after `records` is updated to the server `boardId`, `records.some(...)` no longer recognizes `shortId` as already copied, risking a duplicate copy if the local `shortId` board is still in `getVisibleBoards`.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "updateCopiedBoardReferences (b.tiles.splice) and copyBoardTreeStep (newBoard spread & board.tiles loop)",
+      "severity": "major",
+      "suggested_fix": "Clone the `tiles` array when creating `newBoard` (`tiles: Array.isArray(board.tiles) ? [...board.tiles] : []`) and update boards immutably in `updateCopiedBoardReferences` using `tiles.map(...)` to construct a new `tiles` array on a shallow-cloned board object before passing it to `dispatch(updateBoard(...))`. Also skip calling `API.getBoard(tile.loadBoard)` when `tile.loadBoard` is already present in `records`.",
+      "title": "Shared tiles array and in-place splice mutation corrupt source boards and mid-loop traversal",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "copyBoardTreeStep: newBoard = { ...board, ... } shares board.tiles by reference and dispatch(createBoard(newBoard)) adds newBoard to state.board.boards. updateCopiedBoardReferences iterates getVisibleBoards(getState()) and mutates b.tiles in place with b.tiles.splice(index, 1, ...): (1) when board is in Redux state (e.g., local fallback from getVisibleBoards(getState()).find(...)), splicing mutates the source board's tiles array in place; (2) for a self-link or second tile referencing an already-copied child, splicing newBoard.tiles mutates board.tiles before `for (const tile of board.tiles)` visits it, changing tile.loadBoard to the temporary shortid, triggering a failing API.getBoard(shortId); when logged in, after records...next = boardId overwrites shortId, records.some(...) no longer recognizes shortId if found in getVisibleBoards(getState()), allowing a duplicate copy.",
+      "_triage_reason": "Verified real state-corruption and traversal bug. Moving to getVisibleBoards(getState()) ensures newBoard is immediately visible during updateCopiedBoardReferences while sharing board.tiles, and overwriting next = boardId in records introduces the missed-deduplication path on mutated shortid references."
+    },
+    {
+      "explanation": "`updateCopiedBoardReferences` accesses `b.tiles.forEach(...)` without checking that `b.tiles` is an array, and `copyBoardTreeStep` accesses `board.tiles.length` and `if (tile.loadBoard && !tile.linkedBoard)` without guarding against `board.tiles` being missing/non-array or individual `tile` entries being `null`/`undefined`. Because Cboard boards can contain `null`/`undefined` sparse tile slots (as guarded in `updateCopiedBoardReferences` line `if (tile && tile.loadBoard ...)`), copying any board with a sparse slot or missing `tiles` throws an uncaught `TypeError` in `copyBoardTreeStep` and aborts the copy with an error notification.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "updateCopiedBoardReferences (b.tiles.forEach) and copyBoardTreeStep (board.tiles.length / tile.loadBoard)",
+      "severity": "major",
+      "suggested_fix": "Guard `tiles` and `tile` before accessing properties: check `if (!Array.isArray(b?.tiles)) return;` in `updateCopiedBoardReferences`, and in `copyBoardTreeStep` check `if (!Array.isArray(board.tiles) || board.tiles.length < 1) return newBoard;` and `if (tile && tile.loadBoard && !tile.linkedBoard)`.",
+      "title": "Missing null/sparse guards on tiles and tile crash copyBoardTreeStep on sparse boards",
+      "category": "bug",
+      "scope": "pre_existing",
+      "failure_trace": "Copying a board when any visible board has non-array/missing b.tiles or when the copied board has missing board.tiles or a sparse null/undefined slot in board.tiles reaches b.tiles.forEach(...) in updateCopiedBoardReferences or board.tiles.length < 1 / `if (tile.loadBoard && !tile.linkedBoard)` in copyBoardTreeStep, throwing an uncaught TypeError and aborting handleCopyRemoteBoard.",
+      "_triage_reason": "Verified real crash defect on sparse/missing tiles (violating REVIEW.md \u00a74), but pre-existing because the identical unguarded `b.tiles.forEach`, `board.tiles.length < 1`, and `tile.loadBoard` accesses already executed unconditionally in base Board.container.js (createBoardsRecursively / updateBoardReferences) from the same handleCopyRemoteBoard caller."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 13735,
+    "est_output_tokens_flash": 893,
+    "est_input_tokens_pro": 12018,
+    "est_output_tokens_pro": 1344,
+    "high_risk_escalated": true
+  },
+  "trace": {
+    "posthoc_dropped_fps": 0
+  }
+}

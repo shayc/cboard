@@ -1,0 +1,58 @@
+{
+  "case_id": "INC-25",
+  "pr_number": 2330,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [
+    {
+      "category": "bug",
+      "explanation": "In `GazeController.start()`, if any initialization step fails (e.g., webcam permission denied, no camera available, or MediaPipe model/WASM failure), the `catch` block calls `this._setStatus(GAZE_STATUS.ERROR, err && err.message)` and then immediately calls `this.stop()`. Because `stop()` unconditionally calls `this._setStatus(GAZE_STATUS.IDLE)`, the error status is synchronously overwritten with `idle`. In `GazeSwitchProvider.component.js`, `STATUS_MESSAGE` does not contain `GAZE_STATUS.IDLE` and falls back to `messages.loading`, causing the widget to stay on the loading message instead of displaying the error state.",
+      "file": "src/providers/GazeSwitchProvider/GazeController.js",
+      "line_hint": "start() catch block and stop()",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Extract resource teardown into a `_cleanup()` method (or accept a `nextStatus = GAZE_STATUS.IDLE` parameter in `stop()`), and call `_cleanup()` (or `this.stop(GAZE_STATUS.ERROR)`) inside `start()`'s `catch` block so `GAZE_STATUS.ERROR` is preserved.",
+      "title": "start() error status is immediately overwritten with IDLE by stop()"
+    },
+    {
+      "category": "bug",
+      "explanation": "`GazeController.start()` awaits `FilesetResolver.forVisionTasks`, `_createLandmarker`, `navigator.mediaDevices.getUserMedia`, and `this.video.play()`. If `stop()` is called while `start()` is awaiting any of these steps (for example, when the user disables eye control/scanning or the provider unmounts), `stop()` observes `this.stream === null` and `this.faceLandmarker === null`, sets status to `IDLE`, and returns. When `start()` resumes, it finishes acquiring the webcam stream and creating `faceLandmarker`, sets status to `READY`, and starts `_loop()`, leaking an active camera stream and detection loop in the background. `stop()` also leaves `this.video` set to the old element reference.",
+      "file": "src/providers/GazeSwitchProvider/GazeController.js",
+      "line_hint": "start() and stop()",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Track an incremented start token (or cancellation flag) in `start()` and check after each `await` whether `stop()` was called; if cancelled, immediately close any created `faceLandmarker`, stop any acquired `stream` tracks, and return before assigning `srcObject` or starting `_loop()`. Also set `this.video = null` in `stop()`.",
+      "title": "Calling stop() during async start() leaks the webcam stream and detection loop"
+    },
+    {
+      "category": "bug",
+      "explanation": "New UI message descriptors were added to `src/components/Settings/Scanning/Scanning.messages.js` and `src/providers/GazeSwitchProvider/GazeSwitchProvider.messages.js`, but `src/translations/src/cboard.json` was not updated in this PR. Without those entries in `src/translations/src/cboard.json`, the new strings will not be extracted for translation in Crowdin.",
+      "file": "src/components/Settings/Scanning/Scanning.messages.js",
+      "line_hint": "eyeControl messages (lines 57-115)",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Add the new message descriptors from `src/components/Settings/Scanning/Scanning.messages.js` and `src/providers/GazeSwitchProvider/GazeSwitchProvider.messages.js` to `src/translations/src/cboard.json` and run `node scripts/check-messages.js` to verify 0 missing entries.",
+      "title": "New eye-control UI messages are missing from src/translations/src/cboard.json"
+    },
+    {
+      "category": "nit",
+      "explanation": "The comments above `handleScannerFocus` in both `Board.component.js` and `AccessViewer.js` state that scanning returns to row-by-row \"after one full pass over a row's tiles\", whereas `ROW_SCAN_PASSES_BEFORE_RETURN` in `Board.constants.js` is configured to `3` passes.",
+      "file": "src/components/Board/Board.component.js",
+      "line_hint": "handleScannerFocus comment (also in src/components/AccessViewer/AccessViewer.js)",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Update the comments in `Board.component.js` and `AccessViewer.js` to say `ROW_SCAN_PASSES_BEFORE_RETURN` passes instead of \"one full pass\".",
+      "title": "Stale comment says \"one full pass\" while ROW_SCAN_PASSES_BEFORE_RETURN is 3"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 19863,
+    "est_output_tokens_flash": 1054,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

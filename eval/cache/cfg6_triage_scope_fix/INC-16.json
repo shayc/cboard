@@ -1,0 +1,75 @@
+{
+  "case_id": "INC-16",
+  "pr_number": 1170,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg6_triage_scope_fix",
+  "findings": [
+    {
+      "explanation": "`LanguageContainer.componentDidUpdate` calls `await this.lookDownloadingLang()` whenever `this.props.downloadingLang.isdownloading && this.props.downloadingLang.isUpdated` is truthy, with no `prevProps`/`prevState` comparison guard. Inside `lookDownloadingLang`, `this.setState({ downloadLangLoading: false })` is always called, and in both error branches (`!ttsEnginesNames.includes(engineName)` and `ttsEngine.name !== engineName || !localLangs.includes(selectedLang)`) it calls `this.setState({ downloadingLangError: ... })` without calling `setDownloadingLang` to clear `isdownloading` or `isUpdated`. Every `setState` triggers another `componentDidUpdate`, which sees `isdownloading && isUpdated` still true and calls `lookDownloadingLang()` again in an infinite render/update loop whenever a language or TTS engine download check fails. Even in the success path, `this.setState({ downloadLangLoading: false })` runs before `await setDownloadingLang({ isdownloading: false })`.",
+      "file": "src/components/Settings/Language/Language.container.js",
+      "line_hint": "componentDidUpdate (L106-111) and lookDownloadingLang (L424-466)",
+      "severity": "major",
+      "suggested_fix": "Guard `componentDidUpdate` by comparing `prevProps.downloadingLang` (or tracking a handled state) so `lookDownloadingLang` only runs when `isdownloading && isUpdated` transitions to true, and reset `downloadingLang` (`setDownloadingLang({ isdownloading: false, isUpdated: false })`) in the error branches of `lookDownloadingLang` (and avoid calling `setState` before clearing `downloadingLang`).",
+      "title": "Infinite componentDidUpdate loop in LanguageContainer when download check fails",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Real behavioral defect causing an infinite componentDidUpdate/setState loop when a download check fails. Directly introduced by the PR's rewrite of LanguageContainer.componentDidUpdate (removing the prevProps guard) and lookDownloadingLang (calling setState without clearing downloadingLang.isdownloading/isUpdated)."
+    },
+    {
+      "explanation": "In `SpeechProvider.componentDidMount`, whenever `ttsEngine && ttsEngine.name` is set and `setTtsEngine(ttsEnginesName)` succeeds, `forceChangeVoice` is unconditionally set to `true` on every Android app startup\u2014not only when the TTS engine actually changed or a language download occurred. `updateLangSpeechStatus(voices, forceChangeVoice)` then bypasses the `speech.options.lang.substring(0, 2) !== lang.substring(0, 2)` check. Inside that block, `let voiceURI = ''; if (uris.includes(voiceURI))` checks `uris.includes('')` (virtually always false) and falls back to `getVoiceURI(lang, voices)`, dispatching `changeVoice(voiceURI, lang)` and overwriting the user's previously chosen voice on every Android restart.",
+      "file": "src/providers/SpeechProvider/SpeechProvider.container.js",
+      "line_hint": "componentDidMount (L37-58) and SpeechProvider.actions.js updateLangSpeechStatus (L76-115)",
+      "severity": "major",
+      "suggested_fix": "Only set `forceChangeVoice = true` when the TTS engine actually changed (e.g. `downloadingLang?.isdownloading && downloadingLang.engineName !== ttsEngine.name`), and fix `updateLangSpeechStatus` to check `uris.includes(getState().speech.options.voiceURI)` before falling back to `getVoiceURI(lang, voices)`.",
+      "title": "User's selected TTS voice is overwritten on every Android startup",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Real TTS/speech defect that overwrites the user's selected voice on every Android startup. Although `let voiceURI = ''` existed in base updateLangSpeechStatus, it previously only ran when the language changed; the PR introduced `forceChangeVoice = true` unconditionally on every startup whenever ttsEngine.name is set and passed it to updateLangSpeechStatus, activating this defect on every Android launch."
+    },
+    {
+      "explanation": "`setTtsEngine` previously verified whether the requested engine was present in `tts.getTtsEngines()` and fell back to `tts.getTtsDefaultEngine().name` if unavailable. The refactored `setTtsEngine` passes `ttsEngineName` directly to `tts.setTtsEngine(ttsEngineName)` without fallback and dispatches `receiveTtsEngine(ttsEngineName)` before checking `if (!voices.length)`. If a user uninstalled their previously saved TTS engine, or canceled installing `downloadingLang.engineName` while `downloadingLang.isdownloading` is true (causing `SpeechProvider` to pass `downloadingLang.engineName`), `SpeechProvider` no longer falls back to the default TTS engine; and if `tts.setTtsEngine` resolves with `[]` instead of throwing, Redux persists the broken/non-existent engine name in `state.speech.ttsEngine`.",
+      "file": "src/providers/SpeechProvider/SpeechProvider.actions.js",
+      "line_hint": "setTtsEngine (L61-75) and SpeechProvider.container.js componentDidMount (L44-55)",
+      "severity": "major",
+      "suggested_fix": "Restore checking `tts.getTtsEngines()` and falling back to `tts.getTtsDefaultEngine().name` when the requested engine is not installed (or only skip fallback when explicitly validating a download), and dispatch `receiveTtsEngine(ttsEngineName)` only after confirming `voices.length > 0`.",
+      "title": "setTtsEngine no longer falls back to default TTS engine and can persist an unavailable engine",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Real TTS/speech defect where an uninstalled or unavailable TTS engine no longer falls back to the default engine and can be persisted in Redux state. Directly introduced by the PR removing the engine availability check and default-engine fallback in SpeechProvider.actions.js setTtsEngine."
+    },
+    {
+      "explanation": "`src/reducers.js` previously blacklisted `'language'` from the root persist config and persisted the `language` slice separately via `persistReducer(languagePersistConfig, languageProviderReducer)` (stored under `persist:language`). Removing `languagePersistConfig` and `blacklist: ['language']` moves `language` into `persist:root`. Existing users upgrading the app will have no `language` entry in `persist:root` (and `persist:language` will no longer be read), causing `state.language.lang` to reset to `DEFAULT_LANG` on first launch after upgrade instead of preserving their previously selected language.",
+      "file": "src/reducers.js",
+      "line_hint": "config and createReducer (L12-28)",
+      "severity": "major",
+      "suggested_fix": "Either keep `languagePersistConfig` (without `langsFetched` in `blacklist`, since `langsFetched` was removed) so existing users' `persist:language` state continues to rehydrate, or add a redux-persist migration to copy `persist:language` into `persist:root`.",
+      "title": "Removing separate language persist config resets upgrading users' saved language to DEFAULT_LANG",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Real saved-data/persistence bug resetting existing users' saved language to DEFAULT_LANG on upgrade because persist:language is no longer read. Directly introduced by the PR removing languagePersistConfig and blacklist: ['language'] in src/reducers.js without a migration."
+    },
+    {
+      "explanation": "`setDownloadingLang({ ...downloadingLang, isUpdated: true })` in `SpeechProvider.componentDidMount` is executed outside the `try/catch` wrapping `getVoices()` and `updateLangSpeechStatus()`, and runs unconditionally on every mount even when `downloadingLang.isdownloading` is `false`. If `getVoices()` or `updateLangSpeechStatus()` throws, `LanguageContainer` will still be signaled that languages/voices were updated (`isUpdated: true`).",
+      "file": "src/providers/SpeechProvider/SpeechProvider.container.js",
+      "line_hint": "componentDidMount (L57-63)",
+      "severity": "minor",
+      "suggested_fix": "Only call `setDownloadingLang({ ...downloadingLang, isUpdated: true })` inside the `try` block after `updateLangSpeechStatus` succeeds, and only when `downloadingLang?.isdownloading` is `true`.",
+      "title": "isUpdated flag is dispatched unconditionally even when voice loading fails or no download is active",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Real behavioral/state-machine defect where SpeechProvider dispatches isUpdated: true unconditionally outside the try/catch even when getVoices()/updateLangSpeechStatus() fails or no download is in progress, falsely signaling LanguageContainer. Directly introduced by the PR's addition of setDownloadingLang({ ...downloadingLang, isUpdated: true }) in SpeechProvider.container.js."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 26604,
+    "est_output_tokens_flash": 2146,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg5_review_md"
+  }
+}

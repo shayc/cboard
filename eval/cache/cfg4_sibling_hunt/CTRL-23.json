@@ -1,0 +1,19 @@
+{
+  "case_id": "CTRL-23",
+  "pr_number": 1634,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg4_sibling_hunt",
+  "findings": [],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 2847,
+    "est_output_tokens_flash": 4,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg2b_posthoc_nits"
+  }
+}

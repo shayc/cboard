@@ -1,0 +1,68 @@
+{
+  "case_id": "INC-30",
+  "pr_number": 1860,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [
+    {
+      "category": "bug",
+      "explanation": "`isLoading` is initialized to `true` via `useState(true)`, and `getSrc` calls `setIsLoading(true)` on every run. When a symbol has neither a matching `keyPath` in `arasaacDB` nor a truthy `props.image` (for example, text-only tiles without images or `props.type === 'live'` for `LiveSymbolOutput`), `setSrc` is never called and `src` stays `''`. Inside `CheckSrc`, `if (!src) return;` exits without calling `setIsLoading(false)`, leaving `isLoading` permanently `true` so `Symbol` renders `<Skeleton>` forever instead of the tile label or live input. The same infinite-skeleton bug also occurs if `props.image` changes to a falsy value or if `getSrc` resolves to the same `src` value after calling `setIsLoading(true)`, because `CheckSrc`'s `useEffect` dependency `[src, setIsLoading]` does not re-trigger.",
+      "file": "src/components/Board/Symbol/Symbol.js",
+      "line_hint": "CheckSrc (lines 28-46) and Symbol useEffect / render (lines 62-110)",
+      "scope": "introduced_by_pr",
+      "severity": "critical",
+      "suggested_fix": "In `getSrc`, clear `src` (`setSrc('')`) and call `setIsLoading(false)` in an `else` branch when neither `image` nor `props.image` is present, and in `CheckSrc`, call `setIsLoading(false)` when `!src` instead of returning early. Avoid calling `setIsLoading(true)` unless a different `src` will actually be loaded (or let `CheckSrc` manage `isLoading` only when `src` changes and is non-empty), and never block `props.type === 'live'` behind image loading.",
+      "title": "Symbols without images and live-input symbols stay stuck on loading Skeleton forever"
+    },
+    {
+      "category": "bug",
+      "explanation": "When `isLoading` is `true`, `Symbol` replaces its entire root `<div className={symbolClassName} image={src} {...other}>` with `<div className=\"Symbol__image-loading\"><Skeleton ... /></div>`. This hides the symbol's text `label` and `OutlinedInput` while the image is loading, drops `symbolClassName` and `{...other}` props, and bypasses container-specific `.Symbol` CSS rules (such as `.SymbolSearch__Suggestion > .Symbol { position: unset; }` and `.Tile .Symbol` padding), since `.Symbol__image-loading` always applies `position: absolute; width: 100%; height: 100%`.",
+      "file": "src/components/Board/Symbol/Symbol.js",
+      "line_hint": "Symbol return statement (lines 104-110) and src/components/Board/Symbol/Symbol.css (.Symbol__image-loading)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Always render the root `<div className={symbolClassName} image={src} {...other}>` along with the `label` and `OutlinedInput`, and render the `<Skeleton>` only inside `.Symbol__image-container` (or overlaying the image area) while `isLoading` is `true`.",
+      "title": "Loading state replaces the entire Symbol root element, hiding labels and breaking layout classes"
+    },
+    {
+      "category": "bug",
+      "explanation": "`CheckSrc` creates `new Image()` and attaches `onload`, `onerror`, and `onabort` handlers without a `useEffect` cleanup function. If `src` changes before a slow image finishes loading, or the component unmounts while loading, the stale `Image` callbacks still fire and call `setIsLoading(false)` out of order (causing a premature end to the loading indicator for the new `src` or a state update on an unmounted component). In addition, creating `new Image()` eagerly downloads the image on mount, making `loading=\"lazy\"` on the subsequent `<img>` redundant.",
+      "file": "src/components/Board/Symbol/Symbol.js",
+      "line_hint": "CheckSrc (lines 28-46) and <img ... loading=\"lazy\" /> (line 137)",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Return a cleanup function from the `useEffect` in `CheckSrc` that nulls out `img.onload`, `img.onerror`, and `img.onabort` (or tracks an `isCancelled` boolean), and remove the redundant `loading=\"lazy\"` attribute or handle loading directly on the rendered `<img>` element via `onLoad`/`onError`.",
+      "title": "Missing cleanup and race-condition handling in CheckSrc useEffect"
+    },
+    {
+      "category": "bug",
+      "explanation": "The `<img>` `alt` attribute was changed from `alt=\"\"` to `alt={label}`. Because `propTypes` defines `label` as `PropTypes.oneOfType([PropTypes.string, PropTypes.node]).isRequired`, passing a React node produces `alt=\"[object Object]\"` in the DOM. Furthermore, when `label` is a string and visible via `<Typography className=\"Symbol__label\">{label}</Typography>`, setting `alt={label}` causes screen readers to announce the label twice.",
+      "file": "src/components/Board/Symbol/Symbol.js",
+      "line_hint": "line 137 (<img alt={label} ... />)",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Keep `alt=\"\"` on the decorative symbol `<img>` (or only set `alt={label}` when `typeof label === 'string'` and `props.labelpos === 'Hidden'`).",
+      "title": "alt={label} on symbol <img> duplicates screen-reader output and breaks when label is a React node"
+    },
+    {
+      "category": "nit",
+      "explanation": "`.Symbol__image-loading` contains a leftover Spanish development comment (`/* o un alto fijo si lo necesit\u00e1s */`).",
+      "file": "src/components/Board/Symbol/Symbol.css",
+      "line_hint": "line 76",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Remove the leftover comment `/* o un alto fijo si lo necesit\u00e1s */`.",
+      "title": "Leftover Spanish inline comment in Symbol.css"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 5450,
+    "est_output_tokens_flash": 1337,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

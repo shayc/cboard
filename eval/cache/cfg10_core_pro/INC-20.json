@@ -1,0 +1,33 @@
+{
+  "case_id": "INC-20",
+  "pr_number": 1276,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg10_core_pro",
+  "findings": [
+    {
+      "explanation": "Inside the `catch (error)` block added in `cancelSpeech()`, the code calls `console.err(error)` instead of `console.error(error)`. Because `console.err` is not a standard Console API method (`undefined` in browsers/Node/WebViews), whenever `tts.cancel()` throws an error, the `catch` block immediately throws `TypeError: console.err is not a function`, leaving the app crash unfixed.",
+      "file": "src/providers/SpeechProvider/SpeechProvider.actions.js",
+      "line_hint": "cancelSpeech (around line 244)",
+      "severity": "critical",
+      "suggested_fix": "Replace `console.err(error);` with `console.error(error);`.",
+      "title": "`console.err` is not a function and will still crash when `tts.cancel()` throws",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "When `cancelSpeech()` runs and `tts.cancel()` throws an error, execution enters the `catch (error)` block added in `src/providers/SpeechProvider/SpeechProvider.actions.js` (line 244) and invokes `console.err(error)`. Because `console.err` is `undefined` on the standard `Console` API in browsers, Cordova WebViews, and Electron, it immediately throws `TypeError: console.err is not a function`, leaving the crash unfixed.",
+      "_triage_reason": "The newly added catch block calls `console.err(error)` instead of `console.error(error)`, which throws a TypeError whenever `tts.cancel()` throws and defeats the crash prevention fix."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 9975,
+    "est_output_tokens_flash": 365,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg5_review_md",
+    "posthoc_dropped_fps": 0
+  }
+}

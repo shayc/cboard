@@ -1,0 +1,73 @@
+{
+  "case_id": "INC-53",
+  "pr_number": 1045,
+  "kind": "incident",
+  "severity": "minor",
+  "config_id": "cfg7_base_callers",
+  "findings": [
+    {
+      "explanation": "`SymbolOutput` keys output items by array index (`key={index}`), while `Symbol` renders `<TextField defaultValue={label} ... />` as an uncontrolled input. Whenever a symbol preceding a `live` tile is removed (via `onRemoveClick`) or the output array shifts, React reuses the DOM `<TextField>` instance at that `index` and ignores the updated `defaultValue={label}` prop, causing the textarea to display stale text that no longer matches `board.output` in Redux. In addition, every `live` `TextField` shares the hardcoded DOM `id=\"outlined-multiline-static\"`, producing duplicate IDs when multiple live tiles exist.",
+      "file": "src/components/Board/Symbol/Symbol.js",
+      "line_hint": "Symbol (TextField defaultValue / id) and SymbolOutput.js key={index}",
+      "severity": "major",
+      "suggested_fix": "Key output items in `SymbolOutput.js` by a stable unique identifier (e.g. `tile.id || index`, ensuring `id` is passed through `translateOutput`) instead of `index`, make the live `TextField` controlled using `value={label}` instead of `defaultValue={label}`, and remove the hardcoded duplicate `id=\"outlined-multiline-static\"` (or generate a unique id per tile).",
+      "title": "Uncontrolled TextField with defaultValue and index key desyncs live text on symbol removal",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR introduces an uncontrolled <TextField defaultValue={label} id=\"outlined-multiline-static\" /> in Symbol.js while SymbolOutput.js keys items by array index (key={index}). Removing or shifting preceding output items causes React to reuse DOM TextField instances and display stale text out of sync with Redux board.output, and creates duplicate DOM IDs."
+    },
+    {
+      "explanation": "In `handleOutputKeyDown`, pressing Enter inside a `live` `textarea` calls `this.play(event.target.value)` and `this.addLiveOutputTile()`, but never calls `event.preventDefault()`. Because `<TextField>` has `multiline`, the browser still inserts a `\\n` newline into the textarea and fires `onChange` (`handleWriteSymbol`), appending a newline to the previous tile's `label`. Furthermore, `play(liveText = '')` checks `if (liveText)`, so pressing Enter in an empty textarea (`\"\"`) falls into the `else` branch and speaks all prior frames in the output bar while still adding another empty `live` tile.",
+      "file": "src/components/Board/Output/Output.container.js",
+      "line_hint": "play and handleOutputKeyDown",
+      "severity": "major",
+      "suggested_fix": "Call `event.preventDefault()` when `event.keyCode === keycode('enter')` on a `textarea`, skip adding a new live tile / speaking if `event.target.value.trim()` is empty, and ensure `play(liveText)` does not fall back to reading the entire output bar when explicitly invoked for a live textarea.",
+      "title": "Enter in live textarea inserts unwanted newlines and speaks entire output bar when empty",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR adds live textarea handling in Output.container.js (handleOutputKeyDown and play(liveText = '')) without calling event.preventDefault() on Enter\u2014inserting unwanted newlines into the tile label\u2014and falls back to speaking the entire output bar when liveText is an empty string while still appending another live tile."
+    },
+    {
+      "explanation": "`addLiveOutputTile()` dispatches `changeOutput([...this.state.translatedOutput, tile])` instead of spreading `this.props.output`. `this.state.translatedOutput` contains display-translated copies returned by `translateOutput(output, intl)`, not the canonical Redux `board.output` array, so writing it back into Redux overwrites stored output items with translated labels (and can use stale component state).",
+      "file": "src/components/Board/Output/Output.container.js",
+      "line_hint": "addLiveOutputTile",
+      "severity": "major",
+      "suggested_fix": "Dispatch `changeOutput([...this.props.output, tile])` in `addLiveOutputTile()` so Redux `board.output` stays based on `this.props.output`.",
+      "title": "addLiveOutputTile overwrites Redux output with translatedOutput state",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR introduces addLiveOutputTile() in Output.container.js, which dispatches changeOutput([...this.state.translatedOutput, tile]) instead of using this.props.output, overwriting canonical Redux board.output items with translated/potentially stale component state."
+    },
+    {
+      "explanation": "`SymbolOutput` hides the Live Mode `<Switch>` when `navigationSettings.liveMode` is false, but `Board.container.js` checks `if (isLiveMode)` without checking `navigationSettings.liveMode`. If a user turns on the Live switch in the output bar (`board.isLiveMode = true`) and then disables \"Use the Live Mode\" in Navigation Settings (`navigationSettings.liveMode = false`), the toggle disappears and `isLiveMode` remains stuck `true` with no UI control to turn it off, causing every subsequent board tile click to keep appending empty `live` tiles. (Additionally, clicking a board tile while an empty `live` tile is already at the end of `output` appends another `liveTile` after it, leaving blank textboxes mid-phrase.)",
+      "file": "src/components/Board/Board.container.js",
+      "line_hint": "handleTileClick / isLiveMode check",
+      "severity": "major",
+      "suggested_fix": "Gate live-mode tile appending on `navigationSettings && navigationSettings.liveMode && isLiveMode` in `Board.container.js` (and/or reset `isLiveMode` to `false` when `navigationSettings.liveMode` is turned off). Also consider avoiding appending a new `liveTile` when the trailing output item is already an empty `live` tile.",
+      "title": "Disabling Live Mode in settings leaves board.isLiveMode stuck enabled with no UI toggle",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR adds board.isLiveMode and navigationSettings.liveMode, hiding the Switch in SymbolOutput.js when navigationSettings.liveMode is false while Board.container.js only checks isLiveMode. Disabling Live Mode in settings leaves board.isLiveMode stuck true with no UI toggle to turn it off, causing subsequent tile clicks to keep appending empty live tiles."
+    },
+    {
+      "explanation": "`Symbol.propTypes` marks `onWrite: PropTypes.func.isRequired`, even though `Symbol` is a shared component used by board tiles and other callers that never pass `onWrite` (and `onWrite` is only used when `props.type === 'live'`). Similarly, `SymbolOutput.js` passes `checked={isLiveMode}` to `<Switch>`, which will be `undefined` for upgrading users whose persisted `board` state lacks `isLiveMode`, triggering an uncontrolled-to-controlled Switch warning when toggled (unlike `Navigation.component.js`, which uses `this.state.liveMode || false`).",
+      "file": "src/components/Board/Symbol/Symbol.js",
+      "line_hint": "propTypes.onWrite and SymbolOutput.js Switch checked prop",
+      "severity": "minor",
+      "suggested_fix": "Make `onWrite: PropTypes.func` optional in `Symbol.js` `propTypes`, and pass `checked={Boolean(isLiveMode)}` in `SymbolOutput.js`.",
+      "title": "Required onWrite PropType on shared Symbol and undefined Switch checked value for persisted state",
+      "category": "nit",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR adds onWrite: PropTypes.func.isRequired to the shared Symbol component (causing PropTypes warnings for existing callers that do not pass onWrite) and passes checked={isLiveMode} to Switch in SymbolOutput.js without a boolean fallback (causing an uncontrolled-to-controlled React warning when persisted state lacks isLiveMode). Both are PropTypes/React warnings without breaking runtime behavior."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 35944,
+    "est_output_tokens_flash": 1918,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

@@ -1,0 +1,73 @@
+{
+  "case_id": "INC-09",
+  "pr_number": 2016,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg7_base_callers",
+  "findings": [
+    {
+      "explanation": "In `login()`, `dispatch(changeElevenLabsApiKey(...))` and `tts.initElevenLabsInstance(...)` are placed inside `setAVoice`'s nested `if (userVoiceUri && appLanguageCode === userVoiceLanguageCode && uris.includes(userVoiceUri))` branch. This fails in multiple common cases: (1) if `deviceVoiceUri` is already set for the current language (e.g., the default local voice chosen on startup), `setAVoice` returns early before reaching `loginData.settings.speech`; (2) if the user's saved `voiceURI` on the server is an ElevenLabs voice, `state.speech.voices` does not yet include ElevenLabs voices during `login()`, so `uris.includes(userVoiceUri)` is `false` and `userVoiceLanguage` is `undefined`, skipping ElevenLabs initialization and overwriting the saved voice with a local default; (3) even when the branch runs, `getVoices()` is not dispatched to load ElevenLabs voices into Redux.",
+      "file": "src/components/Account/Login/Login.actions.js",
+      "line_hint": "login / setAVoice (lines 93-131)",
+      "severity": "major",
+      "suggested_fix": "Before calling `setAVoice`, check `loginData?.settings?.speech?.elevenLabsApiKey`: if present, dispatch `changeElevenLabsApiKey`, call `tts.initElevenLabsInstance(elevenLabsApiKey)`, and await `dispatch(getVoices())` so ElevenLabs voices are populated in Redux state before `setAVoice` resolves the user's `voiceURI`.",
+      "title": "ElevenLabs API key and voices fail to load on login",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR added ElevenLabs key loading and engine initialization inside setAVoice's nested conditional branch, causing it to be skipped when a local voice is already selected or when the saved voiceURI is an ElevenLabs voice not yet in Redux state, and without dispatching getVoices(). This breaks ElevenLabs initialization and voice restoration on login."
+    },
+    {
+      "explanation": "`updateUserDataFromAPI()` runs asynchronously during app startup after `SpeechProvider` has already invoked `getVoices()` in `componentDidMount`. When `newUserData.settings?.speech?.elevenLabsApiKey` is present, calling `tts.initElevenLabsInstance(...)` without dispatching `getVoices()` leaves `state.speech.voices` without the user's ElevenLabs voices until a subsequent reload or manual key update.",
+      "file": "src/components/App/App.actions.js",
+      "line_hint": "updateUserDataFromAPI (lines 119-126)",
+      "severity": "major",
+      "suggested_fix": "Dispatch `getVoices()` after `tts.initElevenLabsInstance(newUserData.settings.speech.elevenLabsApiKey)` so the fetched ElevenLabs voices are added to `state.speech.voices`.",
+      "title": "updateUserDataFromAPI initializes ElevenLabs without refreshing voices",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR added ElevenLabs initialization to updateUserDataFromAPI() without dispatching getVoices(), leaving ElevenLabs voices absent from state.speech.voices after startup user data sync."
+    },
+    {
+      "explanation": "`validateElevenLabsApiKey` calls `tts.initElevenLabsInstance(apiKey)` before awaiting `tts.testElevenLabsConnection()`. If validation fails (for example, `UNAUTHORIZED` or `CONNECTION_ERROR`), the global `elevenLabsSynthesizer` singleton in `tts.js` remains overwritten with the unvalidated/bad key even though Redux `state.speech.elevenLabsApiKey` still holds the previously saved valid key and `state.speech.voices` still lists ElevenLabs voices. Subsequent speech attempts with an ElevenLabs voice will fail until reload.",
+      "file": "src/components/Settings/Speech/Speech.container.js",
+      "line_hint": "validateElevenLabsApiKey (lines 101-118)",
+      "severity": "major",
+      "suggested_fix": "Validate the candidate key without mutating the active `elevenLabsSynthesizer` singleton (e.g., pass `apiKey` to `tts.testElevenLabsConnection(apiKey)` using a temporary `ElevenLabsEngine` instance), and only call `tts.initElevenLabsInstance(apiKey)` after `result.isValid` is `true`.",
+      "title": "Failed API key validation overwrites the active ElevenLabs TTS instance",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR's validateElevenLabsApiKey function mutates the global elevenLabsSynthesizer singleton via tts.initElevenLabsInstance(apiKey) before validating the key, breaking active ElevenLabs TTS playback if validation fails while Redux still holds the previous valid key."
+    },
+    {
+      "explanation": "When the user clears their ElevenLabs API key (`!apiKey`), `validateElevenLabsApiKey` resets `tts.initElevenLabsInstance(null)`, clears `elevenLabsApiKey` in Redux, and calls `getVoices()` which removes all ElevenLabs voices from `state.speech.voices`. However, if `speech.options.voiceURI` in Redux was pointing to an ElevenLabs voice, it is never updated to a valid remaining voice. `Speech.container.js` `render()` masks this by displaying `voices[0]` as a visual fallback while Redux `speech.options.voiceURI` still holds the deleted ElevenLabs `voiceURI`.",
+      "file": "src/components/Settings/Speech/Speech.container.js",
+      "line_hint": "validateElevenLabsApiKey (lines 74-85)",
+      "severity": "major",
+      "suggested_fix": "After `await getVoices()` completes when clearing the API key, check if the active `speech.options.voiceURI` is missing from the updated voices list (or if the selected voice was an ElevenLabs voice) and dispatch `changeVoice` to fall back to a valid voice for the current language.",
+      "title": "Clearing ElevenLabs API key leaves stale ElevenLabs voiceURI in Redux speech options",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR's validateElevenLabsApiKey function clears the ElevenLabs API key and refreshes voices via getVoices() without updating speech.options.voiceURI in Redux when the active voice was an ElevenLabs voice, leaving a stale/deleted voiceURI in state."
+    },
+    {
+      "explanation": "`.Speech__HelpText` hardcodes `border-top: 1px solid #eee` and `color: #777`. On dark-mode `Paper` backgrounds, `#777` yields low text contrast and `#eee` renders a bright border instead of adapting to Cboard's dark theme.",
+      "file": "src/components/Settings/Speech/Speech.css",
+      "line_hint": ".Speech__HelpText (lines 5-11)",
+      "severity": "minor",
+      "suggested_fix": "Move the help text border and text colors into `styles` in `Speech.component.js` using `withStyles(styles)` theme palette values such as `theme.palette.divider` and `theme.palette.text.secondary`.",
+      "title": "Hardcoded light-mode colors in .Speech__HelpText degrade dark-mode contrast",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR added .Speech__HelpText in Speech.css with hardcoded light-mode colors (#eee border and #777 text), causing low text contrast and an accessibility regression on dark-mode Paper backgrounds."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 46208,
+    "est_output_tokens_flash": 1703,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

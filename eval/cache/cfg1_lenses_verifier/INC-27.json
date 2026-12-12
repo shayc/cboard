@@ -1,0 +1,29 @@
+{
+  "case_id": "INC-27",
+  "pr_number": 2208,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "The PR removes the `activeCommunicator.email !== userEmail` guard in `pushLocalChangesToApi` with the comment `// verifyAndUpsertCommunicator is a no-op when the email already matches.` However, in `src/components/Communicator/Communicator.actions.js` (`verifyAndUpsertCommunicator`, lines 186-233), when `communicator.email === userData.email`, only the fork branch (lines 205-224) is skipped; `dispatch(upsertCommunicator(updatedCommunicatorData))` (line 226) and `dispatch(changeCommunicator(updatedCommunicatorData.id))` (line 229) still execute unconditionally. Because `updatedCommunicatorData.id` already exists in `state.communicator.communicators`, `upsertCommunicator` dispatches `EDIT_COMMUNICATOR` (`src/components/Communicator/Communicator.reducer.js`, lines 73-87), which mutates `state.communicators[communicatorIndex]` in place (`let newState = { ...state }`)\u2014keeping the same `communicators` array reference for Redux subscribers\u2014and overwrites `lastEdited` with `moment().format()` even though no communicator fields changed and `pushLocalChangesToApi` does not push the communicator to the API.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "pushLocalChangesToApi (L730-L741)",
+      "severity": "minor",
+      "suggested_fix": "Either restore the `activeCommunicator.email !== userEmail` guard in `pushLocalChangesToApi` or make `verifyAndUpsertCommunicator` return `communicator` early without dispatching `upsertCommunicator` / `changeCommunicator` when `userData` is missing or `communicator.email === userData.email` (and copy the array in `EDIT_COMMUNICATOR` with `state.communicators.map(...)` instead of mutating `newState.communicators` in place).",
+      "title": "verifyAndUpsertCommunicator is not a no-op when email matches, mutating Redux state and bumping lastEdited"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 50392,
+    "est_output_tokens_flash": 1330,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 2,
+    "post_verifier_count": 1
+  }
+}

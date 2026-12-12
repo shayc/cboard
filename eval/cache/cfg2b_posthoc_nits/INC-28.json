@@ -1,0 +1,31 @@
+{
+  "case_id": "INC-28",
+  "pr_number": 2086,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg2b_posthoc_nits",
+  "findings": [
+    {
+      "explanation": "In `src/components/PremiumFeature/PremiumRequiredModal.js`, `dialogText.title` was changed to reference `messages.tryPeriodFinishTitle` and `messages.featureBlockedTitle`. However, `src/components/PremiumFeature/PremiumFeature.messages.js` still defines these keys with the original double-`t` spelling: `tryPeriodFinishTittle` and `featureBlockedTittle`. As a result, both `messages.tryPeriodFinishTitle` and `messages.featureBlockedTitle` evaluate to `undefined`, so `<FormattedMessage {...undefined} />` renders with no `id` or `defaultMessage`. When `PremiumRequiredModal` opens (for example when unlocking the board via `handleLockClick` or clicking a blocked premium feature), `react-intl` throws an error for the missing `id`, crashing the React tree to a blank screen and preventing the user from communicating.",
+      "file": "src/components/PremiumFeature/PremiumRequiredModal.js",
+      "line_hint": "lines 25-30 (dialogText.title)",
+      "severity": "critical",
+      "suggested_fix": "Revert the property references in `PremiumRequiredModal.js` to `messages.tryPeriodFinishTittle` and `messages.featureBlockedTittle` (or rename the JS object keys in `src/components/PremiumFeature/PremiumFeature.messages.js` to `tryPeriodFinishTitle` and `featureBlockedTitle` while preserving their existing `id` values `'cboard.components.PremiumFeature.tryPeriodFinishTittle'` and `'cboard.components.PremiumFeature.featureBlockedTittle'` so existing translations are not broken).",
+      "title": "Undefined message keys in PremiumRequiredModal cause crash when modal opens",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "In the PR diff, `src/components/PremiumFeature/PremiumRequiredModal.js` changed `messages.tryPeriodFinishTittle` and `messages.featureBlockedTittle` to `messages.tryPeriodFinishTitle` and `messages.featureBlockedTitle`, while `src/components/PremiumFeature/PremiumFeature.messages.js` still defines `tryPeriodFinishTittle` and `featureBlockedTittle`. Spreading `undefined` into `<FormattedMessage>` breaks i18n and causes react-intl to throw when rendering the modal, which is a functional runtime bug introduced by this PR."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 20338,
+    "est_output_tokens_flash": 552,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg0_baseline"
+  }
+}

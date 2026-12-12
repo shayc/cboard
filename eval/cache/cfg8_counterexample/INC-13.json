@@ -1,0 +1,54 @@
+{
+  "case_id": "INC-13",
+  "pr_number": 1883,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg8_counterexample",
+  "findings": [
+    {
+      "explanation": "Previously, `BoardContainer.translateBoard` sanitized `board.tiles` via `board.tiles.filter(tile => (tile ? true : false))` before storing `translatedBoard` and passing it to `Board`. With `translateBoard` removed and raw `this.props.board` passed directly to `<Board>`, `Board.renderTiles` and `Board.renderTileFixedBoard` pass each element of `board.tiles` straight into `resolveTileLabel(tileToRender, this.props.intl)`, which unconditionally destructures `{ label, labelKey }`. Persisted or synced boards containing `null`/`undefined` tile slots will now throw a `TypeError` during render instead of skipping the empty slot.",
+      "failure_trace": "1. User loads a persisted or synced board whose `board.tiles` array contains a `null` or `undefined` slot (e.g., `[tile1, null, tile2]`).\n2. `BoardContainer.render` (`src/components/Board/Board.container.js` line 1519) passes raw `board={board}` directly to `<Board>`.\n3. `Board.renderTiles` (`src/components/Board/Board.component.js` lines 203-207) or `Board.renderTileFixedBoard` (lines 245-249) calls `resolveTileLabel(tileToRender, this.props.intl)` with `tileToRender === null`.\n4. `resolveTileLabel` (`src/helpers.js` line 59) destructures `({ label, labelKey })` from `null`, throwing `TypeError: Cannot destructure property 'label' of 'tileToRender' as it is null` and crashing the board view to a blank screen.",
+      "file": "src/components/Board/Board.component.js",
+      "line_hint": "renderTiles (L203-L207) / renderTileFixedBoard (L245-L249)",
+      "severity": "critical",
+      "suggested_fix": "Guard `resolveTileLabel` and `resolveBoardName` in `src/helpers.js` against nullish inputs (e.g., `if (!tile) return '';`), and filter out falsy tile entries in `Board.component.js` (e.g., `tiles.filter(Boolean).map(...)` in `renderTiles`, and guard `!tileToRender` in `renderTileFixedBoard`) as `translateBoard` previously did.",
+      "title": "Unfiltered null/undefined tiles in board.tiles crash Board rendering",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Removing `BoardContainer.translateBoard` dropped the `board.tiles.filter(tile => (tile ? true : false))` sanitization and passed raw `board` directly to `<Board>`, where `Board.renderTiles` and `Board.renderTileFixedBoard` now pass each element directly to `resolveTileLabel` which unconditionally destructures `{ label, labelKey }`, causing a runtime `TypeError` on null/undefined tile slots."
+    },
+    {
+      "explanation": "In the removed `BoardContainer.translateBoard`, board names were translated using `nameKey` whenever `!board.name` OR when `board.name` matched the trailing key segment of `board.nameKey` (`nameFromKey === board.name && intl.messages[board.nameKey]`), and tile labels were translated using `tile.labelKey` whenever `tile.labelKey && intl.messages[tile.labelKey]` existed\u2014even if `tile.label` was also set. The new `resolveBoardName` and `resolveTileLabel` helpers check `if (name) return name;` and `if (label) return label;` first, so any board or tile that carries both a default `name`/`label` and a `nameKey`/`labelKey` will no longer be localized in non-English languages.",
+      "failure_trace": "1. App is configured in a non-English locale (e.g., Spanish) where `intl.messages['cboard.board.home']` and `intl.messages['cboard.symbol.apple']` exist.\n2. User opens a board that has `name: 'home'` and `nameKey: 'cboard.board.home'`, or a tile with `label: 'apple'` and `labelKey: 'cboard.symbol.apple'`.\n3. `EditToolbar` calls `resolveBoardName(board, intl)` (`src/helpers.js` lines 51-57) and `Board.renderTiles` / `BoardContainer.handleTileClick` call `resolveTileLabel(tile, intl)` (`src/helpers.js` lines 59-65).\n4. `if (name) return name;` and `if (label) return label;` short-circuit before checking `nameKey` / `labelKey`, displaying `'home'` / `'apple'` and speaking `'apple'` instead of the translated Spanish strings.",
+      "file": "src/helpers.js",
+      "line_hint": "resolveBoardName (L51-L57) and resolveTileLabel (L59-L65)",
+      "severity": "major",
+      "suggested_fix": "Preserve `translateBoard`'s translation precedence: in `resolveBoardName`, translate `nameKey` when `intl?.messages?.[nameKey]` exists and either `!name` or `name === nameKey.split('.').pop()`; in `resolveTileLabel`, check `labelKey && intl?.messages?.[labelKey]` before falling back to `label`. Also guard nullish `board`/`tile` arguments.",
+      "title": "resolveBoardName and resolveTileLabel ignore nameKey/labelKey when name/label is present",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The newly added `resolveBoardName` and `resolveTileLabel` helpers in `src/helpers.js` return `name`/`label` before checking `nameKey`/`labelKey`, reversing `translateBoard`'s precedence and breaking localization and localized TTS for boards and tiles that have both a default `name`/`label` and a `nameKey`/`labelKey`."
+    },
+    {
+      "explanation": "`Board.component.js` still reads `this.props.board.name` directly in `handleBoardTitleClick` (and `handleBoardTitleClose`), which previously worked because `BoardContainer` passed `this.state.translatedBoard` with `name` populated from `nameKey`. Now that `BoardContainer` passes the untranslated Redux `board` directly, boards defined with `nameKey` and no `name` property (`board.name === undefined`) populate `titleDialogValue` with `undefined`, causing the rename dialog input to open empty and `handleBoardTitleSubmit` to throw when checking `this.state.titleDialogValue.length`.",
+      "failure_trace": "1. A logged-in user opens a board where `board.name` is `undefined` and `board.nameKey` is set (e.g., `'cboard.board.home'`).\n2. `EditToolbar` renders the localized title via `resolveBoardName(board, intl)`, and the user clicks the board title button to rename it.\n3. `Board.handleBoardTitleClick` (`src/components/Board/Board.component.js` lines 164-172) runs `this.setState({ openTitleDialog: true, titleDialogValue: this.props.board.name })`, setting `titleDialogValue` to `undefined` because `this.props.board` is now the untranslated Redux board (`src/components/Board/Board.container.js` line 1519).\n4. If the user submits the dialog without typing, `Board.handleBoardTitleSubmit` (`src/components/Board/Board.component.js` line 180) evaluates `this.state.titleDialogValue.length`, throwing `TypeError: Cannot read properties of undefined (reading 'length')`.",
+      "file": "src/components/Board/Board.component.js",
+      "line_hint": "handleBoardTitleClick (L164-L172) / handleBoardTitleSubmit (L179-L186)",
+      "severity": "major",
+      "suggested_fix": "Use `resolveBoardName(this.props.board, this.props.intl)` when initializing `titleDialogValue` in `handleBoardTitleClick` and `handleBoardTitleClose` in `src/components/Board/Board.component.js` (and guard `this.state.titleDialogValue` in `handleBoardTitleSubmit`).",
+      "title": "Board title edit dialog reads untranslated board.name and crashes on submit when name is undefined",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Passing raw `board` instead of `translatedBoard` from `BoardContainer` to `<Board>` leaves `this.props.board.name` as `undefined` for boards defined only with `nameKey`; because `Board.handleBoardTitleClick` still sets `titleDialogValue: this.props.board.name`, the rename dialog opens empty and `handleBoardTitleSubmit` throws a `TypeError` reading `.length` on `undefined`."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 27512,
+    "est_output_tokens_flash": 1858,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

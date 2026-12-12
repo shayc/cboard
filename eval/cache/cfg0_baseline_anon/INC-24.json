@@ -1,0 +1,42 @@
+{
+  "case_id": "INC-24",
+  "pr_number": 1014,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg0_baseline_anon",
+  "findings": [
+    {
+      "explanation": "In `this.axiosInstance.interceptors.response.use`, the error handler neither guards `error.response`/`error.config` nor returns `Promise.reject(error)`. 1) For any failed request with a status other than 403 (e.g., 400, 401, 404, 500), the `if` condition is false and the callback returns `undefined`. In Axios, returning a non-rejected value from a response error interceptor converts the error into a fulfilled promise resolving to `undefined`. Callers such as `createApiBoard`, `updateApiBoard`, and `deleteApiBoard` in `src/components/Board/Board.actions.js` will skip `.catch()` and execute `.then(res => ...)` with `res === undefined`, dispatching success actions with `undefined` and silently corrupting state or masking failures. 2) When a request fails without a server response (such as offline mode, network drop, or timeout), `error.response` is `undefined`, so evaluating `error.response.status` throws `TypeError: Cannot read property 'status' of undefined` instead of propagating the Axios error.",
+      "file": "src/api/api.js",
+      "line_hint": "API.constructor (lines 46-63)",
+      "severity": "critical",
+      "suggested_fix": "Guard against missing `error.response` and `error.config`, and always return `Promise.reject(error)` from the response error interceptor:\n\n```js\nthis.axiosInstance.interceptors.response.use(\n  response => response,\n  error => {\n    if (\n      error.response &&\n      error.response.status === 403 &&\n      error.config &&\n      error.config.baseURL === BASE_URL\n    ) {\n      ...\n    }\n    return Promise.reject(error);\n  }\n);\n```",
+      "title": "Axios response interceptor swallows non-403 errors and throws TypeError when offline"
+    },
+    {
+      "explanation": "On a 403 response, the interceptor calls `history.push('/login-signup/')` using a standalone `createBrowserHistory()` instance (`src/history.js`) and immediately calls `window.location.reload()`. 1) Cboard ships as Cordova native apps (Android, iOS, Windows/Electron) loaded from `file://` or `app://localhost`. Calling `createBrowserHistory().push('/login-signup/')` changes the URL path to `/login-signup/` (e.g. `file:///login-signup/`), and `window.location.reload()` attempts to reload that path rather than `index.html`, resulting in a file-not-found / blank screen. 2) `src/history.js` is not connected to the app's `<Router>`, so it only mutates `window.location` before forcing a full reload instead of performing SPA navigation. 3) On Android, `window.location.reload()` executes synchronously immediately after invoking the asynchronous `window.plugins.googleplus.disconnect(...)`, tearing down the JS context before the disconnect callback completes.",
+      "file": "src/api/api.js",
+      "line_hint": "API.constructor (lines 52-60) / src/history.js",
+      "severity": "critical",
+      "suggested_fix": "Avoid `window.location.reload()` and standalone `createBrowserHistory()` path reloads that break `file://` Cordova apps. Instead, pass the shared `history` instance to the app's `<Router>` for SPA navigation (or use hash-compatible routing in packaged apps), guard `window.plugins && window.plugins.googleplus`, and await/handle `disconnect` before redirecting without reloading the page.",
+      "title": "history.push('/login-signup/') with window.location.reload() breaks Cordova/packaged apps and aborts Google disconnect"
+    },
+    {
+      "explanation": "`API` configures `this.axiosInstance` with `baseURL: BASE_URL`, and also uses `this.axiosInstance` for third-party API calls in `src/api/api.js` (`getAzureVoices`, `arasaacPictogramsSearch`, `tawasolPictogramsSearch`, and `globalsymbolsPictogramsSearch`), passing absolute URLs. In Axios, `config.baseURL` remains set to the instance default (`BASE_URL`) even when an absolute URL is passed to `.get()`. As a result, a 403 response from Azure Speech or a symbol search provider still satisfies `error.config.baseURL === BASE_URL`, triggering `logout()`, clearing local boards/state, and redirecting to `/login-signup/`.",
+      "file": "src/api/api.js",
+      "line_hint": "API.constructor (lines 48-50) and lines 58-115",
+      "severity": "major",
+      "suggested_fix": "Check the actual request URL (for example, ensure `error.config.url` is a relative path or starts with `BASE_URL` rather than a third-party origin) or use a separate Axios instance without `BASE_URL` for external API requests such as Azure, ARASAAC, Tawasol, and GlobalSymbols.",
+      "title": "error.config.baseURL === BASE_URL triggers forced logout on third-party API 403 responses"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 6456,
+    "est_output_tokens_flash": 1123,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

@@ -1,0 +1,42 @@
+{
+  "case_id": "INC-35",
+  "pr_number": 1612,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg6_triage_scope_fix",
+  "findings": [
+    {
+      "explanation": "In `handleExportClick`, `labelFontSize` was inserted as the second argument in the `else if (type !== 'pdf' && !singleBoard)` branch (`EXPORT_HELPERS[exportConfig.callback](boards, labelFontSize, intl)`). When a user exports all boards in OpenBoard format (`type === 'openboard'` and `singleBoard === ''`), the preceding `if (type === 'openboard' && singleBoard)` branch is skipped and execution enters `else if (type !== 'pdf' && !singleBoard)`, calling `EXPORT_HELPERS.openboardExportAdapter(boards, labelFontSize, intl)`. However, `openboardExportAdapter` in `Export.helpers.js` was not modified in this PR and still expects `(boards, intl)` (as seen in the `singleBoard` branch `openboardExportAdapter(singleBoard, intl)` and the base implementation). Passing `labelFontSize` (a number such as `12`) into the `intl` parameter breaks `intl.formatMessage(...)` during OpenBoard export of all boards.",
+      "file": "src/components/Settings/Export/Export.container.js",
+      "line_hint": "handleExportClick (else if (type !== 'pdf' && !singleBoard))",
+      "severity": "major",
+      "suggested_fix": "Only pass `labelFontSize` to `pdfExportAdapter` (`type === 'pdf'` or `type === 'picsee_pdf'`), and handle `type === 'openboard'` without `singleBoard` by calling `EXPORT_HELPERS.openboardExportAdapter(boards, intl)` (matching the `singleBoard` branch). Also consider defaulting `labelFontSize` to `MEDIUM_FONT_SIZE` instead of `''`.",
+      "title": "Exporting all boards as OpenBoard passes labelFontSize as intl argument",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "In Export.container.js, the PR modified the `else if (type !== 'pdf' && !singleBoard)` branch of `handleExportClick` to pass `labelFontSize` as the second argument before `intl` (`EXPORT_HELPERS[exportConfig.callback](boards, labelFontSize, intl)`). Because `openboardExportAdapter` in Export.helpers.js still takes `(boards, intl)`, exporting all boards in OpenBoard format passes a numeric font size as `intl`, causing a runtime failure when `intl.formatMessage(...)` is called. This is a behavioral defect introduced by the PR."
+    },
+    {
+      "explanation": "The new \"PDF Settings\" -> \"Font size\" `ListItemSecondaryAction` renders `{this.state.loadingAll && (<CircularProgress ... />)}` inside `.Export__SelectContainer`, which appears copy-pasted from the \"Export All Boards\" row. Triggering \"Export All Boards\" causes an extraneous loading spinner to appear next to the Font size selector while leaving the `<Select>` rendered, whereas \"Export a single board\" (`loadingSingle`) does not show it.",
+      "file": "src/components/Settings/Export/Export.component.js",
+      "line_hint": "render (PDF Settings ListItemSecondaryAction)",
+      "severity": "minor",
+      "suggested_fix": "Remove the `{this.state.loadingAll && (<CircularProgress ... />)}` block from the PDF Settings `ListItemSecondaryAction` (and optionally disable the font size `<Select>` while `this.state.loadingAll || this.state.loadingSingle`).",
+      "title": "Stray loadingAll CircularProgress spinner rendered in PDF Settings Font size row",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "In Export.component.js, the new PDF Settings Font size `ListItemSecondaryAction` added by this PR conditionally renders `{this.state.loadingAll && (<CircularProgress ... />)}` alongside the Font size `<FormControl>` inside `.Export__SelectContainer`. This copy-paste mistake introduces unintended UI behavior by displaying an extraneous loading spinner in the Font size row whenever Export All Boards is in progress."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 30594,
+    "est_output_tokens_flash": 905,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg5_review_md"
+  }
+}

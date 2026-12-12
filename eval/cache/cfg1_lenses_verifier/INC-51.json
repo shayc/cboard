@@ -1,0 +1,29 @@
+{
+  "case_id": "INC-51",
+  "pr_number": 1672,
+  "kind": "incident",
+  "severity": "minor",
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "In `Navigation.component.js`, the Quiet Builder mode `<Switch>` binds `checked={this.state.enableQuietBuilderMode}`, whereas `App.reducer.js` (`navigationSettings.quietBuilderMode`), `Board.container.js` (`navigationSettings.quietBuilderMode`), `Navigation`'s constructor (`this.state = { ...props.navigationSettings }`), and `toggleQuietBuilderMode` (`this.setState({ quietBuilderMode: !this.state.quietBuilderMode })`) all use `quietBuilderMode`. Because `this.state.enableQuietBuilderMode` is always `undefined`: (1) the Material-UI `<Switch>` behaves as an uncontrolled component and ignores the persisted `quietBuilderMode` value, always rendering unchecked when Navigation settings are opened even if Quiet Builder mode is enabled; (2) toggling it updates `this.state.quietBuilderMode` (e.g., `!true === false`) while flipping the uncontrolled switch ON, leaving the UI desynchronized and inverted relative to persisted state. Additionally, for existing users whose persisted `navigationSettings` predates this key, `this.state.quietBuilderMode` will be `undefined`, so falling back with `|| false` (matching `this.state.liveMode || false` and `this.state.improvePhraseActive || false` in the same component) prevents an uncontrolled-to-controlled `<Switch>` transition.",
+      "file": "src/components/Settings/Navigation/Navigation.component.js",
+      "line_hint": "render() Switch checked prop (lines 295-300 in head diff) and toggleQuietBuilderMode (lines 78-82 in head diff)",
+      "severity": "major",
+      "suggested_fix": "Update the `<Switch>` `checked` prop to read `this.state.quietBuilderMode || false`:\n\n```jsx\n<Switch\n  checked={this.state.quietBuilderMode || false}\n  onChange={this.toggleQuietBuilderMode}\n  value=\"active\"\n  color=\"secondary\"\n/>\n```",
+      "title": "Quiet Builder mode Switch binds `enableQuietBuilderMode` instead of `quietBuilderMode`"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 36301,
+    "est_output_tokens_flash": 1699,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 3,
+    "post_verifier_count": 1
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "case_id": "INC-45",
+  "pr_number": 2244,
+  "kind": "incident",
+  "severity": "minor",
+  "config_id": "cfg8_counterexample",
+  "findings": [
+    {
+      "explanation": "`remoteImageLoader.ts` tracks processed URLs in a module-level `handled` `Set` that is never cleared when `clearCachedMedia()` is called on logout (`Login.actions.js`), nor when an entry is evicted by LRU or fails to write in `putCachedImage` (which catches errors internally and resolves instead of throwing). In a single-page or Cordova session, after a user logs out (clearing the IndexedDB `cached` store) and logs back in or continues using boards without reloading the app, `storeRemoteImage(url)` sees `handled.has(url) === true` and exits early. Those remote symbols are never re-cached in IndexedDB and will fail to render when the device goes offline.",
+      "failure_trace": "1. User opens a board while online with a remote symbol URL `U` (e.g. `https://globalsymbols.com/symbol.png`). `SymbolImage` `onLoad` calls `storeRemoteImage(U)` in `src/idb/media/remoteImageLoader.ts:12`, which executes `handled.add(U)` (line 14) and caches `U` via `putCachedImage`.\n2. User logs out (`logout()` in `src/components/Account/Login/Login.actions.js:81`), calling `clearCachedMedia()`, which clears the `cached` store in IndexedDB (`src/idb/media/imageCache.ts:170`) without clearing `handled`.\n3. In the same app session (without a full page reload), the user logs back in or navigates to a board containing `U`. `SymbolImage` `onLoad` calls `storeRemoteImage(U)`.\n4. `src/idb/media/remoteImageLoader.ts:13`: `if (handled.has(url) || !navigator.onLine) return;` evaluates `handled.has(U)` as `true` and returns immediately without checking IndexedDB or re-caching `U`.\n5. When the device later goes offline, `SymbolImage` `onError` calls `getCachedImage(U)`, which returns `undefined` because `cached` is empty for `U`, causing the symbol image to fail to render offline.",
+      "file": "src/idb/media/remoteImageLoader.ts",
+      "line_hint": "storeRemoteImage (lines 3-28) & Login.actions.js logout (line 81)",
+      "severity": "major",
+      "suggested_fix": "Export a reset helper (e.g., `resetHandledRemoteImages()` or clear `handled` inside `clearCachedMedia()` / via a shared callback) and invoke it when `clearCachedMedia()` runs. Also consider having `handled` track only in-flight or non-retryable failed URLs (since `getCachedImage(url)` already deduplicates against IndexedDB and avoids stale session state after LRU eviction), or remove `url` from `handled` if `putCachedImage` fails/skips.",
+      "title": "Session-wide `handled` Set prevents re-caching remote symbols after logout or eviction",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR introduces `remoteImageLoader.ts` with a module-level `handled` Set and `Login.actions.js` calling `clearCachedMedia()` on logout. Because `handled` is never cleared when `clearCachedMedia()` clears the IndexedDB `cached` store (or when entries are evicted or fail/skip in `putCachedImage`), subsequent `storeRemoteImage(url)` calls in the same SPA/Cordova session exit early and fail to re-cache remote symbols, breaking offline image rendering. This is a behavioral offline-caching defect introduced entirely by new code in this PR."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 35615,
+    "est_output_tokens_flash": 790,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

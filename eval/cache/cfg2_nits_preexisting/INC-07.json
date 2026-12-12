@@ -1,0 +1,58 @@
+{
+  "case_id": "INC-07",
+  "pr_number": 2108,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [
+    {
+      "category": "bug",
+      "explanation": "Previously, `BoardContainer.componentDidMount` called `getApiObjects()` whenever a logged-in user navigated to a board (including right after login), and `login()` in `Login.actions.js` explicitly fetched missing boards from `currentCommunicator.boards` via `API.getBoard(id)`. This PR removes `getApiObjects()` from `BoardContainer.componentDidMount`, removes the `API.getBoard(id)` loop from `Login.actions.js` (relying on `loginData.boards || []`), and moves `getApiObjects()` to `AppContainer`. However, `AppContainer` only calls `handleDataRefresh` in `componentDidMount`, `online`, `visibilitychange`, and `onCvaResume`\u2014it has no `componentDidUpdate` to react when `isLogged` changes from `false` to `true` (or when `userId` changes). Because `AppContainer` is already mounted while the user is logged out, logging in during a session will not trigger `getApiObjects()`, leaving remote communicators and boards unsynced until the user reloads the page, reconnects, or switches tabs/resumes the app (and if `loginData.boards` is absent, e.g., for `activatedData` or OAuth payloads without embedded boards, no remote boards are fetched on login at all).",
+      "file": "src/components/App/App.container.js",
+      "line_hint": "componentDidMount / handleDataRefresh (missing componentDidUpdate)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Add `componentDidUpdate(prevProps)` to `AppContainer` to detect login or account changes (`(!prevProps.isLogged && this.props.isLogged)` or `prevProps.userId !== this.props.userId`), reset `this.lastSyncTime = null` so a prior session's throttle does not block the new user's sync, and call `this.handleDataRefresh('User logged in')` (or dispatch `getApiObjects()` from the login flow). Also ensure `login()` in `Login.actions.js` still handles cases where `loginData.boards` is not returned.",
+      "title": "Sync (`getApiObjects`) is not triggered when a user logs in during an existing session"
+    },
+    {
+      "category": "bug",
+      "explanation": "In `AppContainer.handleDataRefresh`, the throttle check `this.isSyncRecentlyExecuted() && !hasPendingSyncBoards` is bypassed whenever `hasPendingSyncBoards` is `true`. Because `this.props.getApiObjects()` is asynchronous and `handleDataRefresh` has no in-flight guard, `hasPendingSyncBoards` remains `true` while the request is pending. When multiple events fire close together\u2014such as `resume` (`handleCvaResume`) and `visibilitychange` (`handleWebVisibilityChange`) both firing on Cordova/mobile when returning to the app, or `online` firing near `visibilitychange`\u2014`handleDataRefresh` dispatches concurrent duplicate `getApiObjects()` calls. Additionally, `this.lastSyncTime = Date.now()` is recorded before `getApiObjects()` resolves, even if the request fails.",
+      "file": "src/components/App/App.container.js",
+      "line_hint": "handleDataRefresh",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Track an in-flight flag (e.g., `this.isSyncInProgress`) on `AppContainer` (or in state), return early from `handleDataRefresh` if a sync is already in flight, and clear the flag in a `finally` block (updating `this.lastSyncTime` when the sync finishes).",
+      "title": "Concurrent `getApiObjects` calls can fire when `hasPendingSyncBoards` is true"
+    },
+    {
+      "category": "nit",
+      "explanation": "`handleDataRefresh` leaves three `console.log` statements (`'Sync skipped - Device is offline'`, `` `Sync skipped - throttled (${source})` ``, and `` `Sync dispatched - ${source}` ``) in production code.",
+      "file": "src/components/App/App.container.js",
+      "line_hint": "handleDataRefresh",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Remove the leftover `console.log` calls from `handleDataRefresh`.",
+      "title": "Leftover debug `console.log` calls in `handleDataRefresh`"
+    },
+    {
+      "category": "nit",
+      "explanation": "`hasPendingSyncBoards` was added to `mapStateToProps` and is read from `this.props` in `handleDataRefresh`, but it was not added to `AppContainer.propTypes`.",
+      "file": "src/components/App/App.container.js",
+      "line_hint": "AppContainer.propTypes / mapStateToProps",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Add `hasPendingSyncBoards: PropTypes.bool` to `AppContainer.propTypes`.",
+      "title": "Missing `hasPendingSyncBoards` entry in `AppContainer.propTypes`"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 10300,
+    "est_output_tokens_flash": 1092,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

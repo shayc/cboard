@@ -1,0 +1,14 @@
+{
+  "config_id": "cfg0_baseline_anon",
+  "mode": "baseline",
+  "split_nits": false,
+  "sibling_hunt": false,
+  "use_review_md": false,
+  "review_md_sha256": null,
+  "include_callers": false,
+  "require_counterexample": false,
+  "model": "flash",
+  "escalate_risk_model": null,
+  "anonymize": true,
+  "total_cases": 15
+}

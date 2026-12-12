@@ -1,0 +1,30 @@
+{
+  "case_id": "INC-20",
+  "pr_number": 1276,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg8_counterexample",
+  "findings": [
+    {
+      "explanation": "`console.err` is not a standard JavaScript `Console` API method (`console.error` is, as used on line 212 of the same file). When `tts.cancel()` throws an error and execution enters the `catch (error)` block, calling `console.err(error)` throws `TypeError: console.err is not a function`, defeating the `try/catch` guard and still crashing the speech cancellation flow.",
+      "failure_trace": "1. User triggers `cancelSpeech()` in a state where `tts.cancel()` throws an exception (the exact failure mode this PR aims to catch).\n2. Execution enters the `catch (error)` block at `src/providers/SpeechProvider/SpeechProvider.actions.js` in `cancelSpeech()` and evaluates `console.err(error)`.\n3. Because `console.err` is `undefined` in browsers/WebViews/Electron, JavaScript throws an uncaught `TypeError: console.err is not a function`, crashing the handler/app instead of recovering from the `tts.cancel()` failure.",
+      "file": "src/providers/SpeechProvider/SpeechProvider.actions.js",
+      "line_hint": "cancelSpeech (catch block, console.err(error))",
+      "severity": "critical",
+      "suggested_fix": "Replace `console.err(error);` with `console.error(error);`.",
+      "title": "Typo `console.err` in catch block throws TypeError when tts.cancel() fails",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR introduces a `try/catch` block around `tts.cancel()` with `console.err(error)` in the catch handler. Because `console.err` is undefined on the standard `Console` API, any exception thrown by `tts.cancel()` triggers an uncaught `TypeError: console.err is not a function`, causing a runtime crash and defeating the error-handling guard added by this PR."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 7942,
+    "est_output_tokens_flash": 431,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

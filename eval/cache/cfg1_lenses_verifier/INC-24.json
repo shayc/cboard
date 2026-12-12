@@ -1,0 +1,61 @@
+{
+  "case_id": "INC-24",
+  "pr_number": 1014,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "The response error interceptor registered on `this.axiosInstance` only handles `error.response.status === 403 && error.config.baseURL === BASE_URL` and has no `return Promise.reject(error);` (or `throw error;`). In Axios, when an error interceptor returns normally (`undefined`), the rejected promise is converted into a fulfilled promise resolving to `undefined`. Any non-403 HTTP error (400, 401, 404, 500, etc.) will therefore enter `.then(...)` / post-`await` code with `undefined` instead of entering `.catch(...)`: methods like `getLanguage` and `getAzureVoices` in `src/api/api.js` will throw a `TypeError` destructuring `{ status, data }` from `undefined`, while callers like `createApiBoard`, `updateApiBoard`, `deleteApiBoard`, and `getApiObjects` in `src/components/Board/Board.actions.js` will take their `.then()` branch and dispatch `*_SUCCESS` actions with `undefined` instead of `*_FAILURE`.",
+      "file": "src/api/api.js",
+      "line_hint": "constructor / interceptors.response.use (lines 46-63)",
+      "severity": "critical",
+      "suggested_fix": "Always `return Promise.reject(error);` at the end of the response error interceptor so errors propagate to callers' `.catch` / `try-catch` handlers.",
+      "title": "Axios response error interceptor swallows all non-403 errors and resolves with undefined"
+    },
+    {
+      "explanation": "The error interceptor evaluates `error.response.status === 403 && error.config.baseURL === BASE_URL` without checking whether `error.response` or `error.config` exists. For offline requests, network failures, CORS failures, or timeouts\u2014frequent in an offline-first AAC app\u2014Axios passes an error with `error.response === undefined`. Accessing `error.response.status` throws `TypeError: Cannot read property 'status' of undefined`, masking the original network error across all `axiosInstance` calls.",
+      "file": "src/api/api.js",
+      "line_hint": "constructor / interceptors.response.use (lines 49-52)",
+      "severity": "major",
+      "suggested_fix": "Guard against missing `error`, `error.response`, and `error.config` before reading nested properties (e.g., `if (error && error.response && error.response.status === 403 && error.config && error.config.baseURL === BASE_URL)`).",
+      "title": "Unsafe dereference of error.response.status when error.response is undefined (network/offline errors)"
+    },
+    {
+      "explanation": "`this.axiosInstance` is configured with `baseURL: BASE_URL`, and `API` methods for third-party services (`getAzureVoices`, `arasaacPictogramsSearch`, `tawasolPictogramsSearch`, `globalsymbolsPictogramsSearch`) also make requests through `this.axiosInstance.get(absoluteUrl)`. In Axios, `instance.defaults.baseURL` remains set on `config.baseURL` (and therefore `error.config.baseURL`) even when an absolute external URL is passed. As a result, a 403 response from Azure Speech Services, ARASAAC, Tawasol, or GlobalSymbols still satisfies `error.config.baseURL === BASE_URL`, unexpectedly logging the user out of Cboard and reloading the app.",
+      "file": "src/api/api.js",
+      "line_hint": "interceptors.response.use (lines 48-52) and external API methods (lines 61-116)",
+      "severity": "major",
+      "suggested_fix": "Check the actual target URL (for example, verify `error.config.url` is relative or starts with `BASE_URL` rather than checking `error.config.baseURL === BASE_URL`), or use a separate Axios instance for third-party APIs.",
+      "title": "403 check on error.config.baseURL falsely matches external API requests"
+    },
+    {
+      "explanation": "`src/history.js` creates a standalone `createBrowserHistory()` instance, and on 403 the interceptor calls `history.push('/login-signup/')` immediately followed by `window.location.reload()`. In Cordova mobile apps loaded from `file://`, `pushState` rewrites the URL to `file:///login-signup/`, and `window.location.reload()` attempts to load that non-existent path from the filesystem, crashing the app to a blank screen where the user cannot communicate. Additionally, synchronous `window.location.reload()` runs immediately after `getStore().dispatch(logout())` and the callback-based `window.plugins.googleplus.disconnect(...)`, racing with async `redux-persist` storage flushes and Google Plus disconnect completion\u2014which can leave stale credentials persisted and trigger a repeated 403/reload loop.",
+      "file": "src/api/api.js",
+      "line_hint": "constructor / interceptors.response.use (lines 53-61) & src/history.js (lines 1-4)",
+      "severity": "critical",
+      "suggested_fix": "Avoid calling `window.location.reload()` after `createBrowserHistory().push('/login-signup/')`; navigate through the app's configured router history after `logout()` and async `googleplus.disconnect` complete without reloading a `pushState` URL on `file://` targets.",
+      "title": "history.push + window.location.reload breaks file:// Cordova apps and races with async logout/disconnect"
+    },
+    {
+      "explanation": "When `isAndroid()` returns true, the 403 interceptor directly accesses `window.plugins.googleplus.disconnect(...)` without checking whether `window.plugins` or `window.plugins.googleplus` is defined. On Android mobile browsers, or in Cordova before plugins are ready / if the Google Plus plugin is unavailable, accessing `window.plugins.googleplus` throws a synchronous `TypeError`, aborting the interceptor before `getStore().dispatch(logout())`, `history.push('/login-signup/')`, and `window.location.reload()` execute.",
+      "file": "src/api/api.js",
+      "line_hint": "interceptors.response.use (lines 53-57)",
+      "severity": "major",
+      "suggested_fix": "Guard against missing Cordova plugin globals (without using post-Chromium-93 syntax) and provide an error callback so plugin failures cannot abort logout and redirection:\n```js\nif (\n  isAndroid() &&\n  window.plugins &&\n  window.plugins.googleplus &&\n  typeof window.plugins.googleplus.disconnect === 'function'\n) {\n  window.plugins.googleplus.disconnect(\n    msg => {\n      console.log('disconnect msg' + msg);\n    },\n    err => {\n      console.error('disconnect error', err);\n    }\n  );\n}\n```",
+      "title": "Unguarded window.plugins.googleplus.disconnect call throws when Cordova plugin is unavailable on Android"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 30287,
+    "est_output_tokens_flash": 5061,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 11,
+    "post_verifier_count": 5
+  }
+}

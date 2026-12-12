@@ -1,0 +1,53 @@
+{
+  "case_id": "CTRL-16",
+  "pr_number": 2017,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "`isRetryableError` accesses `error.message.toLowerCase()` unconditionally inside the retry loop's `catch (err)` block (evaluated whenever `attempt < MAX_RETRIES`), with no outer `try/catch` in `speak`. If `elevenLabsSynthesizer.synthesizeSpeechElevenLabs` rejects with `null`/`undefined`, a string, an `Event`, or an object without a string `.message` property, `isRetryableError(err)` throws a `TypeError`. Because `SpeechProvider.actions.js` calls `tts.speak(...)` without `await` or `.catch()`, this produces an unhandled promise rejection, skips `clearTimeout(speakAlertTimeoutId)` (triggering a spurious `cloudSpeakError` notification after 5 seconds), bypasses the `platformVoices` fallback, and never invokes `onend` (leaving Redux `speech.isSpeaking` stuck `true`). Similarly, `voiceErr.message` in the fallback `getVoices()` `catch` block is unguarded if `voiceErr` is null/undefined.",
+      "file": "src/providers/SpeechProvider/tts.js",
+      "line_hint": "speak -> isRetryableError and fallback voiceErr catch (lines 291-355)",
+      "severity": "major",
+      "suggested_fix": "Safely normalize the error message before calling `.toLowerCase()`, e.g.: `const message = (error && typeof error.message === 'string' ? error.message : String(error ?? '')).toLowerCase();`, and log `voiceErr?.message ?? voiceErr` in the fallback `catch` block.",
+      "title": "Unsafe `error.message.toLowerCase()` dereference in `isRetryableError` can crash `tts.speak`"
+    },
+    {
+      "explanation": "The ElevenLabs retry loop introduces multi-second async waits (`await delay(backoffMs)` for 600ms and 1200ms) plus `await this.getVoices()` in the fallback path, without checking whether speech was cancelled or superseded by a newer `tts.speak()` call. `tts.cancel()` pauses `audioElement`, clears `speakQueue`, and calls `synth.cancel()`, but does not abort pending `delay` timers or invalidate in-flight `speak()` invocations. Once a pending `await` resolves, a cancelled or superseded `speak()` call still executes `synthesizeSpeechElevenLabs`, pushes to `speakQueue` and calls `playQueue()`, speaks the fallback `SpeechSynthesisUtterance`, or invokes `onend` (dispatching `endSpeech()` and prematurely clearing `isSpeaking` for a newer utterance).",
+      "file": "src/providers/SpeechProvider/tts.js",
+      "line_hint": "cancel() and speak() ElevenLabs retry/fallback path (lines 272-378)",
+      "severity": "major",
+      "suggested_fix": "Maintain a speech generation counter incremented in both `speak()` and `cancel()` (and store any active retry `delay` timer ID so `cancel()` can clear it). After each `await` (`delay`, `synthesizeSpeechElevenLabs`, and `this.getVoices()`), return early without synthesizing, enqueueing, speaking, or calling `onend` if the captured generation ID no longer matches the current generation.",
+      "title": "Missing cancellation and concurrency guard across async retry backoff and fallback voice loading"
+    },
+    {
+      "explanation": "`tts.js` defines `getConnectionStatus()` (reading `app.isConnected` from the Redux store), but the `ELEVEN_LABS` branch in `speak` does not check it before entering the synthesis/retry loop, and `isRetryableError` treats `'network'` and `'fetch'` errors as retryable. When a device is offline in this offline-first AAC app, every tile tap using an ElevenLabs voice runs up to 3 synthesis attempts with `600ms + 1200ms` (1.8s) of artificial backoff delays before falling back to local `platformVoices`. On slow-failing network stacks, total elapsed time can also exceed the 5000ms `setCloudSpeakAlertTimeout` threshold, showing `cloudSpeakError` before fallback speech plays.",
+      "file": "src/providers/SpeechProvider/tts.js",
+      "line_hint": "speak -> ElevenLabs branch (lines 285-343)",
+      "severity": "major",
+      "suggested_fix": "Check `getConnectionStatus()` before entering the ElevenLabs synthesis/retry loop (or skip retries when `!getConnectionStatus()`) so offline requests immediately fall back to a matching local voice without 1.8s+ retry delays.",
+      "title": "Offline mode stalls through 3 ElevenLabs retries and backoff delays before local fallback"
+    },
+    {
+      "explanation": "In the new local fallback path, `SpeechSynthesisUtterance` only assigns `msg.onend = onend` and does not assign `msg.onerror` or guard against `typeof SpeechSynthesisUtterance === 'undefined'` / `!synth` / synchronous errors from `synth.speak(msg)`. Because the fallback always runs asynchronously after ElevenLabs request attempts and up to 1.8s of retry backoff delays, user-gesture activation on Safari, iOS, and mobile WebViews can expire before `synth.speak(msg)` runs, causing `SpeechSynthesis` to emit an `error` event (such as `not-allowed`) instead of `end`. Without `msg.onerror` and a `try/catch`, `onend({ error: true })` is never called and `speech.isSpeaking` remains stuck `true` in Redux.",
+      "file": "src/providers/SpeechProvider/tts.js",
+      "line_hint": "speak -> local fallback utterance (lines 361-376)",
+      "severity": "major",
+      "suggested_fix": "Check `synth && typeof SpeechSynthesisUtterance !== 'undefined'` before constructing the utterance, wrap `synth.speak(msg)` in a `try/catch`, and set `msg.onerror = () => onend({ error: true })` so speech state cleanup and error notification always run on local fallback failures.",
+      "title": "Local fallback utterance lacks `msg.onerror` and `synth` availability guards"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 21589,
+    "est_output_tokens_flash": 3203,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 6,
+    "post_verifier_count": 4
+  }
+}

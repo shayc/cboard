@@ -1,0 +1,40 @@
+{
+  "case_id": "INC-34",
+  "pr_number": 1626,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg7_base_callers",
+  "findings": [
+    {
+      "explanation": "`handleRepeatLastSpokenSentence` calls `output.findLast(...)`. `Array.prototype.findLast` was added in Chromium 97 / ES2023 and is not polyfilled by the build, violating Cboard's Chromium 93 compatibility floor for the Windows Electron app. When a user presses `Ctrl+Y` or `Ctrl+Shift+Z` on Chromium 93 (or older WebViews), calling `output.findLast` throws `TypeError: output.findLast is not a function`, breaking the repeat shortcut.",
+      "file": "src/components/Board/Output/Output.container.js",
+      "line_hint": "handleRepeatLastSpokenSentence (lines 238-241)",
+      "severity": "major",
+      "suggested_fix": "Replace `output.findLast(...)` with a reverse `for` loop starting from the end of `output` (e.g., `for (let i = output.length - 2; i >= 0; i--)`) so it works on Chromium 93 and older browsers.",
+      "title": "`Array.prototype.findLast` fails on Windows Electron (Chromium 93)",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "`handleRepeatLastSpokenSentence` is newly added by this PR and uses `output.findLast(...)`, which throws a runtime `TypeError` on Chromium 93 (used by the Windows Electron app) where `Array.prototype.findLast` is unsupported and unpolyfilled."
+    },
+    {
+      "explanation": "In `handleRepeatLastSpokenSentence`, if no matching element is found (e.g., `output` is empty or has only one element), `text` defaults to `''` and `this.speakOutput('')` is still called. `speakOutput` unconditionally invokes `cancelSpeech()`, `this.props.clickOutput('')`, and `speak('', onend)`, which interrupts any currently playing TTS even when there is nothing to repeat. Additionally, skipping `index !== output.length - 1` and taking a single `element.label` assumes live mode (where `addLiveOutputTile` appends a trailing `defaultLiveTile` at `output.length - 1`); when `isLiveMode` is false, this drops the last symbol in the output bar and speaks only the single second-to-last symbol (or nothing when `output.length === 1`) instead of repeating the sentence.",
+      "file": "src/components/Board/Output/Output.container.js",
+      "line_hint": "handleRepeatLastSpokenSentence (lines 238-244)",
+      "severity": "major",
+      "suggested_fix": "Return early if no non-empty label/sentence is found instead of calling `this.speakOutput('')` (which cancels ongoing speech). Handle non-live mode explicitly\u2014either repeat the full sentence via `this.play()` when `!this.props.isLiveMode` and `output.length > 0`, or only exclude `output.length - 1` when a live tile is at the end.",
+      "title": "Calling `speakOutput('')` cancels ongoing speech when nothing matches, and `index !== output.length - 1` breaks non-live mode",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "`handleRepeatLastSpokenSentence` is newly added by this PR and unconditionally calls `this.speakOutput('')` when no match is found\u2014canceling any ongoing TTS speech\u2014while `index !== output.length - 1` and taking a single `element.label` breaks repeating in non-live mode."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 10513,
+    "est_output_tokens_flash": 760,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

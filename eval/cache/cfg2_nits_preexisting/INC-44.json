@@ -1,0 +1,68 @@
+{
+  "case_id": "INC-44",
+  "pr_number": 977,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [
+    {
+      "category": "bug",
+      "explanation": "Several Joyride tour steps target buttons using hardcoded English `aria-label` CSS selectors: `'button:enabled[aria-label=\"Set as Root Board\"]'`, `'[aria-label=\"Board Information\"]'`, `'button:enabled[aria-label=\"Edit board name and description\"]'`, and `'button:enabled[aria-label=\"Publish Board\"],button:enabled[aria-label=\"Unpublish Board\"]'`. Because `CommunicatorDialogBoardItem` localizes `aria-label` values via `intl.formatMessage(...)`, these selectors fail to match in any non-English language, breaking the tour for non-English users.",
+      "file": "src/components/Communicator/CommunicatorDialog/CommunicatorDialogTour.component.js",
+      "line_hint": "commBoardsHelpSteps, publicBoardsHelpSteps, and allMyBoardsHelpSteps target selectors",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Add stable, non-localized `className` or `data-*` attributes to those buttons in `CommunicatorDialogBoardItem.component.js` and target those selectors in `CommunicatorDialogTour.component.js` instead of English `aria-label` strings.",
+      "title": "Hardcoded English aria-label selectors break tour in non-English locales"
+    },
+    {
+      "category": "bug",
+      "explanation": "When migrating from `liveHelp.isCommunicatorTourEnabled` to `liveHelp.communicatorTour` in `App.reducer.js`, `login` removed `isCommunicatorTourEnabled: false` from the `disableTour(...)` call for `type === 'local'` without disabling `communicatorTour`. Unlike all other tours (`isRootBoardTourEnabled`, `isUnlockedTourEnabled`, `isSettingsTourEnabled`, `isAnalyticsTourEnabled`), all three communicator builder tours remain enabled after local login.",
+      "file": "src/components/Account/Login/Login.actions.js",
+      "line_hint": "login function, lines 64-73",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Include `communicatorTour: { isCommBoardsEnabled: false, isPublicBoardsEnabled: false, isAllMyBoardsEnabled: false }` in the `disableTour` payload when `type === 'local'`.",
+      "title": "Communicator builder tours are not disabled on local login"
+    },
+    {
+      "category": "bug",
+      "explanation": "`CommunicatorDialogBoardItem` is rendered inside `boards.slice(0, limit).map(...)` for every board in the list, so assigning `id=\"CommunicatorDialog__boards__item__image__Btn\"` to its edit-image `<Button>` creates duplicate `id` attributes in the DOM whenever more than one board is shown, violating HTML/accessibility uniqueness.",
+      "file": "src/components/Communicator/CommunicatorDialog/CommunicatorDialogBoardItem.component.js",
+      "line_hint": "Edit image Button around line 303",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Replace `id=\"CommunicatorDialog__boards__item__image__Btn\"` with a class name (e.g., `className=\"CommunicatorDialog__boards__item__image__Btn\"`) and update the Joyride `target` in `CommunicatorDialogTour.component.js` to `.CommunicatorDialog__boards__item__image__Btn`.",
+      "title": "Duplicate id attribute on board item edit-image button"
+    },
+    {
+      "category": "bug",
+      "explanation": "In `allMyBoardsHelpSteps`, the legend item for `walkthroughAllMyBoardsPublishBoard` (\"Publish board: Make your board public...\") renders `<HomeIcon />` (which represents Root Board elsewhere in the dialog and tour) instead of `<PublicIcon />`.",
+      "file": "src/components/Communicator/CommunicatorDialog/CommunicatorDialogTour.component.js",
+      "line_hint": "allMyBoardsHelpSteps, walkthroughAllMyBoardsPublishBoard ListItem",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Replace `<HomeIcon />` with `<PublicIcon />` for the `walkthroughAllMyBoardsPublishBoard` `ListItemIcon`.",
+      "title": "Wrong icon (HomeIcon) shown for Publish Board in tour legend"
+    },
+    {
+      "category": "nit",
+      "explanation": "`walkthroughSearch` and `walkthroughPublicBoardsDetail` both contain the typo `\"buttton\"` instead of `\"button\"` (also mirrored in `src/translations/src/cboard.json`).",
+      "file": "src/components/Communicator/CommunicatorDialog/CommunicatorDialog.messages.js",
+      "line_hint": "walkthroughSearch and walkthroughPublicBoardsDetail",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Change `\"buttton\"` to `\"button\"` in both `CommunicatorDialog.messages.js` and `src/translations/src/cboard.json`.",
+      "title": "Typo \"buttton\" in walkthrough messages"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 19938,
+    "est_output_tokens_flash": 1087,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

@@ -1,0 +1,53 @@
+{
+  "case_id": "INC-25",
+  "pr_number": 2330,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "In `GazeController.start(videoEl)`, there is no cancellation or generation guard across the four `await` points (`FilesetResolver.forVisionTasks`, `_createLandmarker`, `navigator.mediaDevices.getUserMedia`, and `this.video.play()`). If `stop()` is called while `start()` is awaiting (for example, when eye control or scanning is disabled or `GazeSwitchProvider` unmounts during camera permission or model loading), `stop()` sets `this.status` to `GAZE_STATUS.IDLE` and cleans up only what has been created so far. When `start()` resumes, it proceeds to create `this.faceLandmarker` and/or open `this.stream`, attach `this.video.srcObject = this.stream`, set status to `GAZE_STATUS.READY`, and start `_loop()` (or, if `stop()` ran between `_createLandmarker` and `getUserMedia`, `this.faceLandmarker` is `null` so `_loop()` exits immediately while `this.stream` remains open and unstopped). Furthermore, resetting `this.status` to `IDLE` in `stop()` bypasses `if (this.status === GAZE_STATUS.LOADING || this.faceLandmarker) return;` if `start()` is called again before the first `start()` settles, allowing concurrent `start()` calls to race and leak resources. Additionally, `GazeSwitchProvider.handleSwitch` in `GazeSwitchProvider.component.js` only checks `this.props.scannerActive` rather than `this.isEnabled`, so if `active` is turned off while `scannerActive` stays `true` and `_loop()` keeps running, blinks still dispatch synthetic `Enter` keydowns.",
+      "file": "src/providers/GazeSwitchProvider/GazeController.js",
+      "line_hint": "start (lines 76-100) and stop (lines 122-146)",
+      "severity": "major",
+      "suggested_fix": "Track an incrementing start token/session ID (e.g., `this._startToken = 0`) incremented in both `start()` and `stop()`. After each `await` in `start()`, check if the token still matches; if cancelled, close any created `faceLandmarker`, stop all tracks on any acquired `stream`, clear `video.srcObject`, and return early without starting `_loop()`. Also check `this.isEnabled` inside `handleSwitch()` in `src/providers/GazeSwitchProvider/GazeSwitchProvider.component.js`.",
+      "title": "Async cancellation race in GazeController.start/stop leaks camera stream and FaceLandmarker"
+    },
+    {
+      "explanation": "In the `catch (err)` block of `GazeController.start(videoEl)`, `this._setStatus(GAZE_STATUS.ERROR, err && err.message)` is immediately followed by `this.stop()`, which unconditionally calls `this._setStatus(GAZE_STATUS.IDLE)`. When camera access is denied, no webcam is available, or MediaPipe initialization fails, `onStatus` receives `'error'` and then `'idle'` synchronously. In `GazeSwitchProvider.component.js`, `STATUS_MESSAGE` only maps `LOADING`, `READY`, `NO_FACE`, and `ERROR` (`STATUS_MESSAGE[status] || messages.loading`), so the `IDLE` state causes the `role=\"status\" aria-live=\"polite\"` widget to fall back to and announce `messages.loading` indefinitely instead of the error message.",
+      "file": "src/providers/GazeSwitchProvider/GazeController.js",
+      "line_hint": "start catch block (lines 96-99) and stop (line 145)",
+      "severity": "major",
+      "suggested_fix": "Extract resource cleanup into a helper (or pass `nextStatus = GAZE_STATUS.IDLE` to `stop()`) so that error cleanup releases `rafId`, `stream`, `faceLandmarker`, and `video.srcObject` while preserving `GAZE_STATUS.ERROR` instead of overwriting it with `GAZE_STATUS.IDLE`.",
+      "title": "GazeController.start overwrites GAZE_STATUS.ERROR with IDLE on failure"
+    },
+    {
+      "explanation": "`ASSET_BASE` is defined as `${process.env.PUBLIC_URL || ''}/mediapipe`. Because `package.json` configures `\"homepage\": \"https://app.cboard.io\"`, `process.env.PUBLIC_URL` defaults to `\"\"` in production builds, making `WASM_BASE_URL` (`/mediapipe/wasm`) and `FACE_MODEL_URL` (`/mediapipe/face_landmarker.task`) root-relative. In Cordova/Electron packaged apps loaded from `file://`, root-relative paths resolve against the filesystem root (`file:///mediapipe/...`) instead of `./mediapipe/...` relative to the app bundle, causing MediaPipe WASM and model loading to fail.",
+      "file": "src/providers/GazeSwitchProvider/GazeController.js",
+      "line_hint": "ASSET_BASE / WASM_BASE_URL / FACE_MODEL_URL (lines 19-21)",
+      "severity": "major",
+      "suggested_fix": "Use `isPackagedApp()` (from the app's environment helpers) so packaged apps resolve assets from `'./mediapipe'` while web builds use `${process.env.PUBLIC_URL || ''}/mediapipe`.",
+      "title": "Root-relative MediaPipe asset URLs break in file:// packaged apps"
+    },
+    {
+      "explanation": "Fourteen new `react-intl` message definitions (`eyeControl` through `eyeControlSensitivityHigh`) were added to `src/components/Settings/Scanning/Scanning.messages.js`, and new messages were added in `src/providers/GazeSwitchProvider/GazeSwitchProvider.messages.js`, without updating `src/translations/src/cboard.json`. Because `src/translations/src/cboard.json` is the Crowdin source catalog, these new UI strings will not be synced for translation into non-English languages and will fall back to their English `defaultMessage`.",
+      "file": "src/components/Settings/Scanning/Scanning.messages.js",
+      "line_hint": "eyeControl..eyeControlSensitivityHigh (lines 57-113)",
+      "severity": "minor",
+      "suggested_fix": "Add all new message keys from `Scanning.messages.js` and `GazeSwitchProvider.messages.js` to `src/translations/src/cboard.json` and run `node scripts/check-messages.js` to confirm 0 missing messages.",
+      "title": "New i18n message keys are missing from src/translations/src/cboard.json"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 82353,
+    "est_output_tokens_flash": 4027,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 8,
+    "post_verifier_count": 4
+  }
+}

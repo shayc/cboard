@@ -1,0 +1,57 @@
+{
+  "case_id": "INC-13",
+  "pr_number": 1883,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg12_skeptic_pass",
+  "findings": [
+    {
+      "explanation": "Previously, `BoardContainer.translateBoard` filtered out falsy/null tile entries (`const validTiles = board.tiles.filter(tile => (tile ? true : false));`) before passing `translatedBoard` to `<Board />`. With `translateBoard` removed, `BoardContainer` passes the raw `this.props.board` directly to `<Board />`. In `Board.component.js`, both `renderTiles` and `renderTileFixedBoard` pass each `tileToRender` directly to `resolveTileLabel(tileToRender, this.props.intl)`, which destructures `({ label, labelKey }, intl)` without guarding against `null` or `undefined`. Persisted boards can contain `null`/`undefined` tile slots, which will now throw `TypeError: Cannot destructure property 'label' of 'undefined' as it is undefined` (or `null`) during render and crash the board to a blank screen.",
+      "file": "src/components/Board/Board.component.js",
+      "line_hint": "renderTiles (L203-L207), renderTileFixedBoard (L245-L249), and src/helpers.js resolveTileLabel (L59)",
+      "severity": "critical",
+      "suggested_fix": "Guard against null/undefined tiles before rendering and resolving labels: filter falsy tiles in `renderTiles` (e.g. `tiles.filter(Boolean).map(...)`), return `null` early in `renderTileFixedBoard` if `!tileToRender`, and guard `tile` / `board` parameters in `resolveTileLabel(tile = {}, intl)` (and `if (!tile) return '';`) and `resolveBoardName(board = {}, intl)` (and `if (!board) return '';`).",
+      "title": "Null or sparse tile slots crash Board rendering via unguarded destructuring in resolveTileLabel",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "Persisted board contains a null/undefined slot in board.tiles -> BoardContainer.render() passes raw this.props.board directly to <Board /> (Board.container.js:1519) -> Board.renderTiles() / renderTileFixedBoard() calls resolveTileLabel(tileToRender, this.props.intl) (Board.component.js:206, 248) -> resolveTileLabel({ label, labelKey }, intl) (src/helpers.js:59) destructures null/undefined -> throws TypeError during render, crashing Board.",
+      "_triage_reason": "Removing BoardContainer.translateBoard also removed the `board.tiles.filter(tile => (tile ? true : false))` guard, so sparse/null tile slots in persisted boards now reach resolveTileLabel and throw a TypeError on parameter destructuring (and on subsequent tile.id accesses)."
+    },
+    {
+      "explanation": "The removed `BoardContainer.translateBoard` translated boards when `board.nameKey && !board.name` or when `board.nameKey && board.name && nameFromKey === board.name && intl.messages[board.nameKey]` (so boards carrying a default `name` matching the `nameKey` suffix still translate), and translated tiles whenever `tile.labelKey && intl.messages[tile.labelKey]` was present, falling back to `tile.label` only otherwise. The new `resolveBoardName` and `resolveTileLabel` helpers return `if (name) return name;` and `if (label) return label;` unconditionally first. As a result, any board with both `name` and `nameKey` (such as default boards where `name` matches the `nameKey` suffix) or any tile with both `label` and `labelKey` will stop translating into the user's selected language and will display/speak the raw untranslated `name` or `label`.",
+      "file": "src/helpers.js",
+      "line_hint": "resolveBoardName (L51-L57) and resolveTileLabel (L59-L65)",
+      "severity": "major",
+      "suggested_fix": "Preserve the translation precedence from `translateBoard`: in `resolveTileLabel`, check `if (labelKey && intl?.messages?.[labelKey]) return intl.formatMessage({ id: labelKey });` before falling back to `label || ''` (or only prefer `label` when `labelKey` is absent). In `resolveBoardName`, extract the `nameKey` suffix (`nameKey.split('.').pop()`) and translate `nameKey` via `intl.formatMessage({ id: nameKey })` when `intl?.messages?.[nameKey]` exists and either `!name` or `name === nameFromKey`, falling back to `name || ''`.",
+      "title": "resolveBoardName and resolveTileLabel reverse translation precedence, breaking localization when name/label coexist with nameKey/labelKey",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "Board has both name and nameKey (with name === nameKey suffix) or tile has both label and labelKey under a non-default locale -> Board.renderTiles() / BoardContainer.handleTileClick() / EditToolbar call resolveTileLabel / resolveBoardName (src/helpers.js:51-65) -> `if (name) return name;` (L52) and `if (label) return label;` (L60) return early before checking `intl.messages[nameKey]` / `intl.messages[labelKey]` -> untranslated raw name/label is displayed and spoken instead of localized text.",
+      "_triage_reason": "The removed BoardContainer.translateBoard translated tiles whenever `tile.labelKey && intl.messages[tile.labelKey]` existed and translated boards when `board.nameKey && intl.messages[board.nameKey]` matched `!board.name` or `nameFromKey === board.name`. The new helpers reverse this precedence by returning `name`/`label` first, breaking localization whenever both fields are present."
+    },
+    {
+      "explanation": "Previously, `<Board />` received `this.state.translatedBoard`, where `board.name` was always populated with the resolved/translated board name. Now `<Board />` receives the raw `this.props.board`, where `board.name` can be `undefined` (for boards that only have `nameKey`) or an untranslated key suffix. While `EditToolbar.component.js` was updated to render `resolveBoardName(board, intl)`, `Board.component.js` still reads `this.props.board.name` directly in `handleBoardTitleClick` (`titleDialogValue: this.props.board.name`) and `handleBoardTitleClose` (`titleDialogValue: this.props.board.name || this.props.board.id || ''`). When `board.name` is `undefined`, clicking the board title opens the edit title dialog with `titleDialogValue` set to `undefined` instead of the displayed title, and submitting without typing throws `TypeError: Cannot read properties of undefined (reading 'length')` in `handleBoardTitleSubmit`.",
+      "file": "src/components/Board/Board.component.js",
+      "line_hint": "handleBoardTitleClick (L164-L172) and handleBoardTitleClose (L188-L193)",
+      "severity": "major",
+      "suggested_fix": "Use `resolveBoardName(this.props.board, this.props.intl)` when initializing `titleDialogValue` in `handleBoardTitleClick` and `handleBoardTitleClose` (and guard `(this.state.titleDialogValue || '').length` in `handleBoardTitleSubmit`).",
+      "title": "Board title edit dialog still reads raw board.name, causing blank value or crash when board only has nameKey",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "Logged-in user opens a board with nameKey and no name (`board.name === undefined`) -> BoardContainer passes raw board without populating board.name (Board.container.js:1519) -> user clicks board title -> Board.handleBoardTitleClick sets `titleDialogValue: this.props.board.name` (undefined) (Board.component.js:170) -> user submits dialog without typing -> Board.handleBoardTitleSubmit evaluates `this.state.titleDialogValue.length` (Board.component.js:180) -> throws TypeError: Cannot read properties of undefined (reading 'length').",
+      "_triage_reason": "Previously translateBoard populated board.name from board.nameKey before passing the board to <Board />. Now <Board /> receives the raw board, and while EditToolbar was updated to use resolveBoardName, Board.handleBoardTitleClick and handleBoardTitleClose still read raw `this.props.board.name`, leaving the dialog blank and crashing handleBoardTitleSubmit on `.length` when `board.name` is undefined."
+    }
+  ],
+  "usage": {
+    "llm_calls": 3,
+    "est_input_tokens_flash": 42959,
+    "est_output_tokens_flash": 2346,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg10_core_pro",
+    "skeptic_dropped": 0
+  }
+}

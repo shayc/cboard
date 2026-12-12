@@ -1,0 +1,57 @@
+{
+  "case_id": "INC-30",
+  "pr_number": 1860,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg12_skeptic_pass",
+  "findings": [
+    {
+      "explanation": "In `Symbol.js`, `isLoading` initializes to `true` and `getSrc()` unconditionally calls `setIsLoading(true)`. When a tile has no image (e.g., text-only tiles where both `keyPath` and `props.image` are falsy, or `props.type === 'live'` Write & Say tiles), `getSrc()` never calls `setSrc(...)`, so `src` remains `''`. `CheckSrc` returns early on `if (!src) return;`, meaning `setIsLoading(false)` is never called. Because `isLoading ? <div className=\"Symbol__image-loading\"><Skeleton ... /></div> : (...)` replaces the entire component output, text-only tiles and `type === 'live'` inputs are permanently stuck as a loading skeleton and cannot be read or typed into. The same permanent-skeleton lockup also occurs if `keyPath` changes and `getSrc()` falls back to the same `props.image` value already in `src` (so `CheckSrc`'s `useEffect([src, setIsLoading])` does not re-run), or if `getArasaacDB()` / `getImageById()` throws before `setSrc` is called.",
+      "file": "src/components/Board/Symbol/Symbol.js",
+      "line_hint": "CheckSrc and Symbol (getSrc useEffect and conditional return)",
+      "severity": "critical",
+      "suggested_fix": "Set `isLoading` to `false` immediately when neither `keyPath` nor `props.image` is present (and wrap the IndexedDB lookup in `try/catch` so fallback to `props.image` or clearing loading state still runs on error). Also avoid resetting `isLoading` to `true` unless `src` is actually changing, and render the loading `<Skeleton>` only for the image area inside `.Symbol__image-container` rather than replacing the whole `Symbol` tree.",
+      "title": "Symbol gets stuck permanently on loading Skeleton for text-only, live-input, and unchanged-src tiles",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "`Symbol` initializes `isLoading` to `true` (`Symbol.js` line 62) and `getSrc()` calls `setIsLoading(true)` (`Symbol.js` line 67). For text-only tiles or `props.type === 'live'` tiles with falsy `keyPath` and `props.image`, `setSrc` is never called so `src` remains `''`. `CheckSrc` returns early on `if (!src) return;` (`Symbol.js` line 31), so `setIsLoading(false)` is never invoked. Because `Symbol` returns `<div className=\"Symbol__image-loading\"><Skeleton ... /></div>` whenever `isLoading` is `true` (`Symbol.js` lines 104-107), those tiles are permanently stuck showing a Skeleton and cannot be read or typed into. The same lockup happens if `keyPath` changes and falls back to an unchanged `props.image` (so `CheckSrc`'s `useEffect` on `[src, setIsLoading]` does not re-run) or if `getArasaacDB()` / `getImageById()` throws.",
+      "_triage_reason": "Directly verified in `src/components/Board/Symbol/Symbol.js`: `isLoading` stays `true` forever when `src` stays `''` (text-only / live tiles) or unchanged across `keyPath` updates or on IndexedDB errors, replacing the entire `Symbol` output with `<Skeleton />`."
+    },
+    {
+      "explanation": "1. `CheckSrc` creates `new Image()` and assigns `img.onload` / `img.onerror` / `img.onabort` inside `useEffect` without a cleanup function. If `src` changes before an earlier image finishes loading, the stale `Image` callback can still fire and prematurely call `setIsLoading(false)` for the newer `src` (or fire after unmount). Assigning `new Image().src = src` eagerly in `useEffect` also forces immediate fetching of every image, defeating the `loading=\"lazy\"` attribute added to `<img>`.\n2. While `isLoading` is `true`, `Symbol` omits `<div className={symbolClassName} {...other}>` and `<Typography className=\"Symbol__label\">{label}</Typography>`, hiding tile text labels and wrapper props/classes until the image finishes loading. On slow or offline networks, users cannot read tile labels while images are loading.",
+      "file": "src/components/Board/Symbol/Symbol.js",
+      "line_hint": "CheckSrc and Symbol render branch (isLoading ? ... : ...)",
+      "severity": "major",
+      "suggested_fix": "Always render the outer `<div className={symbolClassName} {...other}>`, any `type === 'live'` input, and the `<Typography className=\"Symbol__label\">{label}</Typography>`. Track image loading directly via `onLoad`/`onError` on the rendered `<img>` inside `.Symbol__image-container` (showing `<Skeleton>` behind/instead of the image until loaded), and remove `CheckSrc`'s eager `new Image()` loader (or add a `cancelled` cleanup guard if kept).",
+      "title": "Missing useEffect cleanup in CheckSrc and hidden tile labels/props while loading",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "In `Symbol.js`, `CheckSrc` (`lines 28-46`) assigns `img.onload`/`img.onerror`/`img.onabort` inside `useEffect` without returning a cleanup function, so stale `Image` loads from an earlier `src` (or after unmount) can fire `setIsLoading(false)` for a newer `src`, and `new Image().src = src` eagerly fetches images immediately despite `loading=\"lazy\"` on `<img>` (`line 137`). Additionally, while `isLoading` is `true` (`lines 104-107`), `Symbol` omits `<div className={symbolClassName} image={src} {...other}>` and `<Typography className=\"Symbol__label\">{label}</Typography>`, hiding tile text labels and wrapper props/classes until image loading completes.",
+      "_triage_reason": "Verified in `src/components/Board/Symbol/Symbol.js`: `CheckSrc` lacks `useEffect` cleanup and eagerly fetches via `new Image()`, and the `isLoading` branch hides the tile label and outer wrapper/props while loading."
+    },
+    {
+      "explanation": "`Symbol.js` changed `<img ... alt=\"\" />` to `<img alt={label} ... />`. Because `Symbol` already renders `<Typography className=\"Symbol__label\">{label}</Typography>` whenever `labelpos` is `'Above'` or `'Below'` (default), setting `alt={label}` causes screen readers to announce the label twice. Additionally, `propTypes.label` is `PropTypes.oneOfType([PropTypes.string, PropTypes.node])`, so passing a React node as `label` serializes to `alt=\"[object Object]\"`.",
+      "file": "src/components/Board/Symbol/Symbol.js",
+      "line_hint": "<img alt={label} className=\"Symbol__image\" src={src} loading=\"lazy\" />",
+      "severity": "minor",
+      "suggested_fix": "Keep `alt=\"\"` when the visible label is rendered (e.g., `labelpos !== 'Hidden'`), and only set `alt={typeof label === 'string' ? label : ''}` when `labelpos === 'Hidden'` and `label` is a string.",
+      "title": "alt={label} duplicates screen-reader text and breaks when label is a React node",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "`Symbol.js` changed `<img className=\"Symbol__image\" src={src} alt=\"\" />` to `<img alt={label} className=\"Symbol__image\" src={src} loading=\"lazy\" />` (`line 137`). Because `Symbol` already renders `<Typography className=\"Symbol__label\">{label}</Typography>` for `Above` and default `Below` (`LABEL_POSITION_BELOW`) positions, screen readers announce the label twice. Moreover, `propTypes.label` (`line 22`) accepts `PropTypes.node`, so a React element passed as `label` coerces to `alt=\"[object Object]\"`.",
+      "_triage_reason": "Verified in `src/components/Board/Symbol/Symbol.js`: `alt={label}` causes duplicate screen-reader announcements alongside `<Typography className=\"Symbol__label\">{label}</Typography>` and breaks when `label` is a React node."
+    }
+  ],
+  "usage": {
+    "llm_calls": 3,
+    "est_input_tokens_flash": 23534,
+    "est_output_tokens_flash": 2269,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg10_core_pro",
+    "skeptic_dropped": 0
+  }
+}

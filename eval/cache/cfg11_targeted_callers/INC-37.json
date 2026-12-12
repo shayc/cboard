@@ -1,0 +1,56 @@
+{
+  "case_id": "INC-37",
+  "pr_number": 1516,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg11_targeted_callers",
+  "findings": [
+    {
+      "explanation": "In the base commit, `src/index.js` guarded Application Insights setup with `if (AZURE_INST_KEY)`. The PR moves initialization into `src/appInsights.js` and calls `initializeAppInsights()` unconditionally at top-level in `src/index.js` before `configureStore()` and `renderApp()`. When `AZURE_INST_KEY` is undefined or empty (such as in self-hosted builds, local builds without Azure env vars, or environments where telemetry is unconfigured), `appInsights.loadAppInsights()` is invoked with `instrumentationKey: undefined` (and `disableTelemetry: false` outside `development`), which throws an initialization error in `@microsoft/applicationinsights-web` at startup before `ReactDOM.render` executes, crashing the app to a blank screen.",
+      "file": "src/index.js",
+      "line_hint": "L24 (initializeAppInsights) & src/appInsights.js L4-30",
+      "severity": "critical",
+      "suggested_fix": "Restore the `if (AZURE_INST_KEY)` guard in `initializeAppInsights()` (and avoid calling `loadAppInsights()`/`trackPageView()` when `AZURE_INST_KEY` is falsy), or wrap telemetry initialization so missing keys safely no-op without blocking app mounting.",
+      "title": "Unconditional Application Insights initialization without AZURE_INST_KEY guard can crash app startup",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "In base commit src/index.js (L24-48), Application Insights instantiation and loadAppInsights()/trackPageView() were guarded by `if (AZURE_INST_KEY)`. The PR moves this into src/appInsights.js (L4-30) and calls `initializeAppInsights()` unconditionally at top-level in src/index.js (L24) before `configureStore()` and `renderApp()`. When `AZURE_INST_KEY` is undefined/empty in a non-development build (`disableTelemetry: false`), `appInsights.loadAppInsights()` runs with `instrumentationKey: undefined` and throws at module startup before `ReactDOM.render` executes, crashing the app to a blank screen.",
+      "_triage_reason": "Verified concrete startup crash introduced by removing the `if (AZURE_INST_KEY)` guard when moving Application Insights setup from `src/index.js` to `src/appInsights.js`."
+    },
+    {
+      "explanation": "`API.getSubscriber` is defined as `async getSubscriber(userId = getUserData().id, requestOrigin = 'unknown')`. In `handlePaypalApprove`, the PR calls `API.getSubscriber(false, requestOrigin)`. Because JavaScript default parameters only apply when the argument is `undefined`, passing `false` overrides the default and sends `GET /subscriber/false` instead of `GET /subscriber/${getUserData().id}`. This causes `getSubscriber` to fail after `API.postTransaction(transaction)` succeeds, jumping into the `catch` block (`this.handleError(err)`), which shows an error and resets the subscription status to `NOT_SUBSCRIBED` despite the completed PayPal purchase.",
+      "file": "src/components/Settings/Subscribe/Subscribe.container.js",
+      "line_hint": "handlePaypalApprove (L138-140)",
+      "severity": "major",
+      "suggested_fix": "Pass `undefined` (or `this.props.user?.id`) as the first argument so the default `getUserData().id` is used: `await API.getSubscriber(undefined, requestOrigin);`.",
+      "title": "handlePaypalApprove passes `false` as `userId` to `API.getSubscriber`, breaking PayPal subscription completion",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "In `src/api/api.js` (L515), `API.getSubscriber` has signature `async getSubscriber(userId = getUserData().id, requestOrigin = 'unknown')`. In `src/components/Settings/Subscribe/Subscribe.container.js` `handlePaypalApprove` (diff L138-140), after `API.postTransaction(transaction)` succeeds, the PR calls `await API.getSubscriber(false, requestOrigin)`. Because JavaScript default parameters only trigger for `undefined`, passing `false` sets `userId = false` and sends `GET /subscriber/false` instead of `GET /subscriber/${getUserData().id}`, causing the request to fail into `catch (err)` -> `this.handleError(err)` and resetting subscription state to `NOT_SUBSCRIBED`.",
+      "_triage_reason": "Verified bug introduced in `handlePaypalApprove` by passing `false` instead of `undefined` (or `user.id`) as the first `userId` argument to `API.getSubscriber`."
+    },
+    {
+      "explanation": "`src/appInsights.js` enables `enableRequestHeaderTracking: true`, `enableResponseHeaderTracking: true`, and `enableAutoRouteTracking: true` without any telemetry initializer or filter to redact or exclude sensitive headers (`Authorization`, `Ocp-Apim-Subscription-Key`, `xi-api-key`, cookies) or sensitive query/route parameters. The new `addDependencyInitializer` reads `dependencyTelemetry?.item?.properties?.requestHeaders?.requestOrigin`, confirming that full `requestHeaders` (which include `Authorization: Bearer ${authToken}` from `API` requests such as `getSubscriber`) are captured in dependency telemetry and sent to Application Insights. Note that `correlationHeaderExcludedDomains` only excludes correlation headers on CORS requests and does not prevent `enableRequestHeaderTracking` from recording request headers.",
+      "file": "src/appInsights.js",
+      "line_hint": "L4-38 (appInsights config and addDependencyInitializer)",
+      "severity": "major",
+      "suggested_fix": "Disable `enableRequestHeaderTracking` / `enableResponseHeaderTracking` (or pass `requestOrigin` explicitly via a custom telemetry/dependency property or telemetry initializer without capturing raw headers), and add a telemetry initializer to strip/redact sensitive headers (`Authorization`, `Ocp-Apim-Subscription-Key`, `xi-api-key`, `Cookie`, `Set-Cookie`) and sensitive URL query/route parameters before telemetry is sent.",
+      "title": "Application Insights tracks request/response headers and routes without redacting auth tokens or API keys",
+      "category": "bug",
+      "scope": "pre_existing",
+      "failure_trace": "In `src/appInsights.js` (L4-38), `enableAutoRouteTracking: true`, `enableRequestHeaderTracking: true`, and `enableResponseHeaderTracking: true` are enabled without any telemetry initializer excluding or redacting sensitive headers (such as `Authorization: Bearer ${authToken}` sent in `src/api/api.js` L520-523) or sensitive query/route parameters. `addDependencyInitializer` (L32-38) reads `dependencyTelemetry?.item?.properties?.requestHeaders?.requestOrigin` without stripping `Authorization` or other sensitive headers from `requestHeaders`. Note that these three tracking flags were already present in base `src/index.js` (L29-33) under `if (AZURE_INST_KEY)` and moved into `src/appInsights.js`.",
+      "_triage_reason": "Verified telemetry privacy defect per REVIEW.md Section 5: sensitive request/response headers and routes are tracked without redaction, though the underlying tracking flags were pre-existing in base `src/index.js` and moved to `src/appInsights.js`."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 34256,
+    "est_output_tokens_flash": 1711,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "posthoc_dropped_fps": 0
+  }
+}

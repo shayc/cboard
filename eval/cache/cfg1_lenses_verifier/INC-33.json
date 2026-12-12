@@ -1,0 +1,53 @@
+{
+  "case_id": "INC-33",
+  "pr_number": 1640,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "In `pasteBoardsRecursively`, the added `reduce` callback accesses `tile.loadBoard` unconditionally (`if (firstPastedFolderId !== tile.loadBoard)`). Elsewhere in `Board.container.js` (e.g., lines 1373, 1491, 1519), `board.tiles` entries are explicitly guarded with `tile && ...` because sparse or fixed-grid boards can contain `null` or `undefined` tile slots. Any falsy entry in `newBoard.tiles` throws `TypeError: Cannot read properties of null (reading 'loadBoard')` after `handlePasteTiles` has already called `createTile(newTile, board.id)` (line 1429), aborting creation of `newBoard` while leaving `newTile` pointing to the original `tile.loadBoard` in the target board. Additionally, `newBoard.tiles?.reduce(...)` leaves `newBoard.tiles` as `undefined` when `tiles` is missing, so `newBoard.tiles.forEach(...)` below still throws a `TypeError`.",
+      "file": "src/components/Board/Board.container.js",
+      "line_hint": "pasteBoardsRecursively (new lines 1467-1473, 1526)",
+      "severity": "major",
+      "suggested_fix": "Guard against nullish `tile` entries inside `reduce` (preserving sparse slots) and return early if `!Array.isArray(newBoard.tiles)` before iterating:\n```js\nif (!Array.isArray(newBoard.tiles)) return;\n\nconst tilesWithFatherRemoved = newBoard.tiles.reduce((newTiles, tile) => {\n  if (!tile || firstPastedFolderId !== tile.loadBoard) newTiles.push(tile);\n  return newTiles;\n}, []);\n\nnewBoard.tiles = tilesWithFatherRemoved;\n```",
+      "title": "Null/undefined tile in `newBoard.tiles` crashes `pasteBoardsRecursively` after `createTile` mutates target board"
+    },
+    {
+      "explanation": "In `handlePasteTiles`, `newTile` is created as `{ ...tile, id: shortid.generate() }`, so `newTile.loadBoard === tile.loadBoard`. `pasteBoardsRecursively(newTile, board.id, tile.loadBoard)` is then called with `firstPastedFolderId = tile.loadBoard`. Inside `pasteBoardsRecursively`, `folderTile` (`newTile`) is never mutated, so `folderTile.loadBoard === firstPastedFolderId` is unconditionally `true` on the initial call. As a result, `if (folderTile.loadBoard === firstPastedFolderId) return;` inside `newBoard.tiles.forEach` short-circuits recursion at depth 0 for every folder paste\u2014even when pasting into a completely unrelated board. All non-linked subfolder tiles remain pointed at the original child boards rather than newly cloned boards, causing subsequent edits to pasted subfolders to mutate the original boards. Furthermore, checking only `firstPastedFolderId` does not prevent cycles among descendant boards (e.g., `B -> C -> B`) once recursion is enabled.",
+      "file": "src/components/Board/Board.container.js",
+      "line_hint": "handlePasteTiles / pasteBoardsRecursively (lines 1430, new lines 1526-1535)",
+      "severity": "major",
+      "suggested_fix": "Track a `visitedBoardIds` `Set` (initialized with `parentBoardId` and `folderTile.loadBoard`) across recursive calls, remove the `folderTile.loadBoard === firstPastedFolderId` check, and skip any child tile whose `tile.loadBoard` is already in `visitedBoardIds` so non-cyclic subfolders clone recursively while all cycles are prevented.",
+      "title": "Recursion guard `folderTile.loadBoard === firstPastedFolderId` always short-circuits at depth 0, disabling subfolder copying and missing descendant cycles"
+    },
+    {
+      "explanation": "`pasteBoardsRecursively` iterates over `newBoard.tiles` using `newBoard.tiles.forEach(async tile => ...)` and invokes `this.pasteBoardsRecursively(tile, newBoard.id, firstPastedFolderId)` without `await`. Because `Array.prototype.forEach` does not await async callbacks, `await this.pasteBoardsRecursively(...)` in `handlePasteTiles` resolves as soon as the top-level board finishes\u2014resetting `isSaving` to `false` and displaying `tilesPastedSuccessfully` while recursive board creations and `createApiBoard`/`handleApiUpdates` calls are still in flight. Any failure inside recursive calls also becomes an unhandled promise rejection instead of being caught by `handlePasteTiles`'s `try/catch`.",
+      "file": "src/components/Board/Board.container.js",
+      "line_hint": "pasteBoardsRecursively (new lines 1526-1535)",
+      "severity": "major",
+      "suggested_fix": "Replace `newBoard.tiles.forEach(async tile => { ... })` with a `for (const tile of newBoard.tiles)` loop and `await this.pasteBoardsRecursively(tile, newBoard.id, ...);` so `handlePasteTiles` awaits the full recursive paste and catches errors in its `try/catch`.",
+      "title": "Unawaited `async` callback in `newBoard.tiles.forEach` causes premature completion and unhandled rejections"
+    },
+    {
+      "explanation": "`tilesWithFatherRemoved` removes every tile in `newBoard.tiles` whose `loadBoard === firstPastedFolderId` without checking whether the tile is the newly pasted folder tile (`tile.id === folderTile.id`) or a linked tile (`tile.linkedBoard`). If the copied board or any copied subfolder legitimately contains a `linkedBoard` tile (which line 1519 already excludes from recursion) or another folder tile referencing `firstPastedFolderId`, that tile is silently dropped from the pasted copy.",
+      "file": "src/components/Board/Board.container.js",
+      "line_hint": "pasteBoardsRecursively, tilesWithFatherRemoved (new lines 1467-1472)",
+      "severity": "major",
+      "suggested_fix": "Prevent cycles via a `visitedBoardIds` set during recursion (and exclude at most `tile.id === folderTile.id` if present) rather than stripping all tiles with `tile.loadBoard === firstPastedFolderId`, and never remove `tile.linkedBoard` tiles.",
+      "title": "`tilesWithFatherRemoved` silently deletes legitimate `linkedBoard` and folder tiles referencing `firstPastedFolderId`"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 17371,
+    "est_output_tokens_flash": 3424,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 6,
+    "post_verifier_count": 4
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "case_id": "INC-06",
+  "pr_number": 2120,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg0_baseline",
+  "findings": [
+    {
+      "explanation": "When `classifyRemoteBoards` places a server-ID board into `boardIdsToDelete` (because it was absent from `remoteBoards`, e.g., due to `BOARDS_PAGE_LIMIT = 500` or server omission, and has a `syncMeta` entry), `applyRemoteChangesToState` verifies existence via `API.getBoard(boardId)`. If the board still exists on the server, the PR guards against overwriting concurrent edits with `if (!wasPending && isNowPending) return;`. However, if the board was already `PENDING` before the fetch began (`wasPending === true` and `isNowPending === true`), `!wasPending && isNowPending` evaluates to `false`. As a result, `dispatch(updateBoard(res, true))` runs anyway, overwriting the user's unpushed local edits with the older server board and resetting `syncMeta[boardId].status` to `SYNC_STATUS.SYNCED`.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "applyRemoteChangesToState (lines ~585-600)",
+      "severity": "major",
+      "suggested_fix": "Skip the remote overwrite whenever the board is currently pending or locally deleted, regardless of whether it was already pending before the fetch:\n\n```js\nif (isNowPending || postFetchMeta[boardId]?.isDeleted) return;\n```\n\nAdditionally, only dispatch `updateBoard(res, true)` if `res` is actually newer than the local board (or at least never overwrite when `isNowPending` is true).",
+      "title": "applyRemoteChangesToState overwrites already-pending local board edits during deletion verification"
+    },
+    {
+      "explanation": "While `hasPendingSyncBoards`, `getPendingSyncBoardsCount`, and `getDeletedBoardIds` in `Board.selectors.js` guard against an undefined `syncMeta` with `state.board.syncMeta ?? {}`, `getPendingSyncBoards` (`state.board.syncMeta[b.id]?.status`) and `getVisibleBoards` (`!state.board.syncMeta[b.id]?.isDeleted`) index `state.board.syncMeta` without optional chaining. Because `getVisibleBoards` is now used in `Board.container.js`, `Analytics.container.js`, and `CommunicatorDialog.container.js`, any partial or unmigrated `board` state missing `syncMeta` will throw a `TypeError`.",
+      "file": "src/components/Board/Board.selectors.js",
+      "line_hint": "getPendingSyncBoards (lines ~8-10) and getVisibleBoards (lines ~48-50)",
+      "severity": "minor",
+      "suggested_fix": "Use optional chaining when indexing `state.board.syncMeta` in both selectors:\n\n```js\nexport const getPendingSyncBoards = state =>\n  state.board.boards.filter(\n    b => state.board.syncMeta?.[b.id]?.status === SYNC_STATUS.PENDING\n  );\n\nexport const getVisibleBoards = state =>\n  state.board.boards.filter(b => !state.board.syncMeta?.[b.id]?.isDeleted);\n```",
+      "title": "Missing optional chaining on state.board.syncMeta in getPendingSyncBoards and getVisibleBoards"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 21455,
+    "est_output_tokens_flash": 683,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

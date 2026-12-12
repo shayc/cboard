@@ -1,0 +1,98 @@
+{
+  "case_id": "INC-38",
+  "pr_number": 1513,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [
+    {
+      "category": "bug",
+      "explanation": "In SymbolOutput.js, render() evaluates `improvePhraseActive && improvedPhrase.length > 0` without checking whether `improvedPhrase` is defined, and neither Output.container.js nor SymbolOutput.js sets a default value for `improvedPhrase`. Existing users with persisted `board` state created before this PR will not have `board.improvedPhrase` in their saved Redux state (making it `undefined`), and `API.improvePhrase` returning an object without a `.phrase` property will also set `improvedPhrase` to `undefined`. When `improvePhraseActive` is true, accessing `improvedPhrase.length` throws a `TypeError` and crashes the board UI to a blank screen.",
+      "file": "src/components/Board/Output/SymbolOutput/SymbolOutput.js",
+      "line_hint": "SymbolOutput.render (lines 166, 179)",
+      "scope": "introduced_by_pr",
+      "severity": "critical",
+      "suggested_fix": "Guard the check with `improvePhraseActive && Boolean(improvedPhrase)` (or `improvedPhrase?.length > 0`), add `improvedPhrase: ''` to `SymbolOutput.defaultProps`, and ensure `CHANGE_IMPROVED_PHRASE` / `boardReducer` defaults `improvedPhrase` to `''` when missing.",
+      "title": "Uncaught TypeError when `improvedPhrase` is undefined crashes SymbolOutput"
+    },
+    {
+      "category": "bug",
+      "explanation": "In `updateIsOnTrialPeriod()`, `if (!isOnTrialPeriod) disablePremiumFeaturesOnTrialPeriodEnded();` unconditionally dispatches `updateNavigationSettings({ improvePhraseActive: false })` whenever the user's trial period has ended. Because `isUserOnTrialPeriod(createdAt)` returns `false` for all users past their trial window\u2014including active paying subscribers and users in free countries\u2014calling `updateIsOnTrialPeriod()` forcibly disables `improvePhraseActive` for legitimate subscribers.",
+      "file": "src/providers/SubscriptionProvider/SubscriptionProvider.actions.js",
+      "line_hint": "updateIsOnTrialPeriod / disablePremiumFeaturesOnTrialPeriodEnded (lines 47, 62-64)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Only disable `improvePhraseActive` when the user is neither on a trial period nor subscribed/in a free country (e.g., check `subscription.isSubscribed` and `subscription.isInFreeCountry` before disabling premium navigation settings).",
+      "title": "`updateIsOnTrialPeriod` disables `improvePhraseActive` for paying subscribers whose trial ended"
+    },
+    {
+      "category": "bug",
+      "explanation": "When refactoring `SymbolOutput.js`, `keyPath` was removed from the `symbols.map(({ image, label, type }, index) => ...)` destructuring and `keyPath={keyPath}` was removed from the rendered `<Symbol />` component. This drops the `keyPath` prop that was previously passed to every symbol in the output bar.",
+      "file": "src/components/Board/Output/SymbolOutput/SymbolOutput.js",
+      "line_hint": "SymbolOutput.render symbols.map (lines 134-150)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Restore `keyPath` in the `symbols.map` destructuring and pass `keyPath={keyPath}` back to `<Symbol />`.",
+      "title": "Regression: `keyPath` prop dropped from `<Symbol />` in `SymbolOutput`"
+    },
+    {
+      "category": "bug",
+      "explanation": "`improvePhrase` has two async state-consistency issues: (1) Race condition: `changeOutput` fires `improvePhrase(output)` without tracking which `output` produced the request; if a user adds symbols (triggering an API call) and then clears the output bar (`output.length <= 1` synchronously dispatches `''`), the slower earlier API call resolves afterward and overwrites `improvedPhrase` with a stale phrase for an empty output bar (and `SymbolOutput` renders it without checking `symbols.length > 0`). (2) Error handling: `API.improvePhrase` catches network/HTTP errors and returns `undefined`, causing `improvedPhrase.phrase` to throw inside `improvePhrase` and get swallowed without dispatching `CHANGE_IMPROVED_PHRASE` (`''`). If a user goes offline or the API fails after an earlier phrase was generated, the old `improvedPhrase` remains displayed and playable for the new symbols.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "changeOutput / improvePhrase (lines 326-361) and src/api/api.js improvePhrase (lines 629-652)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Before dispatching `CHANGE_IMPROVED_PHRASE`, compare `getState().board.output` against the `output` that initiated the request and discard stale responses; on API error or missing `.phrase`, dispatch `CHANGE_IMPROVED_PHRASE` with `''` (and also check `symbols.length > 0` in `SymbolOutput.js` before rendering `improvedPhrase` and `ImprovePhraseControls`).",
+      "title": "Stale `improvedPhrase` shown on out-of-order responses or API/offline errors"
+    },
+    {
+      "category": "bug",
+      "explanation": "The `IconButton` in `ImprovePhraseControls` contains only `<PlayArrowIcon />` and has no `aria-label`, leaving screen-reader and assistive-technology users without an accessible name for the button that speaks the improved phrase.",
+      "file": "src/components/Board/Output/SymbolOutput/ImprovePhraseControls.js",
+      "line_hint": "ImprovePhraseControls IconButton (lines 25-39)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Add a localized `aria-label` (via `intl.formatMessage` and a new message in `Board.messages.js` and `src/translations/src/cboard.json`) to the `IconButton`.",
+      "title": "Missing `aria-label` on `ImprovePhraseControls` play button"
+    },
+    {
+      "category": "nit",
+      "explanation": "Leftover `console.log` debug statements were left in `improvePhrase` (`console.log('improvedPhrase', improvedPhrase)` and `console.log('error', err)`) and in `Board.actions.test.js` (`console.log(dispatchedActions)`).",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "improvePhrase (lines 354, 360) and src/components/Board/__tests__/Board.actions.test.js (line 215)",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Remove the debug `console.log` statements (or use `console.error` for unexpected errors if logging is needed).",
+      "title": "Leftover `console.log` debug statements in Board actions and tests"
+    },
+    {
+      "category": "nit",
+      "explanation": "The `activeImprovePhraseSecondary` message contains the spelling typo `\"gramatically\"` instead of `\"grammatically\"`.",
+      "file": "src/components/Settings/Navigation/Navigation.messages.js",
+      "line_hint": "activeImprovePhraseSecondary (lines 62-66) and src/translations/src/cboard.json (line 425)",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Change `\"gramatically\"` to `\"grammatically\"` in `Navigation.messages.js` and `src/translations/src/cboard.json`.",
+      "title": "Spelling typo `\"gramatically\"` in `activeImprovePhraseSecondary` copy"
+    },
+    {
+      "category": "nit",
+      "explanation": "`SymbolOutput.css` and `Scroll.css` use misspelled identifiers `--improve-phrase-widht` and `improvePhrase_big_controlls`. Additionally, `.improvePhrase_active` sets `--improve-phrase-widht` to `67px` (or `105px`) whenever `improvePhraseActive` is enabled\u2014even when `improvedPhrase` is empty and `ImprovePhraseControls` is not rendered\u2014reserving empty horizontal space at the right edge of `.Scroll__container`.",
+      "file": "src/components/Board/Output/SymbolOutput/SymbolOutput.css",
+      "line_hint": ".SymbolOutput / .improvePhrase_active / .improvePhrase_big_controlls (lines 6-15) and Scroll.css (line 3)",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Rename `--improve-phrase-widht` to `--improve-phrase-width` and `improvePhrase_big_controlls` to `improvePhrase_big_controls`, and only apply the active width class when `improvedPhrase` is non-empty and `ImprovePhraseControls` is rendered.",
+      "title": "CSS naming typos and reserved gap when `improvedPhrase` is empty"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 17471,
+    "est_output_tokens_flash": 1936,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

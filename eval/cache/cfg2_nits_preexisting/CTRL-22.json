@@ -1,0 +1,48 @@
+{
+  "case_id": "CTRL-22",
+  "pr_number": 1705,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [
+    {
+      "category": "bug",
+      "explanation": "`Dialog` still uses `onClose={handleClose}` instead of `onClose={handleDialogClose}`. If a user types `'delete-account'` and then closes the dialog via Escape or a backdrop click, `confirmationText` is not cleared. Reopening the dialog leaves `confirmationText === 'delete-account'` in state, so the Delete button is immediately enabled even though the text field appears empty, bypassing the confirmation step. Additionally, `TextField` is uncontrolled (missing `value={confirmationText}`), allowing the input value and `confirmationText` state to drift out of sync whenever the state is reset or retained while mounted.",
+      "file": "src/components/Settings/People/DeleteConfirmationDialog.js",
+      "line_hint": "DeleteConfirmationDialog (Dialog onClose and TextField)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Pass `onClose={handleDialogClose}` to `<Dialog>` and bind `value={confirmationText}` on `<TextField>` so the input value and state stay synchronized across all close paths (Cancel button, Escape, and backdrop click).",
+      "title": "Confirmation state is not reset on Escape/backdrop close and TextField is uncontrolled"
+    },
+    {
+      "category": "bug",
+      "explanation": "`autoFocus={true}` was added to the new `TextField`, while the Cancel `Button` in `DialogActions` still retains `autoFocus`. Having two `autoFocus` elements in the same dialog creates conflicting initial focus behavior where the later Cancel button steals focus from the text input.",
+      "file": "src/components/Settings/People/DeleteConfirmationDialog.js",
+      "line_hint": "TextField (autoFocus={true}) and Cancel Button (autoFocus)",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Remove `autoFocus` from the Cancel `<Button>` so initial dialog focus lands reliably on the confirmation `<TextField>`.",
+      "title": "Duplicate autoFocus on TextField and Cancel Button causes focus conflict"
+    },
+    {
+      "category": "bug",
+      "explanation": "A new message key `cboard.components.Settings.People.deleteAccountFinal` was added to `People.messages.js`, but `src/translations/src/cboard.json` was not updated in this PR. Per project i18n conventions (`scripts/check-messages.js`), strings missing from `src/translations/src/cboard.json` are not synced to Crowdin for translation.",
+      "file": "src/components/Settings/People/People.messages.js",
+      "line_hint": "deleteAccountFinal",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Add the `cboard.components.Settings.People.deleteAccountFinal` entry to `src/translations/src/cboard.json` and run `node scripts/check-messages.js` to confirm 0 missing messages.",
+      "title": "New deleteAccountFinal message missing from src/translations/src/cboard.json"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 2573,
+    "est_output_tokens_flash": 688,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

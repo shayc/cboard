@@ -1,0 +1,69 @@
+{
+  "case_id": "CTRL-25",
+  "pr_number": 1496,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "In `API.deleteAccount`, `const userId = getUserData().id` assumes `getUserData()` is always a non-null object (unlike `getAuthToken()` on line 38, which guards with `getUserData() || {}`), so a null or undefined `userData` throws a `TypeError`. Additionally, when `userId` is missing or falsy, `if (userId)` is skipped and `deleteAccount()` resolves to `undefined` without issuing `DELETE /account/${userId}` or throwing an error. `PeopleContainer.handleDeleteAccount` then treats the resolved promise as success, calls `this.handleLogout()`, and navigates to `/login-signup/` even though the account was never deleted on the server.",
+      "file": "src/api/api.js",
+      "line_hint": "deleteAccount (lines 612-628)",
+      "severity": "major",
+      "suggested_fix": "Guard against nullish `userData` and throw an explicit error when `userId` is missing before checking `authToken` and calling `this.axiosInstance.delete`:\n```js\nconst { id: userId } = getUserData() || {};\nif (!userId) {\n  throw new Error('User ID is required to delete account');\n}\n```",
+      "title": "Null-dereference and silent no-op when userData or userId is missing in API.deleteAccount"
+    },
+    {
+      "explanation": "`PeopleContainer.handleDeleteAccount` wraps `await API.deleteAccount()`, `this.handleLogout()`, and `this.props.history.push('/login-signup/')` in the same `try/catch` block. In `handleLogout`, when `isAndroid()` is true, `window.plugins.googleplus.disconnect(...)` and `window.facebookConnectPlugin.logout(...)` are called without guarding whether those plugin objects exist. If either native plugin call (or navigation) throws after `API.deleteAccount()` has already deleted the server account, execution jumps to `catch`, `this.props.logout()` is never called, the user remains logged in locally with stale credentials for a deleted account, and the UI displays an error telling the user to retry deletion.",
+      "file": "src/components/Settings/People/People.container.js",
+      "line_hint": "handleDeleteAccount (lines 67-76)",
+      "severity": "major",
+      "suggested_fix": "Keep error handling for `API.deleteAccount()` separate from post-deletion logout/navigation, guard native Cordova plugin calls (`window.plugins?.googleplus?.disconnect`, `window.facebookConnectPlugin?.logout`) in `handleLogout` so they cannot prevent `this.props.logout()` from clearing local state, and rethrow the original `error` rather than `Error(error)`.",
+      "title": "Post-deletion logout failure leaves deleted user logged in locally and falsely reports deletion failure"
+    },
+    {
+      "explanation": "When `isDeletingAccount` becomes `true`, `{!isDeletingAccount && <DialogActions>...</DialogActions>}` unmounts both action buttons\u2014including the confirm button that currently holds focus\u2014leaving no focusable elements inside `<Dialog>`, while `<LinearProgress color=\"secondary\" />` has no accessible label or status announcement. Keyboard, switch, and screen-reader users lose focus context and receive no accessible indication that deletion is in progress.",
+      "file": "src/components/Settings/People/DeleteConfirmationDialog.js",
+      "line_hint": "DialogActions / LinearProgress (lines 55-70)",
+      "severity": "major",
+      "suggested_fix": "Keep `<DialogActions>` mounted with `disabled={isDeletingAccount}` on the buttons instead of unmounting them, and expose an accessible status/busy indicator (such as `aria-busy={isDeletingAccount}` on `<Dialog>` and an accessible label or `role=\"status\"` for the progress indicator).",
+      "title": "Unmounting DialogActions during deletion drops focus and lacks status announcement"
+    },
+    {
+      "explanation": "`<Dialog open={open} onClose={handleClose} ...>` allows the user to dismiss the dialog via Escape or backdrop click while `isDeletingAccount` is `true` and the `DELETE` request is still in flight (which will still log the user out and navigate away unexpectedly if it later resolves). In addition, `handleCloseDeleteDialog` only calls `setOpenDeleteConfirmation(false)` and the delete button only calls `setOpenDeleteConfirmation(true)` without resetting `errorDeletingAccount` to `false`, so reopening the dialog after a failed deletion immediately shows the stale error message instead of the confirmation prompt.",
+      "file": "src/components/Settings/People/DeleteConfirmationDialog.js",
+      "line_hint": "DeleteConfirmationDialog (lines 35-40) and People.component.js (lines 71-73, 206-208)",
+      "severity": "minor",
+      "suggested_fix": "Prevent closing while `isDeletingAccount` is `true` (e.g., `onClose={isDeletingAccount ? undefined : handleClose}` or `disableBackdropClick={isDeletingAccount}` / `disableEscapeKeyDown={isDeletingAccount}`), and reset `setErrorDeletingAccount(false)` when closing or opening the dialog.",
+      "title": "Confirmation dialog can be dismissed mid-request and retains stale error state on reopen"
+    },
+    {
+      "explanation": "On success, `onDeleteAccount()` (`PeopleContainer.handleDeleteAccount`) logs the user out and calls `this.props.history.push('/login-signup/')`, navigating away from the People settings route and unmounting `People`. Execution then resumes in `handleDeleteConfirmed` after `await onDeleteAccount()` and calls `setIsDeletingAccount(false)` on the already-unmounted `People` component, triggering a React state-update-on-unmounted-component warning.",
+      "file": "src/components/Settings/People/People.component.js",
+      "line_hint": "handleDeleteConfirmed (lines 75-85)",
+      "severity": "minor",
+      "suggested_fix": "Guard post-await state updates with a mounted ref (cleaned up via `useEffect`), or avoid calling `setIsDeletingAccount(false)` after a successful `onDeleteAccount()` call that navigates away.",
+      "title": "State update on unmounted People component after successful account deletion"
+    },
+    {
+      "explanation": "`errorDeletingAccount` contains typos and capitalization errors (`\"An error ocurs during Account deletion. please try it again.\"`), and `deleteAccountConfirmation` has awkward phrasing and double punctuation (`\"Once you delete an account, there is no going back. Are you sure to delete your account?.\"`). The same strings are copied into `src/translations/src/cboard.json` as the English source for Crowdin.",
+      "file": "src/components/Settings/People/People.messages.js",
+      "line_hint": "errorDeletingAccount / deleteAccountConfirmation (lines 56-65)",
+      "severity": "minor",
+      "suggested_fix": "Fix the English copy in both `People.messages.js` and `src/translations/src/cboard.json`, e.g., `\"An error occurred during account deletion. Please try again.\"` and `\"Once you delete your account, there is no going back. Are you sure you want to delete your account?\"`.",
+      "title": "Typos and punctuation errors in account deletion i18n messages"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 36667,
+    "est_output_tokens_flash": 4646,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 11,
+    "post_verifier_count": 6
+  }
+}

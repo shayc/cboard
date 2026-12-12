@@ -1,0 +1,57 @@
+{
+  "case_id": "INC-37",
+  "pr_number": 1516,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg10_core_pro",
+  "findings": [
+    {
+      "explanation": "In `handlePaypalApprove`, `API.getSubscriber` is called with `false` as the first argument (`API.getSubscriber(false, requestOrigin)`). Unlike `updateIsSubscribed(isOnResume = false, requestOrigin)`, `API.getSubscriber(userId = getUserData().id, requestOrigin = 'unknown')` expects `userId` as its first parameter. Passing `false` bypasses the `userId = getUserData().id` default parameter because `false !== undefined`, causing `this.axiosInstance.get('/subscriber/false', ...)` to be requested after `API.postTransaction` has already succeeded, failing the PayPal subscription approval flow and triggering `this.handleError(err)`.",
+      "file": "src/components/Settings/Subscribe/Subscribe.container.js",
+      "line_hint": "handlePaypalApprove (around lines 138-140)",
+      "severity": "major",
+      "suggested_fix": "Pass `undefined` (or `this.props.user?.id`) as the first argument: `const subscriber = await API.getSubscriber(undefined, requestOrigin);`. Also consider normalizing falsy `userId` in `src/api/api.js` (`const targetUserId = userId || getUserData().id;`).",
+      "title": "API.getSubscriber(false, requestOrigin) requests `/subscriber/false` in PayPal approval flow",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "User approves PayPal subscription -> handlePaypalApprove in src/components/Settings/Subscribe/Subscribe.container.js calls API.getSubscriber(false, requestOrigin) -> in src/api/api.js, getSubscriber(userId = getUserData().id, requestOrigin = 'unknown') receives userId = false (default parameter only triggers on undefined) -> sends GET /subscriber/false after API.postTransaction succeeded, failing the approval flow and calling this.handleError(err).",
+      "_triage_reason": "Confirmed in diff: handlePaypalApprove passes `false` as the first argument to API.getSubscriber(userId, requestOrigin), bypassing the default `getUserData().id` and requesting `/subscriber/false`."
+    },
+    {
+      "explanation": "Previously, `src/index.js` guarded Application Insights creation, `loadAppInsights()`, and `trackPageView()` with `if (AZURE_INST_KEY)`. The PR removes this guard: `src/appInsights.js` unconditionally constructs `new ApplicationInsights({ config: { instrumentationKey: AZURE_INST_KEY, ... } })` and calls `appInsights.addDependencyInitializer(...)`, and `src/index.js` unconditionally invokes `initializeAppInsights()` at module load before `renderApp()`. When `AZURE_INST_KEY` is unset or empty (e.g., local production builds, forks, or environments without an Azure key), `loadAppInsights()` throws when telemetry is not disabled, crashing the app before mounting to a blank screen.",
+      "file": "src/appInsights.js",
+      "line_hint": "initializeAppInsights / src/index.js line 24",
+      "severity": "critical",
+      "suggested_fix": "Guard Application Insights instantiation, `addDependencyInitializer`, and `initializeAppInsights()` on `if (AZURE_INST_KEY)` (and wrap initialization in a `try/catch` so telemetry errors never block app startup).",
+      "title": "Unconditional Application Insights initialization removes `AZURE_INST_KEY` guard and can crash startup",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "App boots with AZURE_INST_KEY unset/empty and NODE_ENV !== 'development' -> src/index.js unconditionally calls initializeAppInsights() at module load -> src/appInsights.js creates ApplicationInsights with instrumentationKey: AZURE_INST_KEY and disableTelemetry: false -> appInsights.loadAppInsights() throws due to missing instrumentation key before renderApp() runs, leaving a blank screen.",
+      "_triage_reason": "Confirmed in diff: src/index.js removed the `if (AZURE_INST_KEY)` guard and now unconditionally invokes initializeAppInsights() at top-level module load before renderApp()."
+    },
+    {
+      "explanation": "`src/appInsights.js` enables `enableRequestHeaderTracking: true`, `enableResponseHeaderTracking: true`, and `enableAutoRouteTracking: true` without any telemetry initializer or sanitizer stripping sensitive headers (`Authorization` Bearer tokens sent by `src/api/api.js`, `Ocp-Apim-Subscription-Key`, `xi-api-key`, `cookie`, `set-cookie`) or sensitive route/query parameters (auth tokens, access codes, user emails). `addDependencyInitializer` reads `dependencyTelemetry.item.properties.requestHeaders` to extract `requestOrigin` while leaving all other captured headers intact in telemetry payloads.",
+      "file": "src/appInsights.js",
+      "line_hint": "ApplicationInsights config & addDependencyInitializer (lines 4-38)",
+      "severity": "major",
+      "suggested_fix": "Disable `enableRequestHeaderTracking` / `enableResponseHeaderTracking` if not needed (or explicitly delete/redact sensitive headers such as `Authorization`, `xi-api-key`, `Ocp-Apim-Subscription-Key`, and cookies in a telemetry initializer before sending), and sanitize sensitive query/route parameters when `enableAutoRouteTracking` is enabled.",
+      "title": "Telemetry tracks unredacted request/response headers (including Authorization tokens) and routes",
+      "category": "bug",
+      "scope": "pre_existing",
+      "failure_trace": "App runs with AZURE_INST_KEY configured and NODE_ENV !== 'development' -> src/appInsights.js configures enableRequestHeaderTracking: true, enableResponseHeaderTracking: true, and enableAutoRouteTracking: true -> authenticated API calls (e.g., src/api/api.js sending Authorization: Bearer <token>) and routes are captured by Application Insights, and addDependencyInitializer reads requestHeaders.requestOrigin without redacting Authorization, API keys, cookies, or sensitive route/query parameters.",
+      "_triage_reason": "Confirmed in diff and REVIEW.md Section 5: enableRequestHeaderTracking, enableResponseHeaderTracking, and enableAutoRouteTracking are enabled without redacting sensitive headers or URL parameters. Marked pre_existing because the identical unredacted flags were already present in base src/index.js and were moved to src/appInsights.js."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 30904,
+    "est_output_tokens_flash": 1501,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg5_review_md",
+    "posthoc_dropped_fps": 0
+  }
+}

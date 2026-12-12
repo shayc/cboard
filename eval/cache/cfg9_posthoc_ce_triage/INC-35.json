@@ -1,0 +1,45 @@
+{
+  "case_id": "INC-35",
+  "pr_number": 1612,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg9_posthoc_ce_triage",
+  "findings": [
+    {
+      "explanation": "In `handleExportClick`, `labelFontSize` was inserted as the second argument in the `else if (type !== 'pdf' && !singleBoard)` branch (`EXPORT_HELPERS[exportConfig.callback](boards, labelFontSize, intl)`). When a user exports all boards in OpenBoard format (`type === 'openboard'` and `singleBoard === ''`), the preceding `if (type === 'openboard' && singleBoard)` branch is skipped and execution enters `else if (type !== 'pdf' && !singleBoard)`, calling `EXPORT_HELPERS.openboardExportAdapter(boards, labelFontSize, intl)`. However, `openboardExportAdapter` in `Export.helpers.js` was not modified in this PR and still expects `(boards, intl)` (as seen in the `singleBoard` branch `openboardExportAdapter(singleBoard, intl)` and the base implementation). Passing `labelFontSize` (a number such as `12`) into the `intl` parameter breaks `intl.formatMessage(...)` during OpenBoard export of all boards.",
+      "file": "src/components/Settings/Export/Export.container.js",
+      "line_hint": "handleExportClick (else if (type !== 'pdf' && !singleBoard))",
+      "severity": "major",
+      "suggested_fix": "Only pass `labelFontSize` to `pdfExportAdapter` (`type === 'pdf'` or `type === 'picsee_pdf'`), and handle `type === 'openboard'` without `singleBoard` by calling `EXPORT_HELPERS.openboardExportAdapter(boards, intl)` (matching the `singleBoard` branch). Also consider defaulting `labelFontSize` to `MEDIUM_FONT_SIZE` instead of `''`.",
+      "title": "Exporting all boards as OpenBoard passes labelFontSize as intl argument",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "User selects 'OpenBoard' in 'Export All Boards' -> Export.component.js handleAllBoardChange calls onExportClick('openboard', '', this.state.labelFontSize, doneCallback) -> Export.container.js handleExportClick skips `if (type === 'openboard' && singleBoard)` (since singleBoard is '') and enters `else if (type !== 'pdf' && !singleBoard)` -> calls EXPORT_HELPERS.openboardExportAdapter(boards, labelFontSize, intl) -> Export.helpers.js openboardExportAdapter(boards, intl) receives labelFontSize (number, e.g. 12) as `intl` and fails when calling intl.formatMessage(...).",
+      "_triage_reason": "Confirmed real bug: Export.container.js passes labelFontSize as the second argument in the `else if (type !== 'pdf' && !singleBoard)` branch, breaking `openboardExportAdapter(boards, intl)` when exporting all boards in OpenBoard format."
+    },
+    {
+      "explanation": "The new \"PDF Settings\" -> \"Font size\" `ListItemSecondaryAction` renders `{this.state.loadingAll && (<CircularProgress ... />)}` inside `.Export__SelectContainer`, which appears copy-pasted from the \"Export All Boards\" row. Triggering \"Export All Boards\" causes an extraneous loading spinner to appear next to the Font size selector while leaving the `<Select>` rendered, whereas \"Export a single board\" (`loadingSingle`) does not show it.",
+      "file": "src/components/Settings/Export/Export.component.js",
+      "line_hint": "render (PDF Settings ListItemSecondaryAction)",
+      "severity": "minor",
+      "suggested_fix": "Remove the `{this.state.loadingAll && (<CircularProgress ... />)}` block from the PDF Settings `ListItemSecondaryAction` (and optionally disable the font size `<Select>` while `this.state.loadingAll || this.state.loadingSingle`).",
+      "title": "Stray loadingAll CircularProgress spinner rendered in PDF Settings Font size row",
+      "category": "nit",
+      "scope": "introduced_by_pr",
+      "failure_trace": "User triggers 'Export All Boards' -> Export.component.js handleAllBoardChange sets `loadingAll: true` -> render() in the new PDF Settings -> Font size ListItemSecondaryAction evaluates `{this.state.loadingAll && (<CircularProgress ... />)}` inside `.Export__SelectContainer`, displaying a stray loading spinner next to the Font size <Select> even for non-PDF exports.",
+      "_triage_reason": "Confirmed copy-paste UI defect in Export.component.js: the new PDF Settings Font size row renders a CircularProgress controlled by `this.state.loadingAll` alongside the Select, causing a cosmetic stray spinner during Export All Boards."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 32909,
+    "est_output_tokens_flash": 1037,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg5_review_md",
+    "posthoc_dropped_fps": 0
+  }
+}

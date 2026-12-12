@@ -1,0 +1,29 @@
+{
+  "case_id": "INC-04",
+  "pr_number": 2240,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg7_base_callers",
+  "findings": [
+    {
+      "explanation": "`AppContainer` is rendered under `LanguageProvider`, which remounts `AppContainer` whenever locale/language changes (including potentially right after launch when `localizeUser()` runs `updateUserDataFromAPI()`). Calling `this.props.clearSync()` unconditionally in `componentDidMount()` resets `state.board.isSyncing` to `false` even when an earlier `getApiObjects()` sync is still in flight. Because `lastSyncTime` is also a component instance field (`null` on the newly mounted `AppContainer`), the immediately following `this.handleDataRefresh('App started')` bypasses the throttle and dispatches a second concurrent `getApiObjects()` run. With `isSyncing` wiped to `false`, the single-flight guard in `getApiObjects` lets both runs execute concurrently\u2014reintroducing the exact duplicate-board POST race condition this PR is trying to eliminate.",
+      "file": "src/components/App/App.container.js",
+      "line_hint": "componentDidMount (lines 144-145)",
+      "severity": "critical",
+      "suggested_fix": "Remove `this.props.clearSync()` from `AppContainer.componentDidMount()`. Instead, ensure `isSyncing` cannot remain `true` across sessions by resetting `isSyncing: false` when Redux state is rehydrated (e.g. handling `REHYDRATE` in `Board.reducer.js` or excluding `isSyncing` from `redux-persist` persistence). Also store `lastSyncTime` outside the `AppContainer` instance (e.g. module-scoped or in Redux) so remounts do not reset the sync throttle.",
+      "title": "Unconditional `clearSync()` in `AppContainer.componentDidMount` breaks single-flight lock on remount",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Calling this.props.clearSync() unconditionally in AppContainer.componentDidMount() resets state.board.isSyncing to false even if an earlier getApiObjects() sync is still in flight, breaking the single-flight lock on remount and allowing concurrent sync runs (duplicate-board POST race). Both clearSync()/CLEAR_SYNC and the isSyncing single-flight guard in getApiObjects() were newly added in this PR, so this defect is introduced_by_pr."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 35514,
+    "est_output_tokens_flash": 532,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

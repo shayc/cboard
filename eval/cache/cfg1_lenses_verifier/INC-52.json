@@ -1,0 +1,45 @@
+{
+  "case_id": "INC-52",
+  "pr_number": 1092,
+  "kind": "incident",
+  "severity": "minor",
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "`Symbol.css` styles `.is-dark .MuiOutlinedInput-root .MuiOutlinedInput-notchedOutline` (and `:hover` / `.Mui-focused`) globally rather than scoping them to `.liveInput`. Because `.is-dark .liveInput` sets `background-color: white`, the black border is intended for the live input's white background, but the unscoped `.MuiOutlinedInput-root` selectors apply `border-color: black` to every Material-UI `OutlinedInput` or outlined `TextField` across the app in dark mode, degrading border contrast against dark backgrounds.",
+      "file": "src/components/Board/Symbol/Symbol.css",
+      "line_hint": ".is-dark .MuiOutlinedInput-root .MuiOutlinedInput-notchedOutline",
+      "severity": "major",
+      "suggested_fix": "Scope the dark-mode border rules to `.liveInput`, e.g. `.is-dark .liveInput .MuiOutlinedInput-notchedOutline`, `.is-dark .liveInput:hover .MuiOutlinedInput-notchedOutline`, and `.is-dark .liveInput.Mui-focused .MuiOutlinedInput-notchedOutline`.",
+      "title": "Unscoped dark-mode border color overrides all OutlinedInput components"
+    },
+    {
+      "explanation": "`Symbol` destructures `intl` from `props` and declares `intl: PropTypes.object` as optional (with no `defaultProps` and without wrapping `Symbol` with `injectIntl`), yet when `props.type === 'live'` it unconditionally calls `intl.formatMessage(messages.writeAndSay)`. While `SymbolOutput` passes `intl={intl}`, any direct caller or test rendering `<Symbol type=\"live\" ... />` without `intl` will throw a `TypeError` at runtime.",
+      "file": "src/components/Board/Symbol/Symbol.js",
+      "line_hint": "placeholder={intl.formatMessage(messages.writeAndSay)}",
+      "severity": "minor",
+      "suggested_fix": "Either wrap `Symbol` with `injectIntl` from `react-intl` (matching `SymbolOutput`), or guard the call with `intl ? intl.formatMessage(messages.writeAndSay) : messages.writeAndSay.defaultMessage`.",
+      "title": "Unguarded `intl.formatMessage` call on optional `intl` prop in `Symbol`"
+    },
+    {
+      "explanation": "The PR replaced `TextField` with `OutlinedInput` in `Symbol.js` but left `variant=\"filled\"` in place. `OutlinedInput` does not consume a `variant` prop (it is already the outlined variant of `InputBase`), so `variant=\"filled\"` is forwarded down to the root `<div>` DOM element as an invalid/non-standard attribute.",
+      "file": "src/components/Board/Symbol/Symbol.js",
+      "line_hint": "<OutlinedInput ... variant=\"filled\"",
+      "severity": "minor",
+      "suggested_fix": "Remove the `variant=\"filled\"` prop from `<OutlinedInput>`.",
+      "title": "Invalid `variant=\"filled\"` prop passed to `OutlinedInput`"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 27830,
+    "est_output_tokens_flash": 1480,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 4,
+    "post_verifier_count": 3
+  }
+}

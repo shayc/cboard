@@ -1,0 +1,262 @@
+{
+  "config_id": "cfg0_baseline_anon",
+  "judge_model": "pro",
+  "split_nits": false,
+  "results": [
+    {
+      "case_id": "INC-09",
+      "pr_number": 2016,
+      "severity": "critical",
+      "post_cutoff_2026": false,
+      "num_findings": 6,
+      "verdict": {
+        "location_match": true,
+        "matched_any": true,
+        "matched_blocking": true,
+        "matched_finding_category": "unclassified",
+        "matched_finding_index": 1,
+        "matched_finding_scope": "unclassified",
+        "reason": "Finding 1 matches the primary login bug in src/components/Account/Login/Login.actions.js (login / setAVoice): it identifies that the ElevenLabs API key/instance is initialized without dispatching and awaiting getVoices() before voice selection (with pre-login voices/uris lacking ElevenLabs voices), causing ElevenLabs voices to fail to load after login. Under Rule 5, catching this primary bug counts as a match even though the separate voiceschanged empty-array issue in tts.js was not flagged.",
+        "root_cause_match": true
+      }
+    },
+    {
+      "case_id": "INC-10",
+      "pr_number": 2015,
+      "severity": "critical",
+      "post_cutoff_2026": false,
+      "num_findings": 4,
+      "verdict": {
+        "location_match": true,
+        "matched_any": true,
+        "matched_blocking": true,
+        "matched_finding_category": "unclassified",
+        "matched_finding_index": 0,
+        "matched_finding_scope": "unclassified",
+        "reason": "Finding 0 points directly to src/providers/SpeechProvider/tts.js (initElevenLabsEngine and top-level invocation) and accurately identifies that eagerly calling initElevenLabsEngine() at module import time invokes getStore() before configureStore() runs, returning undefined and crashing initialization.",
+        "root_cause_match": true
+      }
+    },
+    {
+      "case_id": "INC-12",
+      "pr_number": 1948,
+      "severity": "critical",
+      "post_cutoff_2026": false,
+      "num_findings": 2,
+      "verdict": {
+        "location_match": true,
+        "matched_any": true,
+        "matched_blocking": true,
+        "matched_finding_category": "unclassified",
+        "matched_finding_index": 0,
+        "matched_finding_scope": "unclassified",
+        "reason": "Finding 0 points to the exact file, component, and destructuring statement in `src/components/Account/Login/Login.component.js`, and identifies the underlying bug mechanism: removing `?? {}` from `const { dialogStyle, dialogContentStyle } = dialogWithKeyboardStyle;` causes a `TypeError` on destructuring during render (noting the `= {}` default parameter does not protect against `null` and recommending restoring `?? {}`).",
+        "root_cause_match": true
+      }
+    },
+    {
+      "case_id": "INC-14",
+      "pr_number": 1869,
+      "severity": "critical",
+      "post_cutoff_2026": false,
+      "num_findings": 3,
+      "verdict": {
+        "location_match": true,
+        "matched_any": true,
+        "matched_blocking": true,
+        "matched_finding_category": "unclassified",
+        "matched_finding_index": 1,
+        "matched_finding_scope": "unclassified",
+        "reason": "Finding #1 targets src/components/FixedGrid/Grid.js in the pages.map() hunk and accurately identifies the root cause: passing the full gridState (all items) to every <GridBase> instead of slicing to pageItems, duplicating page 1 and making subsequent pages' tiles unreachable.",
+        "root_cause_match": true
+      }
+    },
+    {
+      "case_id": "INC-16",
+      "pr_number": 1170,
+      "severity": "critical",
+      "post_cutoff_2026": false,
+      "num_findings": 4,
+      "verdict": {
+        "location_match": true,
+        "matched_any": true,
+        "matched_blocking": true,
+        "matched_finding_category": "unclassified",
+        "matched_finding_index": 0,
+        "matched_finding_scope": "unclassified",
+        "reason": "Finding 0 matches both the location (src/components/Settings/Language/Language.container.js, LanguageContainer.componentDidUpdate) and root cause of the first ground-truth bug: calling lookDownloadingLang() in componentDidUpdate without a prevProps guard triggers an infinite setState/componentDidUpdate loop. Under rule 5, catching either primary bug in a multi-bug summary counts as a match.",
+        "root_cause_match": true
+      }
+    },
+    {
+      "case_id": "INC-18",
+      "pr_number": 1542,
+      "severity": "critical",
+      "post_cutoff_2026": false,
+      "num_findings": 3,
+      "verdict": {
+        "location_match": true,
+        "matched_any": true,
+        "matched_blocking": true,
+        "matched_finding_category": "unclassified",
+        "matched_finding_index": 0,
+        "matched_finding_scope": "unclassified",
+        "reason": "Finding 0 (on src/components/App/App.container.js) and Finding 1 (on src/components/Account/Login/Login.actions.js) both pinpoint the expected files/functions and identify the exact root cause: unguarded window.FirebasePlugin.setUserId/logEvent calls without plugin-existence checks or try/catch throw a TypeError and crash startup/login when FirebasePlugin is undefined.",
+        "root_cause_match": true
+      }
+    },
+    {
+      "case_id": "INC-19",
+      "pr_number": 1431,
+      "severity": "critical",
+      "post_cutoff_2026": false,
+      "num_findings": 1,
+      "verdict": {
+        "location_match": true,
+        "matched_any": true,
+        "matched_blocking": true,
+        "matched_finding_category": "unclassified",
+        "matched_finding_index": 0,
+        "matched_finding_scope": "unclassified",
+        "reason": "Finding 0 points directly to src/history.js (L1-L4 module-level history initialization) and accurately identifies the exact root cause: calling isCordova() at module load before window.cordova is initialized causes fallback to createBrowserHistory() in packaged/file:// apps and breaks routing.",
+        "root_cause_match": true
+      }
+    },
+    {
+      "case_id": "INC-20",
+      "pr_number": 1276,
+      "severity": "critical",
+      "post_cutoff_2026": false,
+      "num_findings": 1,
+      "verdict": {
+        "location_match": true,
+        "matched_any": true,
+        "matched_blocking": true,
+        "matched_finding_category": "unclassified",
+        "matched_finding_index": 0,
+        "matched_finding_scope": "unclassified",
+        "reason": "Finding 0 targets the exact file and function (src/providers/SpeechProvider/SpeechProvider.actions.js, cancelSpeech) and identifies the exact root cause: calling non-existent console.err(error) instead of console.error(error) in the catch block throws a TypeError when tts.cancel() fails.",
+        "root_cause_match": true
+      }
+    },
+    {
+      "case_id": "INC-21",
+      "pr_number": 1106,
+      "severity": "critical",
+      "post_cutoff_2026": false,
+      "num_findings": 4,
+      "verdict": {
+        "location_match": true,
+        "matched_any": true,
+        "matched_blocking": true,
+        "matched_finding_category": "unclassified",
+        "matched_finding_index": 0,
+        "matched_finding_scope": "unclassified",
+        "reason": "Finding 0 points directly to setAVoice in src/components/Account/Login/Login.actions.js and identifies the exact root cause: calling the non-existent Array method uris.include(browserVoiceUri) instead of uris.includes(browserVoiceUri), which throws a TypeError and breaks voice setup during login.",
+        "root_cause_match": true
+      }
+    },
+    {
+      "case_id": "INC-23",
+      "pr_number": 1042,
+      "severity": "critical",
+      "post_cutoff_2026": false,
+      "num_findings": 9,
+      "verdict": {
+        "location_match": true,
+        "matched_any": true,
+        "matched_blocking": true,
+        "matched_finding_category": "unclassified",
+        "matched_finding_index": 4,
+        "matched_finding_scope": "unclassified",
+        "reason": "Findings 4, 3, and 2 all target pasteBoardsRecursively in src/components/Board/Board.container.js and directly catch the ground-truth bugs: finding 4 identifies missing cycle detection causing infinite recursion, finding 3 identifies the unawaited forEach(async) loop, and finding 2 identifies createBoard being called with a newBoard missing a tiles property.",
+        "root_cause_match": true
+      }
+    },
+    {
+      "case_id": "INC-24",
+      "pr_number": 1014,
+      "severity": "critical",
+      "post_cutoff_2026": false,
+      "num_findings": 3,
+      "verdict": {
+        "location_match": true,
+        "matched_any": true,
+        "matched_blocking": true,
+        "matched_finding_category": "unclassified",
+        "matched_finding_index": 0,
+        "matched_finding_scope": "unclassified",
+        "reason": "Finding 0 targets `src/api/api.js` (`API.constructor`, `this.axiosInstance.interceptors.response.use`) and directly identifies that omitting `return Promise.reject(error)` converts rejected HTTP errors into fulfilled promises resolving to `undefined`, matching the ground-truth location and primary error-swallowing root cause.",
+        "root_cause_match": true
+      }
+    },
+    {
+      "case_id": "INC-33",
+      "pr_number": 1640,
+      "severity": "major",
+      "post_cutoff_2026": false,
+      "num_findings": 3,
+      "verdict": {
+        "location_match": true,
+        "matched_any": true,
+        "matched_blocking": true,
+        "matched_finding_category": "unclassified",
+        "matched_finding_index": 0,
+        "matched_finding_scope": "unclassified",
+        "reason": "Finding 0 points to the exact file and function (`src/components/Board/Board.container.js`, `pasteBoardsRecursively`) and identifies the exact root cause: `folderTile.loadBoard === firstPastedFolderId` is unconditionally true on the top-level call, causing `if (folderTile.loadBoard === firstPastedFolderId) return;` in the tile loop to short-circuit all recursive subfolder pasting.",
+        "root_cause_match": true
+      }
+    },
+    {
+      "case_id": "INC-34",
+      "pr_number": 1626,
+      "severity": "major",
+      "post_cutoff_2026": false,
+      "num_findings": 3,
+      "verdict": {
+        "location_match": true,
+        "matched_any": true,
+        "matched_blocking": true,
+        "matched_finding_category": "unclassified",
+        "matched_finding_index": 0,
+        "matched_finding_scope": "unclassified",
+        "reason": "Finding 0 pinpoints `handleRepeatLastSpokenSentence` in `src/components/Board/Output/Output.container.js` and accurately identifies that `output.findLast` breaks on Chromium 93 (Windows Electron app), and Findings 1 and 2 also catch the unguarded empty-output call and `index !== output.length - 1` skipping the last/single symbol in non-live mode.",
+        "root_cause_match": true
+      }
+    },
+    {
+      "case_id": "INC-40",
+      "pr_number": 1301,
+      "severity": "major",
+      "post_cutoff_2026": false,
+      "num_findings": 6,
+      "verdict": {
+        "location_match": true,
+        "matched_any": true,
+        "matched_blocking": true,
+        "matched_finding_category": "unclassified",
+        "matched_finding_index": 0,
+        "matched_finding_scope": "unclassified",
+        "reason": "Finding 0 points to src/components/Board/Board.component.js (isNavigationButtonsOnTheSide) and identifies the exact root cause: persisted navigationSettings for existing users lacks navigationButtonsStyle (undefined), causing strict equality against NAVIGATION_BUTTONS_STYLE_SIDES to evaluate to false and break the default side layout.",
+        "root_cause_match": true
+      }
+    },
+    {
+      "case_id": "INC-41",
+      "pr_number": 1182,
+      "severity": "major",
+      "post_cutoff_2026": false,
+      "num_findings": 3,
+      "verdict": {
+        "location_match": true,
+        "matched_any": true,
+        "matched_blocking": true,
+        "matched_finding_category": "unclassified",
+        "matched_finding_index": 0,
+        "matched_finding_scope": "unclassified",
+        "reason": "Finding 0 points to getVoiceLabel in src/components/Settings/Speech/Speech.component.js and identifies the exact root cause: evaluating voice.lang?.startsWith('sr') before the if (!voice) guard throws a TypeError when voice is null or undefined.",
+        "root_cause_match": true
+      }
+    }
+  ]
+}

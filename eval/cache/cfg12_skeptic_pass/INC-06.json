@@ -1,0 +1,57 @@
+{
+  "case_id": "INC-06",
+  "pr_number": 2120,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg12_skeptic_pass",
+  "findings": [
+    {
+      "explanation": "In `applyRemoteChangesToState`, `classifyRemoteBoards` adds any server-ID board (`isServerBoard(local)`) with a `syncMeta` entry (`syncMeta[local.id] != null`, which includes `PENDING` boards) to `boardIdsToDelete` whenever it is absent from `remoteBoards` (for example due to a partial/lagging manifest, the `BOARDS_PAGE_LIMIT = 500` cap, or communicator boards not returned by `getMyBoards`). When `API.getBoard(boardId)` confirms the board still exists on the server, the guard checks `if (!wasPending && isNowPending) return;` before dispatching `updateBoard(res, true)`. If the board was already `PENDING` before the fetch began (`wasPending === true` and `isNowPending === true`), `!wasPending && isNowPending` evaluates to `false`, so `dispatch(updateBoard(res, true))` runs anyway\u2014overwriting the user's unsynced local edits with the stale server response `res` and resetting `syncMeta[boardId].status` to `SYNC_STATUS.SYNCED`. Subsequent `pushLocalChangesToApi` then skips the board, causing permanent loss of local board edits. (The same check also allows a board that was `PENDING` before verification and locally deleted with `DELETE_BOARD` during the fetch to be overwritten by `updateBoard(res, true)`.)",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "applyRemoteChangesToState (lines 582-600)",
+      "severity": "critical",
+      "suggested_fix": "Skip the overwrite whenever the latest state shows the board is `PENDING` or locally deleted, regardless of its pre-fetch status:\n\n```js\nconst currentMeta = getState().board.syncMeta?.[boardId];\nif (\n  currentMeta?.status === SYNC_STATUS.PENDING ||\n  currentMeta?.isDeleted\n) {\n  return;\n}\ndispatch(updateBoard(res, true));\n```",
+      "title": "applyRemoteChangesToState overwrites already-PENDING boards during deletion verification",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "Server-ID board (`isServerBoard(local)`) has pending local edits (`syncMeta[local.id] = { status: SYNC_STATUS.PENDING }`, `!isDeleted`) and is absent from `remoteBoards` (e.g., partial manifest or > `BOARDS_PAGE_LIMIT = 500`) -> `classifyRemoteBoards` in `src/components/Board/Board.utils.js` adds `local.id` to `boardIdsToDelete` because `syncMeta[local.id] != null` -> `applyRemoteChangesToState` in `src/components/Board/Board.actions.js` records `wasPending = true` from `preFetchSyncMeta`, awaits `API.getBoard(boardId)` returning `res`, and reads `isNowPending = true` from `postFetchMeta` -> `if (!wasPending && isNowPending) return;` evaluates to `false` -> `dispatch(updateBoard(res, true))` runs, overwriting the local board with stale server data `res` and resetting `syncMeta[boardId].status` to `SYNC_STATUS.SYNCED` (and similarly ignores `isDeleted` if locally deleted during fetch), permanently losing local edits.",
+      "_triage_reason": "Verified critical sync data-loss bug: the new `!wasPending && isNowPending` guard in `applyRemoteChangesToState` fails to protect boards that were already `PENDING` before deletion verification started, causing `updateBoard(res, true)` to overwrite unsynced local edits and reset status to `SYNCED`."
+    },
+    {
+      "explanation": "In the rewritten `CREATE_API_BOARD_SUCCESS` reducer case, Pass 1 and Pass 2 explicitly guard against `null`/`undefined` slots in `board.tiles` (`tile != null && tile.loadBoard === action.boardId`), matching Cboard's sparse-tile handling. However, Pass 3 iterates `board.tiles?.map(t => t.id) ?? []` without a null check. If a local parent board (`isLocalBoard(board)`) linking to the newly created child board (`action.boardId`) also contains any `null` or `undefined` tile slot, Pass 3 throws `TypeError: Cannot read properties of null (reading 'id')` inside `boardReducer`, breaking child board creation and sync.",
+      "file": "src/components/Board/Board.reducer.js",
+      "line_hint": "CREATE_API_BOARD_SUCCESS (lines 432-439)",
+      "severity": "major",
+      "suggested_fix": "Guard against `null`/`undefined` entries in `board.tiles` in Pass 3:\n\n```js\nconst boardTileIds =\n  board.tiles?.filter(t => t != null).map(t => t.id) ?? [];\n```",
+      "title": "CREATE_API_BOARD_SUCCESS crashes on null/sparse tile slots in Pass 3",
+      "category": "bug",
+      "scope": "pre_existing",
+      "failure_trace": "A local parent board (`isLocalBoard(board)`) contains a tile with `tile.loadBoard === action.boardId` and at least one `null`/`undefined` slot in `board.tiles` -> `CREATE_API_BOARD_SUCCESS` in `src/components/Board/Board.reducer.js` Pass 1 skips the `null` tile via `tile != null` and pushes `board.id` to `boardsToMarkForCreation` -> Pass 3 matches `boardsToMarkForCreation.includes(board.id)` and runs `board.tiles?.map(t => t.id)` without filtering `t != null` -> throws `TypeError: Cannot read properties of null (reading 'id')` inside `boardReducer`.",
+      "_triage_reason": "Verified reachable crash on sparse/null tile slots in `CREATE_API_BOARD_SUCCESS` Pass 3 (`board.tiles?.map(t => t.id)`), whereas Pass 1 and Pass 2 explicitly guard `tile != null`. Marked `pre_existing` because the base commit's `board.tiles.map(tile => tile.id)` in the same case already lacked a null-tile guard."
+    },
+    {
+      "explanation": "`boardReducer` previously stripped `null` elements from `state.boards` on every action (`//fix to prevent for null board`), preventing legacy or corrupted persisted `null` entries from crashing downstream selectors and containers. This PR removes that cleanup without adding a non-mutating replacement or guarding `b != null` in `Board.reducer.js` (`ADD_BOARDS`, `CHANGE_BOARD`, `UPDATE_BOARD`, `CREATE_API_BOARD_SUCCESS`, etc.) or in the newly added `Board.selectors.js` selectors (`getVisibleBoards`, `getPendingSyncBoards`). Because `BoardContainer`, `AnalyticsContainer`, and `CommunicatorDialogContainer` now invoke `getVisibleBoards(state)` in `mapStateToProps`, any persisted `null` entry in `state.boards` will immediately throw `TypeError: Cannot read properties of null (reading 'id')` and crash the board view to a blank screen.",
+      "file": "src/components/Board/Board.reducer.js",
+      "line_hint": "boardReducer (lines 117-119)",
+      "severity": "major",
+      "suggested_fix": "Filter `null` boards immutably during rehydration/migration (e.g., in `boardMigrations` or on `REHYDRATE`) and guard `b != null` in `getVisibleBoards`, `getPendingSyncBoards`, `ADD_BOARDS`, and the other reducer/sync loops that read `board.id` or `board.tiles`.",
+      "title": "Removing null-board filter from boardReducer leaves selectors and reducer cases vulnerable to null board entries",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "Persisted `state.board.boards` contains a `null` entry (previously stripped on every action by `state.boards = state.boards.filter(board => board !== null)` in `src/components/Board/Board.reducer.js`, and not filtered by `boardMigrations[1]`) -> `getVisibleBoards(state)` in `src/components/Board/Board.selectors.js` (called by `BoardContainer`, `AnalyticsContainer`, and `CommunicatorDialogContainer`) or reducer cases (`ADD_BOARDS`, `CHANGE_BOARD`, `UPDATE_BOARD`, `CREATE_API_BOARD_SUCCESS`) access `b.id` / `board.tiles` on the `null` element -> throws `TypeError: Cannot read properties of null` and crashes the board view.",
+      "_triage_reason": "Verified crash activated by removing the `null`-board filter from `boardReducer` without adding an immutable cleanup during rehydration/migration or `b != null` guards in `getVisibleBoards` and `Board.reducer.js` cases."
+    }
+  ],
+  "usage": {
+    "llm_calls": 3,
+    "est_input_tokens_flash": 48338,
+    "est_output_tokens_flash": 1464,
+    "est_input_tokens_pro": 23651,
+    "est_output_tokens_pro": 1449,
+    "high_risk_escalated": true
+  },
+  "trace": {
+    "seeded_from": "cfg10_core_pro",
+    "skeptic_dropped": 0
+  }
+}

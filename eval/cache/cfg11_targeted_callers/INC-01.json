@@ -1,0 +1,32 @@
+{
+  "case_id": "INC-01",
+  "pr_number": 2334,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg11_targeted_callers",
+  "findings": [
+    {
+      "explanation": "Redefining `isCordova()` to return a module-load constant `IS_PACKAGED_APP` (`window.location.protocol !== 'http:' && window.location.protocol !== 'https:'`) conflates packaged-app URL origin detection (`isPackagedApp()`) with Cordova native bridge availability (`!!window.cordova`), breaking callers in both directions:\n\n1. **False positives when `window.cordova` is absent on non-HTTP(S) schemes (or before `window.cordova` initializes):**\n   - In `src/index.js` (line 76), startup executes `isCordova() ? onCordovaReady(renderApp) : renderApp()`. On any non-`http:`/`https:` origin without Cordova (e.g., opening a `file://` build or a non-Cordova packaged shell), `isCordova()` returns `true`, so Cboard registers a `deviceready` listener that never fires and `renderApp()` is never called \u2014 leaving the user on a blank screen.\n   - Before `window.cordova` is set (the exact scenario this PR targets), `isCordova()` returns `true` while `isElectron()` (`isCordova() && window.cordova?.platformId === 'electron'`) returns `false` because `window.cordova?.platformId` is `undefined`. Consequently, `isCordova() && !isElectron()` in `src/components/Account/Login/Login.actions.js` (lines 30, 58) and `src/components/App/App.container.js` (line 89) evaluates to `true` even on Electron, invoking mobile-only `window.FirebasePlugin` and skipping `window.gtag` (`!isCordova()`).\n\n2. **False negatives when Cordova serves over `http:` or `https:`:**\n   - In Cordova setups served over `https://localhost` (e.g., Cordova Android `WebViewAssetLoader`) or `http://` (live-reload dev servers), `IS_PACKAGED_APP` is `false`, so `isCordova()` \u2014 and therefore `isAndroid()`, `isElectron()`, and `isIOS()` \u2014 permanently return `false` even when `window.cordova` is present.\n   - This skips `onCordovaReady` in `src/index.js`, skips `initCordovaPlugins()` (`src/cordova-util.js`, line 70), disables Android local media file resolution/upload (`src/api/api.js`, line 505) and file writes (`src/components/Board/Board.actions.js`, line 1232), and breaks Android/iOS board export (`src/components/Settings/Export/Export.container.js`, line 91; `src/components/Settings/Export/Export.helpers.js`, lines 738, 808).\n\n3. **Top-level caching at module load:**\n   - Evaluating `isPackagedApp()` once at module evaluation (`const IS_PACKAGED_APP = isPackagedApp()`) freezes the result at import time instead of checking `window.location.protocol` dynamically, which also broke existing `window.cordova`-based tests in `Login.actions.test.js`.",
+      "file": "src/cordova-util.js",
+      "line_hint": "lines 4-19 (IS_PACKAGED_APP, isCordova, isAndroid, isElectron, isIOS)",
+      "severity": "critical",
+      "suggested_fix": "Keep `isCordova` checking for the actual Cordova bridge (`export const isCordova = () => !!window.cordova;`) and remove `const IS_PACKAGED_APP = isPackagedApp();`. Keep `isPackagedApp()` as a dynamic function for module-load-time checks and static asset path resolution (and update any callers that need module-load origin detection to call `isPackagedApp()` directly rather than changing `isCordova()`). The `window.cordova?.platformId` optional chaining in `isAndroid`, `isElectron`, and `isIOS` is safe to keep, and `src/components/Account/Login/Login.actions.test.js` can continue testing `window.cordova` directly.",
+      "title": "Conflating isCordova() with isPackagedApp() breaks app mounting and platform detection",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "1. In `src/cordova-util.js` (lines 7-9), `isCordova()` is changed from `() => !!window.cordova` to `() => IS_PACKAGED_APP` (evaluated once at module load via `window.location.protocol !== 'http:' && window.location.protocol !== 'https:'`). 2. Non-Cordova `file://` / non-HTTP(S) execution: `isCordova()` returns `true` -> `src/index.js:76` calls `onCordovaReady(renderApp)` -> `deviceready` never fires -> `renderApp()` is never invoked (blank screen). 3. Electron before `window.cordova` initializes: `isCordova()` returns `true` while `isElectron()` (`src/cordova-util.js:16-17`) returns `false` because `window.cordova?.platformId` is `undefined` -> `isCordova() && !isElectron()` in `src/components/Account/Login/Login.actions.js:30,58` and `src/components/App/App.container.js:89` evaluates to `true`, invoking mobile-only `window.FirebasePlugin` and skipping `!isCordova()` `window.gtag`. 4. Cordova over `http:`/`https:` (e.g., live-reload or `https://localhost` WebViewAssetLoader): `IS_PACKAGED_APP` is `false` -> `isCordova()`, `isAndroid()`, `isElectron()`, and `isIOS()` all permanently return `false`, skipping `onCordovaReady`, `initCordovaPlugins()`, Android media upload/file writes (`src/api/api.js:505`, `src/components/Board/Board.actions.js:1232`), and iOS/Android export (`src/components/Settings/Export/Export.container.js:91`, `Export.helpers.js:738,808`).",
+      "_triage_reason": "Conflating `isCordova()` (Cordova native bridge detection) with `isPackagedApp()` (URL scheme detection cached at module load) directly violates Cboard's packaged-app invariant and causes concrete failures in app mounting (`src/index.js`), platform/analytics branching (`Login.actions.js`, `App.container.js`), and Cordova-over-HTTP(S) native features (`api.js`, `Board.actions.js`, `Export.*`)."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 15949,
+    "est_output_tokens_flash": 1342,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "posthoc_dropped_fps": 0
+  }
+}

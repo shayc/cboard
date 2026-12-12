@@ -1,0 +1,101 @@
+{
+  "case_id": "INC-08",
+  "pr_number": 2097,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "`classifyRemoteBoards` evaluates `moment(remote.lastEdited).isAfter(local.lastEdited)` and `pushLocalChangesToApi` evaluates `moment(board.lastEdited).isAfter(remote.lastEdited)` without checking whether either `lastEdited` field is present (unlike the removed `reconcileBoards` helper, which checked `if (localBoard.lastEdited && remoteBoard.lastEdited)`). In Moment.js, `moment(undefined)` evaluates to the current wall-clock time (`now`). Consequently: (1) if `remote.lastEdited` is `undefined`, `moment(undefined).isAfter(local.lastEdited)` returns `true` and overwrites newer local edits during PULL; (2) if `local.lastEdited` is `undefined` during PULL, `moment(remote.lastEdited).isAfter(undefined)` compares against `now` (`false`) and skips the remote update; (3) if an untracked local board lacks `lastEdited`, `moment(undefined).isAfter(remote.lastEdited)` returns `true` and pushes stale local data over a newer remote board; and (4) if `remote.lastEdited` is `undefined` during PUSH, `moment(board.lastEdited).isAfter(undefined)` evaluates to `false` and marks the local board `SYNCED` without pushing it.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "classifyRemoteBoards / pushLocalChangesToApi",
+      "severity": "critical",
+      "suggested_fix": "Guard against missing `lastEdited` before comparing with `moment`: in `classifyRemoteBoards`, only treat remote as newer when `remote.lastEdited` exists and (`!local.lastEdited || moment(remote.lastEdited).isAfter(local.lastEdited)`), and in `pushLocalChangesToApi` only treat an untracked local board as newer when both timestamps exist and `moment(board.lastEdited).isAfter(remote.lastEdited)` (or handle missing timestamps explicitly).",
+      "title": "Unguarded moment(undefined) comparisons corrupt sync direction and overwrite boards when lastEdited is missing"
+    },
+    {
+      "explanation": "`Board.reducer.js` tracks `isSyncing` via `SYNC_BOARDS_STARTED`, `SYNC_BOARDS_SUCCESS`, and `SYNC_BOARDS_FAILURE`, and `getApiMyBoards` dispatches `syncBoards(res.data)`, but `syncBoards` never checks `getState().board.isSyncing` or uses an in-flight guard. If `syncBoards` or `getApiMyBoards` is triggered concurrently while an earlier sync is awaiting `applyRemoteChangesToState` or `pushLocalChangesToApi`, both executions read overlapping `localBoards`/`boards` snapshots, can concurrently call `updateApiObjectsNoChild` for the same short-ID local board (creating duplicate boards on the server) and `replaceBoard` on an already-replaced ID, and the first completion dispatches `SYNC_BOARDS_SUCCESS` to set `isSyncing: false` while the second sync is still running.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "syncBoards",
+      "severity": "major",
+      "suggested_fix": "Add a single-flight guard in `syncBoards` (e.g., return early or coalesce onto an in-flight promise when `getState().board.isSyncing` is already `true`) so concurrent triggers cannot run overlapping PULL/PUSH cycles.",
+      "title": "Missing single-flight guard allows concurrent syncBoards executions"
+    },
+    {
+      "explanation": "In `applyRemoteChangesToState`, the `try/catch (e)` around `API.getBoard(boardId)` only handles `e.response?.status === 404` and silently ignores all other errors (network failures, timeouts, 401/403, 5xx) without logging or recording the error. As a result, `syncBoards` dispatches `SYNC_BOARDS_SUCCESS` (`syncError: null`) and returns `{ success: true }` with no diagnostic output even when remote deletion verification failed.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "applyRemoteChangesToState",
+      "severity": "minor",
+      "suggested_fix": "Log non-404 errors in the `catch (e)` block (e.g., `console.error('Failed to verify board on API:', boardId, e)`) and optionally track partial sync failures instead of silently swallowing them.",
+      "title": "Non-404 errors are silently swallowed in applyRemoteChangesToState"
+    },
+    {
+      "explanation": "`syncBoardsFailure(error)` accesses `error.message || error` without nullish checking. If `error` is `null` or `undefined`, evaluating `error.message` throws a `TypeError` instead of returning the `SYNC_BOARDS_FAILURE` action.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "syncBoardsFailure",
+      "severity": "minor",
+      "suggested_fix": "Use optional chaining: `error: error?.message || error`.",
+      "title": "Unsafe error.message access in syncBoardsFailure"
+    },
+    {
+      "explanation": "In `Board.reducer.js`, `DELETE_BOARD` performs a soft delete by setting `isDeleted: true` and `syncStatus: SYNC_STATUS.PENDING` without updating `lastEdited`. In `Board.actions.js`, `classifyRemoteBoards` iterates over `remoteBoards`, finds the matching `local` board, and pushes `remote` to `boardsToUpdate` whenever `moment(remote.lastEdited).isAfter(local.lastEdited)` without checking `!local.isDeleted`. During `syncBoards`, `applyRemoteChangesToState` (PULL) runs before `pushLocalChangesToApi` (PUSH) and dispatches `updateBoard(board, true)`. In `Board.reducer.js`, `UPDATE_BOARD` replaces the board with `{ ...action.boardData, lastEdited: ..., syncStatus: SYNC_STATUS.SYNCED }`, which strips `isDeleted: true` and resets `syncStatus` to `SYNCED`. Consequently, a locally deleted board whose server copy has a newer `lastEdited` (even if the remote edit happened before the user's offline deletion, since `DELETE_BOARD` did not bump `lastEdited`) is resurrected locally and never deleted on the server.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "classifyRemoteBoards (and DELETE_BOARD in src/components/Board/Board.reducer.js)",
+      "severity": "major",
+      "suggested_fix": "In `classifyRemoteBoards`, skip boards where `local.isDeleted` is true when evaluating `boardsToUpdate` (e.g. `if (local.isDeleted) continue;`), and update `lastEdited: moment().format()` in `DELETE_BOARD` so deletion timestamps are tracked for conflict resolution.",
+      "title": "Locally soft-deleted boards are resurrected during sync when remote lastEdited is newer"
+    },
+    {
+      "explanation": "`classifyRemoteBoards` adds every local board with `id.length >= SHORT_ID_MAX_LENGTH`, `syncStatus != null`, and `!local.isDeleted` that is absent from `remoteBoards` (e.g., boards beyond `BOARDS_PAGE_LIMIT = 500` or communicator boards not returned by `API.getMyBoards`) to `boardIdsToDelete`, including boards with `syncStatus === SYNC_STATUS.PENDING`. In `applyRemoteChangesToState`, when `API.getBoard(boardId)` resolves with `res`, it unconditionally dispatches `updateBoard(res, true)` without checking whether the local board has `SYNC_STATUS.PENDING` or a newer `lastEdited`. This overwrites the user's unsynced local edits with the server version and resets `syncStatus` to `SYNCED` before `pushLocalChangesToApi` runs, silently losing local edits.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "applyRemoteChangesToState (boardIdsToDelete verification loop)",
+      "severity": "major",
+      "suggested_fix": "Before dispatching `updateBoard(res, true)` when `API.getBoard(boardId)` succeeds in `applyRemoteChangesToState`, check the current local board in state and only overwrite it if `local.syncStatus !== SYNC_STATUS.PENDING` or `res.lastEdited` is strictly newer than `local.lastEdited`.",
+      "title": "applyRemoteChangesToState overwrites pending local edits on boards missing from getMyBoards"
+    },
+    {
+      "explanation": "In `pushLocalChangesToApi`, both `pendingBoards` and `untrackedBoards` filter out boards where `b.email !== userEmail`, but `boardsToDelete` only filters `b.isDeleted === true && b.syncStatus != null`. If `state.board.boards` contains a board with a server-length ID (`>= SHORT_ID_MAX_LENGTH`) and `syncStatus: SYNCED` (for example, a shared or public board fetched in `Login.actions.js` via `currentCommunicator.boards` and added by `ADD_BOARDS`) whose `email` is not `userEmail`, deleting it locally causes `pushLocalChangesToApi` to call `deleteApiBoard(board.id)`. Because the user does not own the board on the API, the server rejects the request (e.g., 401/403 rather than 404); the error is caught and logged, leaving the board permanently stuck in `state.board.boards` with `isDeleted: true` and `syncStatus: SYNC_STATUS.PENDING`.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "pushLocalChangesToApi (boardsToDelete filter and deletion loop)",
+      "severity": "major",
+      "suggested_fix": "Apply the `b.email === userEmail` ownership check when deciding whether to call `deleteApiBoard(board.id)`; for soft-deleted boards not owned by `userEmail`, remove them locally via `deleteApiBoardSuccess({ id: board.id })` instead of issuing an API delete.",
+      "title": "boardsToDelete ignores board ownership and can leave non-owned deleted boards stuck in pending state"
+    },
+    {
+      "explanation": "`DELETE_BOARD` now soft-deletes boards by keeping them in `state.boards` with `isDeleted: true` until `DELETE_API_BOARD_SUCCESS` removes them during online sync. However, `CHANGE_BOARD` in `Board.reducer.js` still looks up the target board with `taBoards.find(item => item.id === action.boardId)` without checking `!item.isDeleted`. When the user is offline, logged out, or before sync completes, navigating to a deleted board ID (e.g., via a tile's `loadBoard` link or route navigation) succeeds and sets `activeBoardId` to a deleted board.",
+      "file": "src/components/Board/Board.reducer.js",
+      "line_hint": "CHANGE_BOARD and DELETE_BOARD cases",
+      "severity": "major",
+      "suggested_fix": "Exclude soft-deleted boards in `CHANGE_BOARD` (`taBoards.find(item => item.id === action.boardId && !item.isDeleted)`) so deleted boards cannot become `activeBoardId`.",
+      "title": "CHANGE_BOARD allows navigating to soft-deleted boards before sync hard-deletes them"
+    },
+    {
+      "explanation": "In `login({ email, password, activatedData }, type = 'local')`, `console.log(e)` was added at the top of the `catch (e)` block that wraps `API[apiMethod](email, password)`. When `API.login` or `API.oAuthLogin` fails, `e` is an Axios error object whose `config.data`, `config.headers`, and `request`/`response` fields can contain the submitted plaintext `email` and `password` (or OAuth credentials) and sensitive headers, exposing them in browser DevTools and native WebView/logcat logs.",
+      "file": "src/components/Account/Login/Login.actions.js",
+      "line_hint": "L213-L215 (login catch block)",
+      "severity": "major",
+      "suggested_fix": "Remove `console.log(e)` from the `login` catch block, or log only sanitized fields such as `e?.response?.status` and `e?.message` without `e.config` or request payloads.",
+      "title": "Login error logging captures raw Axios error containing credentials and headers"
+    },
+    {
+      "explanation": "`pushLocalChangesToApi` reads `const userEmail = getState().app?.userData?.email;` with optional chaining, but neither `syncBoards` nor `pushLocalChangesToApi` returns early when `!userEmail`. Consequently, if `userEmail` is `undefined`, the ownership check `if (b.email !== userEmail) return false;` evaluates `undefined !== undefined` as `false`, allowing unowned or default boards (where `b.email` is `undefined`) to pass into `pendingBoards` and `untrackedBoards` and be pushed to the API (or marked `SYNCED` via `updateBoard`).",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "pushLocalChangesToApi",
+      "severity": "minor",
+      "suggested_fix": "Guard `pushLocalChangesToApi` with `if (!userEmail) return;` before filtering and pushing user boards.",
+      "title": "Ownership check in pushLocalChangesToApi matches unowned boards when userEmail is undefined"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 73887,
+    "est_output_tokens_flash": 6135,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 11,
+    "post_verifier_count": 10
+  }
+}

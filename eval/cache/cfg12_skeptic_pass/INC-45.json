@@ -1,0 +1,57 @@
+{
+  "case_id": "INC-45",
+  "pr_number": 2244,
+  "kind": "incident",
+  "severity": "minor",
+  "config_id": "cfg12_skeptic_pass",
+  "findings": [
+    {
+      "explanation": "`src/idb/media/db.ts` calls `openDB<MediaDB>('cboard-media', 1, ...)` synchronously at top-level module evaluation, and `Symbol.js` statically imports `imageCache.ts` and `remoteImageLoader.ts`, which statically import `db.ts`. Although the comment in `db.ts` states that when IndexedDB is unavailable (private mode or webviews with storage off) the open rejects at import time, `idb`'s `openDB` is synchronous and directly invokes `indexedDB.open(...)`. If `indexedDB` is `undefined` or `indexedDB.open()` throws synchronously (such as a `SecurityError` in restricted webviews, sandboxed iframes, or private/disabled-storage contexts), `db.ts` throws an uncaught synchronous exception during module evaluation, crashing the board/app to a blank screen instead of falling back to network/bundled images.",
+      "file": "src/idb/media/db.ts",
+      "line_hint": "openDB call at top level (lines 44-75)",
+      "severity": "critical",
+      "suggested_fix": "Wrap `openDB` inside an `async` initializer (e.g., `async function openMediaDB() { return openDB<MediaDB>(...); } export const dbPromise = openMediaDB();`) and/or guard `typeof indexedDB === 'undefined'` so synchronous errors become a rejected Promise handled by `.catch(...)` and the `try/catch` blocks in `imageCache.ts`.",
+      "title": "Top-level `openDB()` call throws synchronously when `indexedDB` is missing or blocked, crashing the app at module load",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "Restricted WebView / sandboxed iframe / environment where `indexedDB` is undefined or `indexedDB.open()` throws synchronously -> `Symbol.js` (and `Login.actions.js`) statically import `imageCache.ts` / `remoteImageLoader.ts`, which statically import `src/idb/media/db.ts` -> top-level `export const dbPromise = openDB<MediaDB>('cboard-media', 1, ...)` invokes `indexedDB.open` synchronously during module evaluation -> uncaught synchronous exception crashes module loading before `dbPromise.catch(...)` or any `try/catch` in `imageCache.ts` can run.",
+      "_triage_reason": "`openDB` executes `indexedDB.open` synchronously at top-level module evaluation in `src/idb/media/db.ts`. Because `db.ts` is statically imported by `Symbol.js` and `Login.actions.js`, a missing `indexedDB` or a synchronous `SecurityError` from `indexedDB.open` crashes the app at startup/import time rather than returning a rejected promise."
+    },
+    {
+      "explanation": "`remoteImageLoader.ts` tracks previously processed URLs in a module-level `handled` `Set<string>` and returns immediately from `storeRemoteImage(url)` whenever `handled.has(url)` is true. However, `logout()` in `Login.actions.js` calls `clearCachedMedia()` to wipe the `cached` store in IndexedDB without clearing `handled`. In the same SPA session (without a full page reload), any remote symbol URL rendered prior to logout will still be in `handled` and will never be re-cached into IndexedDB when viewed online again, causing those symbols to fail to render offline. The same issue occurs when `evict()` in `imageCache.ts` evicts a URL from `cached` (it stays in `handled` and cannot be re-cached during that session), and when `putCachedImage` catches and swallows a write error (the URL remains in `handled` even though it was not persisted).",
+      "file": "src/idb/media/remoteImageLoader.ts",
+      "line_hint": "handled Set and storeRemoteImage (lines 3-29)",
+      "severity": "major",
+      "suggested_fix": "Clear `handled` whenever `clearCachedMedia()` runs (e.g., export a `clearHandledImages()` helper or move/reset the set via a shared call), remove evicted URLs from `handled` when `evict()` deletes them, and only keep URLs in `handled` once `putCachedImage` succeeds (or for non-retryable HTTP errors), letting `putCachedImage` signal failure so `storeRemoteImage` can delete the URL from `handled`.",
+      "title": "Module-level `handled` Set prevents re-caching images after logout or LRU eviction",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "1) User renders a board with remote symbol `url` while online -> `SymbolImage` `onLoad` calls `storeRemoteImage(url)` in `src/idb/media/remoteImageLoader.ts`, adding `url` to module-level `handled` Set. 2) Either user logs out (`Login.actions.js` `logout()` calls `clearCachedMedia()`, clearing the `cached` store without clearing `handled`), OR `evict()` in `src/idb/media/imageCache.ts` deletes `url` from `cached`, OR `putCachedImage` catches/swallows a write failure without rethrowing to `storeRemoteImage`'s `catch`. 3) In the same SPA session while online, `SymbolImage` `onLoad` calls `storeRemoteImage(url)` -> `if (handled.has(url) || !navigator.onLine) return;` exits early -> `url` is never re-cached and subsequently fails to render offline.",
+      "_triage_reason": "Module-level `handled` Set in `remoteImageLoader.ts` is never cleared by `clearCachedMedia()` on logout, never removes evicted URLs on LRU eviction in `imageCache.ts`, and never deletes the URL when `putCachedImage` swallows an IDB write error or skips an oversized image."
+    },
+    {
+      "explanation": "`putCachedImage` runs `await evict(db, image, budget)` and `await store(db, image)` in two separate IndexedDB transactions. When a board with multiple uncached remote symbols loads concurrently, multiple `putCachedImage` calls can enter `evict()` and open/commit their eviction transactions against the same stale `totalBytes` value before any `store()` transaction opens and increments `totalBytes`. As a result, concurrent writes skip eviction and can overshoot the `min(250MB, 10% of quota)` budget by up to an entire board's worth of images.",
+      "file": "src/idb/media/imageCache.ts",
+      "line_hint": "putCachedImage (lines 85-104)",
+      "severity": "minor",
+      "suggested_fix": "Serialize `putCachedImage` calls through a module-level promise queue (e.g. `writeQueue = writeQueue.then(...)`) so each `evict` + `store` pair completes before the next `evict` reads `totalBytes`.",
+      "title": "Concurrent `putCachedImage` calls can bypass eviction budget due to separate `evict` and `store` transactions",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "BoardGrid renders multiple uncached remote `Symbol` tiles concurrently -> multiple `SymbolImage` `onLoad` handlers invoke `storeRemoteImage` -> `putCachedImage` in `src/idb/media/imageCache.ts` runs `await evict(db, image, budget)` and `await store(db, image)` as two separate IndexedDB transactions. Because each `evict` awaits IDB requests and `tx.done` before `store` is queued, concurrent calls interleave their `evict` transactions against the same pre-`store` `meta.totalBytes` value before any `store` transaction increments `totalBytes`, causing eviction to be skipped/under-evicted and allowing cached bytes to exceed `budget`.",
+      "_triage_reason": "Separating `evict` and `store` into two distinct IndexedDB transactions without serializing `putCachedImage` calls allows concurrent board image loads to read stale `totalBytes` during `evict` before earlier writes commit `store`, bypassing the storage budget."
+    }
+  ],
+  "usage": {
+    "llm_calls": 3,
+    "est_input_tokens_flash": 56176,
+    "est_output_tokens_flash": 2218,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg10_core_pro",
+    "skeptic_dropped": 0
+  }
+}

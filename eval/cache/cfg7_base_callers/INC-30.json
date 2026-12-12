@@ -1,0 +1,62 @@
+{
+  "case_id": "INC-30",
+  "pr_number": 1860,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg7_base_callers",
+  "findings": [
+    {
+      "explanation": "`isLoading` is initialized to `true`, and `getSrc()` calls `setIsLoading(true)` on every run. However, when a symbol has neither `keyPath` nor `props.image` (such as text-only tiles or `props.type === 'live'` \"Write and say\" inputs), or when `keyPath` is not found in `arasaacDB` and `props.image` is empty, `getSrc()` never calls `setSrc()` (leaving `src` as `''`) and never calls `setIsLoading(false)`. `CheckSrc(src, setIsLoading)` then exits early on `if (!src) return;`. Similarly, if `getArasaacDB()` or `arasaacDB.getImageById(keyPath)` rejects, `isLoading` is never reset. Because `isLoading` replaces the entire component output with `<Skeleton>`, text-only tiles and the live input symbol remain stuck as a loading skeleton forever and cannot be read or interacted with.",
+      "file": "src/components/Board/Symbol/Symbol.js",
+      "line_hint": "CheckSrc, Symbol (isLoading, getSrc, return)",
+      "severity": "critical",
+      "suggested_fix": "Handle missing/empty image sources and async errors explicitly: if neither an `arasaacDB` image nor `props.image` is present (or on catch), reset `src` to `''` and call `setIsLoading(false)`. Also guard `type === 'live'` or `!keyPath && !props.image` so they never enter a loading state.",
+      "title": "Text-only and live-input symbols get stuck in infinite loading skeleton",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Real functional defect: text-only tiles, live-input ('Write and say') symbols, missing arasaacDB entries, and rejected async lookups leave isLoading=true permanently because CheckSrc returns early when !src and getSrc never resets isLoading to false. This renders an infinite Skeleton instead of the symbol/input. Both isLoading, CheckSrc, and the Skeleton conditional render were introduced by this PR."
+    },
+    {
+      "explanation": "When `isLoading` is `true`, `Symbol` returns `<div className=\"Symbol__image-loading\"><Skeleton ... /></div>` instead of `<div className={symbolClassName} image={src} {...other}>`. While an image is loading (or slow/offline), this hides the tile's visible `Symbol__label` text and `OutlinedInput`, drops `{...other}` props and `className`, and omits `.Symbol` layout overrides (for example `.SymbolSearch__Suggestion > .Symbol` sets `position: unset`, whereas `.Symbol__image-loading` hardcodes `position: absolute; height: 100%; width: 100%`).",
+      "file": "src/components/Board/Symbol/Symbol.js",
+      "line_hint": "Symbol return JSX (lines 104-143)",
+      "severity": "major",
+      "suggested_fix": "Always render the outer `<div className={symbolClassName} image={src} {...other}>` along with `OutlinedInput` and `Symbol__label`, and render the `<Skeleton>` only inside `.Symbol__image-container` (or overlaid inside `.Symbol__image-container`) while `isLoading` is `true`.",
+      "title": "Loading state replaces the entire Symbol, hiding labels and dropping props/layout classes",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Real behavioral and layout defect: returning <div className=\"Symbol__image-loading\"> when isLoading is true drops {...other} props, className, OutlinedInput, and Symbol__label, and bypasses .Symbol layout overrides (such as .SymbolSearch__Suggestion > .Symbol). This conditional replacement and CSS class were introduced by this PR."
+    },
+    {
+      "explanation": "Neither the `getSrc` effect nor `CheckSrc` tracks cancellation/cleanup (`isCancelled` flag and clearing `img.onload`/`img.onerror`/`img.onabort`), and `getSrc` does not clear `src` when `keyPath` and `props.image` become empty. If `keyPath` or `props.image` changes before a previous `getArasaacDB()` or `Image` load settles, the stale callback can overwrite `src` or call `setIsLoading(false)` while the new image is still loading.",
+      "file": "src/components/Board/Symbol/Symbol.js",
+      "line_hint": "CheckSrc and getSrc useEffect (lines 29-91)",
+      "severity": "minor",
+      "suggested_fix": "Add effect cleanup flags in both `getSrc` and `CheckSrc` (and clear `img.onload`/`onerror`/`onabort` handlers on cleanup), and call `setSrc('')` when no image source is available. Also consider renaming `CheckSrc` to `useCheckSrc` to follow React's Hook naming convention.",
+      "title": "Missing cleanup in async image loading effects can cause stale state updates",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Async/race bug: CheckSrc (newly added in this PR) sets img.onload/onerror/onabort handlers without cleanup/cancellation, and getSrc (modified in this PR to manage isLoading) lacks cancellation and fails to clear src when sources become empty, allowing stale async completions to overwrite src or prematurely clear isLoading for a newer image."
+    },
+    {
+      "explanation": "The `<img>` `alt` attribute was changed from `\"\"` to `{label}`. Because `propTypes.label` accepts `PropTypes.oneOfType([PropTypes.string, PropTypes.node])`, passing a React node renders `alt=\"[object Object]\"`. Even when `label` is a string, `Symbol__label` already renders the label text right next to the image (when `labelpos !== 'Hidden'`), causing screen readers to announce the symbol label twice.",
+      "file": "src/components/Board/Symbol/Symbol.js",
+      "line_hint": "<img alt={label} ... /> (line 137)",
+      "severity": "minor",
+      "suggested_fix": "Keep `alt=\"\"` when the visible `Symbol__label` is rendered (or use `alt={props.labelpos === 'Hidden' && typeof label === 'string' ? label : ''}`).",
+      "title": "Setting img alt={label} causes duplicate screen-reader announcements or [object Object]",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Accessibility regression: the PR changed <img alt=\"\"> to <img alt={label}>, which causes screen readers to announce the label twice alongside Symbol__label and renders alt=\"[object Object]\" when label is a React node (allowed by propTypes.label)."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 17039,
+    "est_output_tokens_flash": 1473,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

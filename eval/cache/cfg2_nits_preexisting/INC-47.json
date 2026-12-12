@@ -1,0 +1,48 @@
+{
+  "case_id": "INC-47",
+  "pr_number": 2221,
+  "kind": "incident",
+  "severity": "minor",
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [
+    {
+      "category": "bug",
+      "explanation": "In the `discardLocalChanges` branch of `LOGIN_SUCCESS`, `remoteBoards` is mapped with `deepCopy(b)` and then accessed via `b.id` in `remoteBoards.map(b => b.id)`, `allIds`, and `syncMeta` reduction without checking for nullish entries or missing `id`s. By contrast, `ADD_BOARDS` checks `b != null && b.id` and the non-discard branch immediately below checks `b?.id`. If `action.payload.boards` contains a `null`/`undefined` entry, `b.id` throws a `TypeError` inside the reducer, causing `login()` to catch and fail with a generic server error.",
+      "file": "src/components/Board/Board.reducer.js",
+      "line_hint": "boardReducer, LOGIN_SUCCESS (discardLocalChanges branch)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Filter invalid entries before copying/indexing, matching the non-discard branch and `ADD_BOARDS`:\n```js\nconst remoteBoards = (action.payload.boards || [])\n  .filter(b => b != null && b.id)\n  .map(b => deepCopy(b));\n```",
+      "title": "Null/invalid board entries in login payload crash `LOGIN_SUCCESS` when `discardLocalChanges` is true"
+    },
+    {
+      "category": "bug",
+      "explanation": "The `<Dialog>` passes `aria-labelledby=\"dialog\"`, but no element inside `UnauthenticatedEditModal` defines `id=\"dialog\"`. As a result, the dialog has a broken `aria-labelledby` reference and no accessible title for screen readers.",
+      "file": "src/components/LoggedInFeature/UnauthenticatedEditModal.js",
+      "line_hint": "UnauthenticatedEditModal (<Dialog aria-labelledby=\"dialog\">)",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Add `id=\"dialog\"` (or a more specific ID such as `id=\"unauthenticated-edit-dialog-title\"`) to the `<Typography variant=\"h3\">` title element and match `aria-labelledby` to it.",
+      "title": "`Dialog` `aria-labelledby=\"dialog\"` points to a non-existent element ID"
+    },
+    {
+      "category": "bug",
+      "explanation": "The PR description states that local unauthenticated changes are discarded \"if the user is not a first-time user or already has saved communicators on the backend\", but the implementation only checks `hasRemoteCommunicators` (`loginData.communicators && loginData.communicators.length > 0`) and ignores `loginData.isFirstLogin`. A returning user (`loginData.isFirstLogin === false`) whose backend account has `communicators: []` (or has remote `boards` without communicators) will have `discardLocalChanges` set to `false` and retain unauthenticated local changes.",
+      "file": "src/components/Account/Login/Login.actions.js",
+      "line_hint": "login (discardLocalChanges calculation)",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Include the non-first-time user check if that is the intended policy:\n```js\nconst hasRemoteCommunicators =\n  loginData.communicators && loginData.communicators.length > 0;\nconst discardLocalChanges =\n  loginData.isFirstLogin === false || hasRemoteCommunicators;\n```\n(Or update the PR description if `hasRemoteCommunicators` alone is the intended rule.)",
+      "title": "`discardLocalChanges` ignores `isFirstLogin`, leaving returning users without communicators with stale local edits"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 13176,
+    "est_output_tokens_flash": 790,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

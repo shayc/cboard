@@ -1,0 +1,51 @@
+{
+  "case_id": "CTRL-02",
+  "pr_number": 2444,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg7_base_callers",
+  "findings": [
+    {
+      "explanation": "In `copyBoardTreeStep`, `dispatch(updateCopiedBoardReferences(board, newBoard, records))` runs before `await dispatch(updateApiObjectsNoChild(newBoard, true))`. At that point, `newBoard.id` is still the temporary `shortid.generate()` value, so `updateCopiedBoardReferences` rewrites every matching `tile.loadBoard` (including the parent board's folder tile pointing to this child, any self-link on `board`, and any existing visible board tile pointing to `board.id`) to the temporary `shortid`. When `isLogged` is true, `updateApiObjectsNoChild` then creates the board on the API and returns the server `boardId`. Although `copyBoardTreeStep` updates `records.find(({ prev }) => prev === board.id).next = boardId` and local `newBoard.id = boardId` so subsequent cross-links see the server ID, any tiles already rewritten during `updateCopiedBoardReferences` remain pointing at the stale temporary `shortid`. In addition, because the parent board is pushed via `updateApiObjectsNoChild` before its child tiles are copied, the uploaded parent board on the server retains the original remote `tile.loadBoard` IDs rather than the copied children's IDs.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "updateCopiedBoardReferences / copyBoardTreeStep (lines 1311-1403)",
+      "severity": "major",
+      "suggested_fix": "When `isLogged` is true, obtain the server `boardId` from `updateApiObjectsNoChild` (or update references again after receiving `boardId` and `replaceBoard`) so all rewritten `tile.loadBoard` references\u2014including parent-to-child and self-links\u2014point to the final `boardId` rather than the temporary `shortid`, and persist updated parent board references after child copies complete.",
+      "title": "Logged-in copy leaves parent and self-link tiles pointing to stale temporary shortid",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Functional defect: when logged in, tiles rewritten during `updateCopiedBoardReferences` (parent-to-child folder links, self-links, and existing visible board links) keep the stale temporary `shortid`, and the parent board uploaded by `updateApiObjectsNoChild` retains original remote `tile.loadBoard` IDs. This is `introduced_by_pr` because the PR rewrites the logic into `copyBoardTreeStep` / `updateCopiedBoardReferences` using `getVisibleBoards(getState())` and introduces an incomplete server-ID propagation mechanism (`records.find(({ prev }) => prev === board.id).next = boardId` and `newBoard = { ...newBoard, id: boardId }`) *after* `updateCopiedBoardReferences` and `updateApiObjectsNoChild` have already executed with the temporary `shortid`."
+    },
+    {
+      "explanation": "In `copyBoardTreeStep`, `board.tiles.length < 1` and `for (const tile of board.tiles)` followed by `if (tile.loadBoard && !tile.linkedBoard)` do not guard against `board.tiles` being `undefined`/`null` or containing sparse `null`/`undefined` tile slots (unlike `updateCopiedBoardReferences`, which checks `if (tile && tile.loadBoard ...)`\u2014though `updateCopiedBoardReferences` also calls `b.tiles.forEach` without guarding `b.tiles`). Persisted Cboard boards can contain `null`/`undefined` tile slots; encountering one throws a `TypeError` mid-traversal, aborting `copyBoardTree` after earlier boards have already been created and added to the communicator.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "updateCopiedBoardReferences / copyBoardTreeStep (lines 1316, 1404-1410)",
+      "severity": "major",
+      "suggested_fix": "Guard `tiles` arrays with `Array.isArray(board.tiles)` / `(board.tiles || [])` in both `copyBoardTreeStep` and `updateCopiedBoardReferences`, and guard `if (!tile)` inside the `for (const tile of board.tiles)` loop before reading `tile.loadBoard`.",
+      "title": "Missing null guards on tiles array and sparse tile slots crash copyBoardTree mid-copy",
+      "category": "bug",
+      "scope": "pre_existing",
+      "_triage_reason": "Runtime crash (`TypeError`) when `board.tiles` / `b.tiles` is undefined/null or contains sparse `null`/`undefined` tile slots, aborting `copyBoardTree` mid-traversal. This is `pre_existing` because the exact same unguarded `board.tiles.length < 1`, `for (const tile of board.tiles)` with `if (tile.loadBoard && !tile.linkedBoard)`, and `b.tiles.forEach(...)` ran unconditionally in base-commit `Board.container.js` (`createBoardsRecursively` and `updateBoardReferences`) and were merely moved into `Board.actions.js`."
+    },
+    {
+      "explanation": "In `copyBoardTreeStep`, `newBoard = { ...board, ... }` performs a shallow copy, so `newBoard.tiles` shares the same array reference as `board.tiles`. In `updateCopiedBoardReferences`, `b.tiles.splice(index, 1, ...)` mutates the `tiles` array in place on board objects retrieved from `getVisibleBoards(getState())`. When `board` is also in the Redux store (such as via the local `getVisibleBoards` fallback or when copying a local board), rewriting `newBoard.tiles` via `splice` mutates the original source board's `tiles` array in place as well, altering the source board's `loadBoard` links and breaking Redux immutability.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "updateCopiedBoardReferences / copyBoardTreeStep (lines 1318-1337, 1356-1363)",
+      "severity": "major",
+      "suggested_fix": "Clone the `tiles` array when constructing `newBoard` (`tiles: Array.isArray(board.tiles) ? [...board.tiles] : []`) and produce a new `tiles` array via `map` when rewriting `loadBoard` references in `updateCopiedBoardReferences` instead of mutating `b.tiles` in place with `splice`.",
+      "title": "Shared tiles array and in-place splice mutate Redux store and source board tiles",
+      "category": "bug",
+      "scope": "pre_existing",
+      "_triage_reason": "Redux immutability and data-corruption bug: `{ ...board, ... }` shares the `tiles` array reference with the source board, and `b.tiles.splice(index, 1, ...)` mutates `tiles` in place on boards from `getVisibleBoards`. This is `pre_existing` because the exact same shallow spread `{ ...board, ... }` and `b.tiles.splice(...)` on `boards` (sourced from `getVisibleBoards(state)`) ran unconditionally in base-commit `Board.container.js` (`createBoardsRecursively` and `updateBoardReferences`) and were merely moved into `Board.actions.js`."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 26299,
+    "est_output_tokens_flash": 1580,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

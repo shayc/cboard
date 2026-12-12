@@ -1,0 +1,54 @@
+{
+  "case_id": "INC-36",
+  "pr_number": 1526,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg4_sibling_hunt",
+  "findings": [
+    {
+      "explanation": "`fetchArasaacImageUrl` previously checked `suggestion.keyPath` and loaded the pictogram blob locally from `arasaacDB.getImageById(keyPath)` without making any network request. This PR removes the local `arasaacDB` lookup and unconditionally calls `await API.arasaacPictogramsGetImageUrl(suggestionImageReq)` with no `try/catch`. When the user is offline (the target scenario for the offline ARASAAC zip), the network request rejects\u2014or if `API.arasaacPictogramsGetImageUrl` returns `null`/`undefined`, `imageArasaacUrl.length` throws a `TypeError`\u2014aborting `handleSuggestionSelected` before `onChange` and `onClose` are ever called, so offline ARASAAC symbols cannot be selected. Furthermore, even if `API.arasaacPictogramsGetImageUrl` returns `\"\"`, the fallback `suggestionImageReq` (`${suggestion.src}&url=true`) includes `&url=true`, which points to ARASAAC's JSON metadata endpoint rather than a renderable image URL (unlike `suggestion.src`).",
+      "file": "src/components/Board/SymbolSearch/SymbolSearch.component.js",
+      "line_hint": "handleSuggestionSelected / fetchArasaacImageUrl (lines 269-280)",
+      "severity": "major",
+      "suggested_fix": "Wrap the `API.arasaacPictogramsGetImageUrl(suggestionImageReq)` call in a `try/catch` and check `typeof imageArasaacUrl === 'string' && imageArasaacUrl.length > 0`. On failure or empty response, fall back to loading the blob URL from `arasaacDB.getImageById(suggestion.keyPath)` when `suggestion.keyPath` is present (or `''` since `Symbol` resolves `keyPath` from IndexedDB), or `suggestion.src` (without `&url=true`) otherwise.",
+      "title": "Removing local IndexedDB fallback breaks offline ARASAAC symbol selection and falls back to JSON endpoint URL",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Removing the local IndexedDB (`arasaacDB.getImageById`) lookup in `fetchArasaacImageUrl` and unconditionally calling `API.arasaacPictogramsGetImageUrl` without error handling or null checks breaks offline ARASAAC symbol selection and falls back to the `&url=true` JSON endpoint instead of a renderable image URL. This change was directly introduced by the PR diff."
+    },
+    {
+      "explanation": "`image` is destructured from `props` in `Symbol` even though it is never referenced (the `useEffect` still reads `props.image`), leaving an unused variable. In addition, `image={src}` is passed to the root `<div className={symbolClassName} image={src} {...other}>`, placing a non-standard `image` attribute with internal `src` state (such as `blob:` URLs) on the `<div>` DOM element.",
+      "file": "src/components/Board/Symbol/Symbol.js",
+      "line_hint": "Symbol (lines 36 and 79)",
+      "severity": "minor",
+      "suggested_fix": "Remove `image={src}` from the root `<div>`, and either remove the unused `image` destructuring or reference `image` instead of `props.image` in `useEffect` if the intent was to avoid spreading `props.image` onto the `<div>`.",
+      "title": "Unused `image` variable and non-standard `image={src}` attribute on root `<div>`",
+      "category": "nit",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Destructuring `image` without using it (lint/unused-variable issue) and adding a non-standard `image={src}` attribute to the root `<div>` (DOM/React attribute polish) do not cause a functional runtime defect. Both lines were added by the PR diff."
+    },
+    {
+      "explanation": "`const lowerCaseKeyword = keyword.toLowerCase()` is now executed before the `keyword ? ... : []` guard. If a JavaScript caller invokes `getImagesByKeyword` with `null` or `undefined`, it will throw a `TypeError` instead of returning `[]` as before.",
+      "file": "src/idb/arasaac/arasaacdb.ts",
+      "line_hint": "getImagesByKeyword (lines 80-83)",
+      "severity": "minor",
+      "suggested_fix": "Guard `keyword` before calling `.toLowerCase()`, e.g. `if (!keyword) return []; const lowerCaseKeyword = keyword.toLowerCase();`.",
+      "title": "`keyword.toLowerCase()` called before falsy check in `getImagesByKeyword`",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Moving `keyword.toLowerCase()` before the `keyword ? ... : []` check introduces a `TypeError` when `getImagesByKeyword` is called with `null` or `undefined`, whereas the base commit safely returned `[]`. This regression was introduced by the PR diff."
+    }
+  ],
+  "usage": {
+    "llm_calls": 3,
+    "est_input_tokens_flash": 22200,
+    "est_output_tokens_flash": 1088,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg2b_posthoc_nits",
+    "sibling_candidate_count": 0
+  }
+}

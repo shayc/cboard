@@ -1,0 +1,48 @@
+{
+  "case_id": "INC-17",
+  "pr_number": 1591,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [
+    {
+      "category": "bug",
+      "explanation": "In `getTtsEngines()`, `synth = window.speechSynthesis` is assigned when `synth === undefined`, but if `window.speechSynthesis` itself is still `undefined` (for example, before Cordova initializes the TTS plugin or in an environment without `speechSynthesis`), calling `synth.getEngines()` on the next line still throws a `TypeError` because `|| {}` only falls back on the return value of `getEngines()`. Additionally, `getTtsDefaultEngine()` was modified in this PR to add `|| {}`, but lacks the `if (synth === undefined)` re-read of `window.speechSynthesis` and any `synth` existence check, so calling `getTtsDefaultEngine()` while `synth` is `undefined` (which happens at module load on Cordova before `deviceready`) will throw a `TypeError`.",
+      "file": "src/providers/SpeechProvider/tts.js",
+      "line_hint": "getTtsEngines (L170-L180), getTtsDefaultEngine (L181-L189)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Refresh `synth` from `window.speechSynthesis` in both `getTtsEngines()` and `getTtsDefaultEngine()`, and guard against `synth` still being undefined or missing the Cordova methods before calling them:\n\n```js\ngetTtsEngines() {\n  if (!isAndroid()) {\n    return [];\n  }\n  if (!synth) {\n    synth = window.speechSynthesis;\n  }\n  const ttsEngs =\n    (synth && typeof synth.getEngines === 'function'\n      ? synth.getEngines()\n      : {}) || {};\n  return ttsEngs._list || [];\n},\ngetTtsDefaultEngine() {\n  if (!isAndroid()) {\n    return;\n  }\n  if (!synth) {\n    synth = window.speechSynthesis;\n  }\n  const ttsDefaultEng =\n    (synth && typeof synth.getDefaultEngine === 'function'\n      ? synth.getDefaultEngine()\n      : {}) || {};\n  return ttsDefaultEng;\n}\n```",
+      "title": "getTtsEngines and getTtsDefaultEngine still throw when synth / window.speechSynthesis is undefined"
+    },
+    {
+      "category": "bug",
+      "explanation": "In `onDialogAcepted`, `this.handleSubmit(lang)` is `async` (it dispatches `onLangChange` and awaits `API.updateSettings(...)`), yet it is invoked without `await` right before `navigator.app.exitApp()`. Terminating the app immediately aborts the in-flight `API.updateSettings` request when `continueOnline` is true, and can also race with `window.cordova.plugins.market.open(marketId)` and Redux state persistence of `downloadingLangState` (`isdownloading: true`). Moreover, `navigator.app.exitApp()` is called unguarded, which will throw if `navigator.app` is unavailable.",
+      "file": "src/components/Settings/Language/Language.container.js",
+      "line_hint": "onDialogAcepted (L196-L212)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Make `onDialogAcepted` `async` and `await this.handleSubmit(lang)` when `continueOnline` is true before opening the market / exiting. Avoid terminating the app immediately before `market.open` and state persistence finish (for example, guard `navigator.app?.exitApp()` and invoke it only after `market.open` / persistence completes or rely on the Android pause/resume lifecycle if restart is not strictly required).",
+      "title": "navigator.app.exitApp() kills app before async handleSubmit and market/state persistence complete"
+    },
+    {
+      "category": "bug",
+      "explanation": "In `speechProviderReducer` under `case CHANGE_LANG`:\n1. In the `else` branch, `voiceURI` updates when `action.isNewVoiceAvailable` is `true`, but `options.lang` only updates when `state.options.lang.substring(0, 2) !== action.lang.substring(0, 2)`. When a user downloads a voice for a regional variant sharing the same 2-letter code (e.g., `es-ES` -> `es-AR` or `en-US` -> `en-GB`), `voiceURI` changes to the new voice while `options.lang` stays stale on the old region.\n2. In the `sr-SP` / `sr-RS` branch right above it, `action.isNewVoiceAvailable` is not checked at all, so if `state.options.lang` is already `'sr-RS'` (e.g., previously using a cloud voice) and a new local Serbian TTS voice is downloaded (`isNewVoiceAvailable: true`), `voiceURI` will not be updated to the newly downloaded voice.",
+      "file": "src/providers/SpeechProvider/SpeechProvider.reducer.js",
+      "line_hint": "speechProviderReducer, case CHANGE_LANG (L104-L137)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Check `|| action.isNewVoiceAvailable` in both the `sr-SP`/`sr-RS` branch (`voiceURI`) and for `options.lang` in the `else` branch:\n\n```js\nif (action.lang === 'sr-SP' || action.lang === 'sr-RS') {\n  const language = 'sr-RS';\n  return {\n    ...state,\n    options: {\n      ...state.options,\n      voiceURI:\n        state.options.lang !== language || action.isNewVoiceAvailable\n          ? getVoiceURI(language, state.voices)\n          : state.options.voiceURI,\n      lang: language\n    },\n    langs: ['sr-SP', 'sr-RS']\n  };\n} else {\n  const shouldUpdateLang =\n    state.options.lang.substring(0, 2) !== action.lang.substring(0, 2) ||\n    action.isNewVoiceAvailable;\n  return {\n    ...state,\n    options: {\n      ...state.options,\n      voiceURI: shouldUpdateLang\n        ? getVoiceURI(action.lang, state.voices)\n        : state.options.voiceURI,\n      lang: shouldUpdateLang ? action.lang : state.options.lang\n    }\n  };\n}\n```",
+      "title": "CHANGE_LANG ignores isNewVoiceAvailable for Serbian voices and leaves options.lang stale for same-prefix regional voices"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 8076,
+    "est_output_tokens_flash": 1335,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

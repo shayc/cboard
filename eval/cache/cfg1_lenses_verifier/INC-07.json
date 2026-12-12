@@ -1,0 +1,45 @@
+{
+  "case_id": "INC-07",
+  "pr_number": 2108,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "Previously, `BoardContainer.componentDidMount` called `getApiObjects()` when a logged-in, online user mounted the board route, which ran after logging in and synced boards and communicators. This PR removes `getApiObjects()` from `BoardContainer.componentDidMount`, replaces the missing-board fetch in `login` (`Login.actions.js`) with `loginData.boards || []`, and moves `getApiObjects()` into `AppContainer.handleDataRefresh`. However, `AppContainer` only invokes `handleDataRefresh` on `componentDidMount` (`'App started'`), `online` (`handleOnline`), `visibilitychange` (`visible`), and Cordova `resume` (`handleCvaResume`)\u2014it has no `componentDidUpdate` checking when `isLogged` transitions from `false` to `true`, and does not reset `lastSyncTime` on logout. When a user opens the app logged out and then logs in or activates an account, `getApiObjects()` is never dispatched until a later tab switch, app resume, or connectivity change, leaving local pending changes unsynced and any remote boards/communicator updates not included in `loginData.boards` unfetched.",
+      "file": "src/components/App/App.container.js",
+      "line_hint": "componentDidMount / handleDataRefresh (lines 123, 141-161) and Board.container.js componentDidMount / Login.actions.js login",
+      "severity": "major",
+      "suggested_fix": "Add `componentDidUpdate(prevProps)` in `AppContainer` to reset `this.lastSyncTime = null` when `prevProps.isLogged && !this.props.isLogged` and invoke `this.handleDataRefresh('User logged in')` when `!prevProps.isLogged && this.props.isLogged`.",
+      "title": "Sync (getApiObjects) is never triggered when a user logs in during an existing session"
+    },
+    {
+      "explanation": "In `AppContainer.handleDataRefresh`, `hasPendingSyncBoards` bypasses the throttle check (`if (this.isSyncRecentlyExecuted() && !hasPendingSyncBoards)`), and there is no in-flight lock tracking whether `this.props.getApiObjects()` is still running. On mobile WebViews/Cordova or desktop browsers, returning to the app or regaining connectivity can fire multiple triggers in quick succession (e.g., Cordova `resume` and `visibilitychange`, or `online` and `visibilitychange`) before the first `getApiObjects()` promise resolves and clears `hasPendingSyncBoards` in Redux state. This dispatches concurrent `getApiObjects()` calls that can duplicate API requests and race on board/communicator state updates.",
+      "file": "src/components/App/App.container.js",
+      "line_hint": "isSyncRecentlyExecuted / handleDataRefresh (lines 136-161)",
+      "severity": "major",
+      "suggested_fix": "Track an in-flight flag (e.g., `this.isSyncInProgress`) around the promise returned by `this.props.getApiObjects()`, returning early if a sync is already running and clearing the flag in `finally`.",
+      "title": "Concurrent getApiObjects() calls can race when hasPendingSyncBoards is true"
+    },
+    {
+      "explanation": "`AppContainer.handleDataRefresh` sets `this.lastSyncTime = Date.now()` synchronously before `this.props.getApiObjects()` resolves, and neither awaits nor attaches `.catch()` to the returned promise (which previously returned a promise in `BoardContainer.componentDidMount`). If a sync attempt fails (e.g., app starts with `navigator.onLine === true` on a flaky network, captive portal, or transient server error), `lastSyncTime` still records the failed attempt and the rejection goes unhandled. Subsequent `online` (`handleOnline` -> `'Connection restored'`), `visibilitychange`, or `resume` events within `THROTTLE_MS` (2 minutes) are throttled and skipped whenever `!hasPendingSyncBoards`, preventing automatic sync recovery when connectivity stabilizes.",
+      "file": "src/components/App/App.container.js",
+      "line_hint": "handleDataRefresh / handleOnline (lines 141-177)",
+      "severity": "major",
+      "suggested_fix": "Await or attach `.then`/`.catch` to `this.props.getApiObjects()`, only updating `this.lastSyncTime` on success (or resetting it on failure) and handling rejections so failed syncs do not suppress recovery on `Connection restored` or `resume`.",
+      "title": "Failed sync sets lastSyncTime and throttles recovery on Connection restored and resume"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 42817,
+    "est_output_tokens_flash": 2464,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 4,
+    "post_verifier_count": 3
+  }
+}

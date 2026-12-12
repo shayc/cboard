@@ -1,0 +1,28 @@
+{
+  "case_id": "INC-02",
+  "pr_number": 2246,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [
+    {
+      "category": "bug",
+      "explanation": "In `uploadBoardLocalMedia`, `uploadTarget` runs `this.uploadTileImageMedia(tile)` and `this.uploadTileSoundMedia(tile)` via `Promise.all`. Unlike `uploadFromDataURL` (which catches errors and returns `null`), the `isLocalFileURL(tile.image) && isAndroid()` branch in `uploadTileImageMedia` awaits `this.uploadFile(file, name)` without a `try/catch`. If `this.uploadFile` rejects on Android for a tile that also has a base64 `tile.sound`, `Promise.all` rejects directly into `catch (e) { hadFailure = true; }`, discarding a successful `sound` upload URL instead of recording it in `soundUrlByTileId[tile.id]` for partial-success persistence (causing the sound to be re-uploaded on the next sync cycle).",
+      "file": "src/api/api.js",
+      "line_hint": "uploadTileImageMedia / uploadTarget (lines 483-535)",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Wrap `this.uploadFile(file, name)` in `uploadTileImageMedia` in a `try/catch` (returning `{ attempted: true, url: null }` on error, matching `uploadFromDataURL` and the `!file` branch), or use `Promise.allSettled` in `uploadTarget` so one media upload rejecting does not discard the other's result.",
+      "title": "Android local image upload rejection drops concurrent sound upload result in Promise.all"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 14309,
+    "est_output_tokens_flash": 329,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

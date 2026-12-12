@@ -1,0 +1,75 @@
+{
+  "case_id": "INC-25",
+  "pr_number": 2330,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg2b_posthoc_nits",
+  "findings": [
+    {
+      "explanation": "In GazeController.start(videoEl), the catch block calls `this._setStatus(GAZE_STATUS.ERROR, err && err.message)` and immediately calls `this.stop()`. Inside `stop()`, the last line is `this._setStatus(GAZE_STATUS.IDLE)`, which immediately overwrites the ERROR status with IDLE. In GazeSwitchProvider.component.js, `STATUS_MESSAGE` only maps LOADING, READY, NO_FACE, and ERROR (not IDLE), so `STATUS_MESSAGE[status] || messages.loading` falls back to `messages.loading`. As a result, when camera permission is denied, no webcam is available, or MediaPipe fails to load, the user never sees the error state and instead sees the loading message indefinitely.",
+      "file": "src/providers/GazeSwitchProvider/GazeController.js",
+      "line_hint": "start() catch block (lines 95-99) and stop() (line 144)",
+      "severity": "major",
+      "suggested_fix": "Do not overwrite `GAZE_STATUS.ERROR` in `stop()` (e.g., pass a parameter or flag like `stop({ preserveError = false } = {})` or only call `_setStatus(GAZE_STATUS.IDLE)` when `this.status !== GAZE_STATUS.ERROR`, and reset back to IDLE only when explicitly stopped by the consumer). Also consider adding an explicit `GAZE_STATUS.IDLE` handling or ensuring `GazeSwitchProvider` renders the error status cleanly.",
+      "title": "Error status is immediately overwritten by IDLE on camera or model failure",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "In the newly added GazeController.js, start() sets GAZE_STATUS.ERROR in its catch block and immediately calls stop(), which unconditionally calls _setStatus(GAZE_STATUS.IDLE). Because GazeSwitchProvider.component.js falls back to messages.loading when status is IDLE, error states from camera/model failures are masked by an infinite loading message."
+    },
+    {
+      "explanation": "`GazeController.start(videoEl)` awaits four asynchronous steps (`FilesetResolver.forVisionTasks`, `_createLandmarker`, `navigator.mediaDevices.getUserMedia`, and `this.video.play()`) without checking whether `stop()` was called while an await was pending. If the user disables eye control or scanning (or `GazeSwitchProvider` unmounts) while MediaPipe is loading or the camera permission prompt is open, `stop()` resets `this.status` to `GAZE_STATUS.IDLE` while `this.faceLandmarker` and `this.stream` are still `null`. When `start()` resumes, it acquires the webcam `MediaStream`, attaches it to `this.video`, sets status to `READY`, and starts `requestAnimationFrame(this._loop)`, leaving the camera active and running inference in the background even though eye control is disabled. Resetting `this.status` to `IDLE` during an in-flight `start()` also allows a subsequent `start()` call to race concurrently.",
+      "file": "src/providers/GazeSwitchProvider/GazeController.js",
+      "line_hint": "start() (lines 75-99) and stop() (lines 121-145)",
+      "severity": "major",
+      "suggested_fix": "Track an incrementing run/session counter (or cancellation flag) on `GazeController` incremented in both `start()` and `stop()`. After each `await` in `start()`, check whether the token still matches; if `stop()` was called in the meantime, immediately close any newly created `faceLandmarker`, stop any acquired `MediaStream` tracks, and return without attaching to `video` or starting `_loop()`.",
+      "title": "Async race between start() and stop() leaks active webcam stream and inference loop",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "In the newly added GazeController.js, start() performs multiple awaits without checking if stop() was called while pending. Calling stop() during initialization resets status to IDLE while start() later finishes acquiring the webcam stream and starts the requestAnimationFrame loop, leaking the camera stream and running inference while disabled."
+    },
+    {
+      "explanation": "`ASSET_BASE` is constructed as `${process.env.PUBLIC_URL || ''}/mediapipe`, which evaluates to root-relative `/mediapipe` in production CRA builds (since `package.json` `homepage` has root path `/`). In Cordova-packaged Android, iOS, and Windows apps loaded from `file://`, root-relative `/mediapipe/wasm` and `/mediapipe/face_landmarker.task` resolve to `file:///mediapipe/...` at the filesystem root rather than `./mediapipe/...` inside the app bundle, causing WASM and model loading to fail in packaged apps.",
+      "file": "src/providers/GazeSwitchProvider/GazeController.js",
+      "line_hint": "ASSET_BASE / WASM_BASE_URL / FACE_MODEL_URL (lines 19-21)",
+      "severity": "major",
+      "suggested_fix": "Use `isPackagedApp()` (as documented in AGENTS.md for packaged app assets) to choose `'./mediapipe'` when running in a packaged app and `${process.env.PUBLIC_URL || ''}/mediapipe` otherwise.",
+      "title": "Root-relative MediaPipe asset URLs break in Cordova packaged apps",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "In the newly added GazeController.js, ASSET_BASE uses `${process.env.PUBLIC_URL || ''}/mediapipe` (evaluating to root-relative `/mediapipe`), which fails to resolve inside Cordova packaged apps loaded from `file://` instead of using `isPackagedApp()` with `'./mediapipe'`."
+    },
+    {
+      "explanation": "Deactivating the scanner from the Board (`deactivateScanner`) sets `scanner.active = false` in Redux without resetting `gazeSwitch.active`. If `gazeSwitch.active` was `true` when scanning was turned off externally, opening Settings -> Scanning initializes `this.state.active` as `false` while `this.state.gaze.active` remains `true`. Consequently, the \"Select with a blink\" `<Switch>` appears checked while disabled, and the dependent controls (`dwellMs`, `blinkThreshold`, `showPreview`) only check `disabled={!this.state.gaze.active}`, leaving them interactive even though scanning and eye control are off.",
+      "file": "src/components/Settings/Scanning/Scanning.component.js",
+      "line_hint": "render() Eye control List items (lines 204-316)",
+      "severity": "minor",
+      "suggested_fix": "Gate the eye control switch checked state and dependent controls on `this.state.active && this.state.gaze.active` (e.g., `checked={!!(this.state.active && this.state.gaze.active)}` and `disabled={!this.state.active || !this.state.gaze.active}`), or synchronize `gaze.active` when `scanningSettings.active` is false.",
+      "title": "Eye control sub-settings stay enabled and switch shows checked when scanner was deactivated externally",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The Eye Control settings UI added in Scanning.component.js initializes `gaze` state independently from `scanningSettings.active` and only disables sub-controls (`dwellMs`, `blinkThreshold`, `showPreview`) via `!this.state.gaze.active` rather than also requiring `this.state.active`. If scanning was deactivated externally, the sub-controls remain interactive and the main switch renders checked while disabled."
+    },
+    {
+      "explanation": "New `defineMessages` entries for the Eye Control settings and status widget were added to `src/components/Settings/Scanning/Scanning.messages.js` and `src/providers/GazeSwitchProvider/GazeSwitchProvider.messages.js`, but `src/translations/src/cboard.json` was not updated in the PR. Per repo conventions (`scripts/check-messages.js`), UI strings must be present in both `*.messages.js` and `src/translations/src/cboard.json` so they are exported to Crowdin for translation.",
+      "file": "src/components/Settings/Scanning/Scanning.messages.js",
+      "line_hint": "defineMessages eyeControl* keys (lines 58-113)",
+      "severity": "minor",
+      "suggested_fix": "Add the new Eye Control message entries from `Scanning.messages.js` and `GazeSwitchProvider.messages.js` to `src/translations/src/cboard.json` and verify with `node scripts/check-messages.js`.",
+      "title": "New UI messages missing from src/translations/src/cboard.json",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR adds new `defineMessages` UI strings in Scanning.messages.js and GazeSwitchProvider.messages.js without adding them to `src/translations/src/cboard.json`, breaking the repo's i18n/Crowdin extraction requirement."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 41137,
+    "est_output_tokens_flash": 2033,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg0_baseline"
+  }
+}

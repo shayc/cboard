@@ -1,0 +1,29 @@
+{
+  "case_id": "INC-39",
+  "pr_number": 1437,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg7_base_callers",
+  "findings": [
+    {
+      "explanation": "`cordova-ios` sets `window.cordova.platformId` to `'ios'` (lowercase), matching Cordova's lowercase convention for `'android'` and `'electron'`. Checking `window.cordova.platformId === 'iOS'` is case-sensitive and will always evaluate to `false` on iOS devices, causing `isIOS()` to fail to detect iOS for any callers.",
+      "file": "src/cordova-util.js",
+      "line_hint": "isIOS (line 9)",
+      "severity": "major",
+      "suggested_fix": "Compare against lowercase `'ios'`:\n```js\nexport const isIOS = () => isCordova() && window.cordova.platformId === 'ios';\n```",
+      "title": "isIOS checks 'iOS' instead of Cordova's lowercase platformId 'ios'",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "`isIOS` is newly added in this PR and compares `window.cordova.platformId === 'iOS'`, whereas Cordova sets `platformId` to lowercase `'ios'`, causing `isIOS()` to always return `false` on iOS devices. This is a functional platform detection bug introduced by the PR."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 7691,
+    "est_output_tokens_flash": 257,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

@@ -1,0 +1,53 @@
+{
+  "case_id": "INC-36",
+  "pr_number": 1526,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "In `handleSuggestionSelected`, `fetchArasaacImageUrl` previously checked `suggestion.keyPath` and resolved the symbol image locally from IndexedDB (`getArasaacDB().getImageById(keyPath)`) without making a network request. The PR removes that offline path and unconditionally awaits `API.arasaacPictogramsGetImageUrl(suggestionImageReq)` for every `fromArasaac` suggestion (including offline ARASAAC zip suggestions from `arasaacDB.getImagesByKeyword`, which have `keyPath: id` and `fromArasaac: true`) without a `try/catch` block, and then accesses `imageArasaacUrl.length` without verifying `imageArasaacUrl` is defined. When the user is offline or the API request fails, either the rejected promise goes uncaught or a nullish return value throws a `TypeError` on `imageArasaacUrl.length`, aborting `handleSuggestionSelected` before `onChange(...).then(() => onClose())` runs and breaking selection of offline ARASAAC symbols.",
+      "file": "src/components/Board/SymbolSearch/SymbolSearch.component.js",
+      "line_hint": "handleSuggestionSelected / fetchArasaacImageUrl (lines 263-305 in base, lines 270-281 in head)",
+      "severity": "major",
+      "suggested_fix": "Restore local IndexedDB image resolution when `suggestion.keyPath` is present (or allow `Symbol` to resolve via `keyPath` when offline), wrap `API.arasaacPictogramsGetImageUrl` in a `try/catch` block inside `fetchArasaacImageUrl`, and guard `imageArasaacUrl` (e.g., `typeof imageArasaacUrl === 'string' && imageArasaacUrl.length`) before reading `.length` so `onChange` and `onClose` still complete when offline or when the API fails.",
+      "title": "Uncaught API failure and nullish `.length` dereference in `fetchArasaacImageUrl` break offline ARASAAC selection"
+    },
+    {
+      "explanation": "When `API.arasaacPictogramsGetImageUrl(suggestionImageReq)` returns an empty string, `fetchArasaacImageUrl` falls back to returning `suggestionImageReq` (`${suggestion.src}&url=true`). Because `&url=true` points to the ARASAAC JSON metadata endpoint rather than the image asset (unlike `suggestion.src` without `&url=true`), persisting `suggestionImageReq` in `onChange({ image: symbolImage, ... })` stores a non-image URL in tile data. If the board is synced or opened where `arasaacDB` does not contain `keyPath`, `Symbol` falls back to `props.image` and fails to render the image.",
+      "file": "src/components/Board/SymbolSearch/SymbolSearch.component.js",
+      "line_hint": "fetchArasaacImageUrl (lines 270-277 in head)",
+      "severity": "major",
+      "suggested_fix": "Fall back to `suggestion.src` (without `&url=true`) instead of `suggestionImageReq` when `imageArasaacUrl` is unavailable or empty (e.g., `typeof imageArasaacUrl === 'string' && imageArasaacUrl.length ? imageArasaacUrl : suggestion.src`).",
+      "title": "Fallback image URL persists `&url=true` JSON endpoint instead of image URL"
+    },
+    {
+      "explanation": "`keyword.toLowerCase()` is now evaluated unconditionally before the `keyword ? ... : []` falsy check. Previously, passing `null` or `undefined` at runtime (e.g., from untyped JavaScript callers) safely short-circuited to `[]`; now it throws `TypeError: Cannot read properties of null/undefined (reading 'toLowerCase')`.",
+      "file": "src/idb/arasaac/arasaacdb.ts",
+      "line_hint": "getImagesByKeyword (lines 71-86)",
+      "severity": "minor",
+      "suggested_fix": "Guard `keyword` before calling `.toLowerCase()`, e.g. `if (!keyword) return []; const lowerCaseKeyword = keyword.toLowerCase();`.",
+      "title": "`keyword.toLowerCase()` called before falsy guard in `getImagesByKeyword`"
+    },
+    {
+      "explanation": "`Symbol` now destructures `image` from `props` (though `useEffect` still reads `props.image`) and explicitly passes `image={src}` onto the native `<div>` element (`<div className={symbolClassName} image={src} {...other}>`). `image` is not a valid HTML attribute on `<div>`, so this writes a non-standard `image` attribute directly onto the DOM element instead of keeping it only on the inner `<img>` element.",
+      "file": "src/components/Board/Symbol/Symbol.js",
+      "line_hint": "Symbol (lines 28-39, 78-79)",
+      "severity": "minor",
+      "suggested_fix": "Remove `image={src}` from the outer `<div>` (keeping `image` destructured so `props.image` is not spread via `...other`, and optionally using `image` instead of `props.image` in `useEffect`).",
+      "title": "Invalid `image` attribute forwarded onto DOM `<div>` element in `Symbol`"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 29884,
+    "est_output_tokens_flash": 3028,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 6,
+    "post_verifier_count": 4
+  }
+}

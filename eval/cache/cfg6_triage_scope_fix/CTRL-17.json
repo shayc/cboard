@@ -1,0 +1,31 @@
+{
+  "case_id": "CTRL-17",
+  "pr_number": 1955,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg6_triage_scope_fix",
+  "findings": [
+    {
+      "explanation": "In the base file, `SignUp` was exported both as a named export (`export class SignUp extends Component`) and as the default wrapped export (`export default injectIntl(SignUp)`). The refactor changes `export class SignUp` to a non-exported `function SignUp(props)`, removing the named export `SignUp` without updating any callers or tests in the PR. Any test or module importing the unwrapped component via `import { SignUp } from './SignUp.component'` will now receive `undefined`, causing runtime/test failures.",
+      "file": "src/components/Account/SignUp/SignUp.component.js",
+      "line_hint": "line 21 (`function SignUp(props)`)",
+      "severity": "major",
+      "suggested_fix": "Preserve the named export (`export function SignUp(props) {` or `export { SignUp };`) alongside `export default injectIntl(SignUp);`, or verify and update all imports of `{ SignUp }` across the codebase and test suite.",
+      "title": "Removed named export `SignUp` without updating callers or tests",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR directly changed `export class SignUp extends Component` to a non-exported `function SignUp(props)`, removing the named export `SignUp` and breaking the module's export contract for any callers or tests importing `{ SignUp }`."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 13589,
+    "est_output_tokens_flash": 332,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg5_review_md"
+  }
+}

@@ -1,0 +1,57 @@
+{
+  "case_id": "INC-33",
+  "pr_number": 1640,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg10_core_pro",
+  "findings": [
+    {
+      "explanation": "In `handlePasteTiles`, `pasteBoardsRecursively` is called as `await this.pasteBoardsRecursively(newTile, board.id, tile.loadBoard)`, where `newTile.loadBoard` equals `tile.loadBoard` (`firstPastedFolderId`). Inside `pasteBoardsRecursively`, `folderTile` is never mutated (`parentBoard.tiles.map` creates a new tile object `{ ...tile, loadBoard: newBoard.id }`). As a result, `folderTile.loadBoard === firstPastedFolderId` is always `true` on the top-level call, causing the `newBoard.tiles.forEach` callback to return immediately for every tile. Recursive cloning of subfolders is completely disabled for all folder pastes (even when there is no cycle), leaving subfolder tiles on the pasted board pointing to the original boards instead of independent copies.",
+      "file": "src/components/Board/Board.container.js",
+      "line_hint": "pasteBoardsRecursively (lines 1430, 1525-1535)",
+      "severity": "major",
+      "suggested_fix": "Remove `if (folderTile.loadBoard === firstPastedFolderId) return;` and instead pass a `visitedBoardIds` `Set` (initialized with `parentBoardId` and `folderTile.loadBoard`) down recursive calls, skipping recursion when `visitedBoardIds.has(tile.loadBoard)`. Also consider replacing `forEach(async ...)` with `for...of` and `await` so `handlePasteTiles` waits for all recursive copies to finish before clearing `isSaving`.",
+      "title": "`folderTile.loadBoard === firstPastedFolderId` disables all recursive subfolder copying",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "Copy any folder tile (tile.loadBoard = 'folderA') with subfolders and paste it -> handlePasteTiles calls pasteBoardsRecursively(newTile, board.id, tile.loadBoard) where newTile.loadBoard === tile.loadBoard === firstPastedFolderId -> pasteBoardsRecursively never mutates folderTile (parentBoard.tiles.map returns a new object) -> in newBoard.tiles.forEach, `if (folderTile.loadBoard === firstPastedFolderId) return;` evaluates true on every tile -> recursive call `this.pasteBoardsRecursively(tile, newBoard.id, firstPastedFolderId)` is never reached, leaving all subfolder tiles on the copied board pointing to the original boards instead of cloning them.",
+      "_triage_reason": "Verified against the diff: folderTile.loadBoard equals firstPastedFolderId on the initial call and is never mutated, so the early return unconditionally disables all recursive subfolder copying and renders the recursive call dead code."
+    },
+    {
+      "explanation": "In `pasteBoardsRecursively`, `tilesWithFatherRemoved` accesses `tile.loadBoard` unconditionally inside `newBoard.tiles?.reduce(...)`. In Cboard, persisted/fixed boards can contain `null` or `undefined` entries in `tiles` for empty grid slots (which is why lines 1491 and 1526 explicitly check `tile && ...`). Pasting any folder board that contains a `null`/`undefined` tile slot throws `TypeError: Cannot read properties of null (reading 'loadBoard')`, aborting the paste and leaving the `newTile` created by `createTile(newTile, board.id)` orphaned on the destination board.",
+      "file": "src/components/Board/Board.container.js",
+      "line_hint": "pasteBoardsRecursively (lines 1467-1472)",
+      "severity": "major",
+      "suggested_fix": "Guard `tile` before reading `tile.loadBoard` (e.g., `if (!tile || tile.loadBoard !== firstPastedFolderId) newTiles.push(tile);`), or preferably keep `null` slots intact and only filter out the newly-inserted paste tile by `tile.id !== folderTile.id` rather than all tiles matching `firstPastedFolderId`.",
+      "title": "Unchecked `tile.loadBoard` dereference crashes when copied board has null/sparse tile slots",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "Copy a folder tile whose target board contains a null/undefined slot in board.tiles (empty grid slot) and paste it -> handlePasteTiles creates newTile on board.id via createTile(newTile, board.id) -> pasteBoardsRecursively runs `newBoard.tiles?.reduce((newTiles, tile) => { if (firstPastedFolderId !== tile.loadBoard) ... })` -> accessing `tile.loadBoard` on null/undefined throws `TypeError: Cannot read properties of null (reading 'loadBoard')`, aborting the paste and leaving the newly created newTile orphaned on the destination board.",
+      "_triage_reason": "Verified against the diff and base code: Cboard boards can have null/undefined slots in tiles (explicitly guarded in nearby lines with `tile && ...`), and the newly added reduce callback dereferences `tile.loadBoard` without a null check."
+    },
+    {
+      "explanation": "`tilesWithFatherRemoved` drops every tile where `tile.loadBoard === firstPastedFolderId`, and the recursion check only compares against `firstPastedFolderId`. First, if the copied board or any descendant board legitimately contains a tile linking back to `firstPastedFolderId` (distinct from the newly pasted `folderTile.id`), that tile is silently deleted from the pasted copy. Second, any cycle among descendant boards that does not pass through `firstPastedFolderId` (for example, copied board `A` has subfolder `B`, `B` has `C`, and `C` links back to `B`) is not detected and will still infinitely recurse once the `folderTile.loadBoard === firstPastedFolderId` bug is fixed.",
+      "file": "src/components/Board/Board.container.js",
+      "line_hint": "pasteBoardsRecursively (lines 1467-1472, 1527)",
+      "severity": "major",
+      "suggested_fix": "Track visited board IDs using a `Set` passed through `pasteBoardsRecursively(folderTile, parentBoardId, visitedBoardIds)` to prevent recursing into any already-visited board ID, and only exclude `tile && tile.id === folderTile.id` when cloning a board that just had `newTile` inserted into it before the copy.",
+      "title": "Cycle handling deletes legitimate links to `firstPastedFolderId` and misses descendant cycles",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "Case 1: Copy board A (which contains a pre-existing tile with loadBoard === A) and paste it onto board X -> `firstPastedFolderId` is A -> `tilesWithFatherRemoved` drops every tile where `firstPastedFolderId === tile.loadBoard`, silently deleting the legitimate tile from the pasted copy. Case 2: Copy board A containing a descendant cycle B -> C -> B -> checking only `firstPastedFolderId` does not track visited board IDs in a Set, so descendant cycles not passing through `firstPastedFolderId` remain undetected once recursion is enabled.",
+      "_triage_reason": "Verified against the diff: filtering solely by `tile.loadBoard !== firstPastedFolderId` deletes legitimate links to `firstPastedFolderId` (rather than only excluding the newly inserted `folderTile.id`), and tracking only `firstPastedFolderId` fails to guard cycles among descendant boards."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 12988,
+    "est_output_tokens_flash": 1690,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg5_review_md",
+    "posthoc_dropped_fps": 0
+  }
+}

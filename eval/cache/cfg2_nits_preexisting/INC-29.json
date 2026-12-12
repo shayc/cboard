@@ -1,0 +1,48 @@
+{
+  "case_id": "INC-29",
+  "pr_number": 1977,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [
+    {
+      "category": "bug",
+      "explanation": "`handleCopyRemoteBoard` was changed to accept an optional `variantBoard = false` parameter and checks `if (variantBoard)` to decide whether to copy the passed board instead of `this.state.copyPublicBoard`. However, the confirmation dialog accept button at line 1626 passes `onClick={this.handleCopyRemoteBoard}` directly. When clicked, React passes a `SyntheticEvent` object as the first argument (`variantBoard`). Because a `SyntheticEvent` is truthy, the default `= false` is bypassed and `toCopyBoard` is set to the event object instead of `this.state.copyPublicBoard`, breaking copying public boards and cbuilder boards via the dialog.",
+      "file": "src/components/Board/Board.container.js",
+      "line_hint": "handleCopyRemoteBoard (L1169-L1182) and Dialog accept Button onClick (L1626)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Keep `handleCopyRemoteBoard = async () => { ... }` for the button `onClick` handler (or bind `onClick={() => this.handleCopyRemoteBoard()}`), and extract a helper such as `copyRemoteBoard = async boardToCopy => { ... }` that both `handleCopyRemoteBoard` (passing `this.state.copyPublicBoard`) and the variant-board branch (passing `remoteBoard`) call.",
+      "title": "Dialog accept button passes click event as variantBoard to handleCopyRemoteBoard, breaking public/cbuilder board copying"
+    },
+    {
+      "category": "bug",
+      "explanation": "`queryParams.get('variant')` returns a `string` or `null` rather than a `boolean`. Storing it directly in `state.isVariantBoard` and passing it down to `<BoardTour isVariantBoard={isVariantBoard} />` violates `BoardTour`'s `isVariantBoard: PropTypes.bool` contract (triggering a React PropTypes warning when a non-empty string is present). Additionally, `?variant=false` evaluates as truthy (triggering variant board copying and hiding the gallery), while a bare `?variant` parameter returns `\"\"` and evaluates as falsy.",
+      "file": "src/components/Board/Board.container.js",
+      "line_hint": "L376-L377 (and BoardTour.js L15)",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Convert the query parameter explicitly to a boolean, e.g. `const isVariantBoard = queryParams.get('variant') === 'true';` (or `queryParams.has('variant') && queryParams.get('variant') !== 'false'` if bare `?variant` should also be supported).",
+      "title": "variant query parameter is stored as string/null instead of boolean, violating BoardTour PropTypes and mishandling 'false'/empty values"
+    },
+    {
+      "category": "nit",
+      "explanation": "Line 385 leaves a commented-out `setState` call (`//this.setState({ copyVariantBoard: remoteBoard });`) inside the `if (isVariantBoard)` block.",
+      "file": "src/components/Board/Board.container.js",
+      "line_hint": "L385",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Remove the commented-out line `//this.setState({ copyVariantBoard: remoteBoard });`.",
+      "title": "Leftover commented-out code in Board.container.js"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 8110,
+    "est_output_tokens_flash": 746,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

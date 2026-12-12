@@ -1,0 +1,89 @@
+{
+  "case_id": "INC-08",
+  "pr_number": 2097,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg4_sibling_hunt",
+  "findings": [
+    {
+      "explanation": "In `src/components/Board/Board.reducer.js`, `resolveLastEdited` was changed from `oldDate.isBefore(newDate)` to `oldDate.isSameOrBefore(newDate)`. When a user edits a board locally via `updateBoard(boardData)` (`fromRemote = false`), `boardData` typically originates from the existing board in state and therefore still carries `oldBoard.lastEdited`. Because `oldDate` equals `newDate`, `oldDate.isSameOrBefore(newDate)` evaluates to `true` and returns the stale `newDate.format()` instead of `moment().format()`. As a result: (1) untracked boards with local edits fail `moment(board.lastEdited).isAfter(remote.lastEdited)` in `pushLocalChangesToApi` and get graduated to `SYNC_STATUS.SYNCED` without pushing, and (2) any local `PENDING` edit whose stale `lastEdited` is older than `remote.lastEdited` gets overwritten during the PULL step of `syncBoards` before PUSH runs, causing silent loss of user board edits.",
+      "file": "src/components/Board/Board.reducer.js",
+      "line_hint": "resolveLastEdited / case UPDATE_BOARD (L67-75, L163-179)",
+      "severity": "critical",
+      "suggested_fix": "Pass `action.fromRemote` into `resolveLastEdited(oldBoard, action.boardData, action.fromRemote)` and only keep `newDate.format()` when `fromRemote` is true (or `oldDate.isBefore(newDate)`), returning `moment().format()` for local edits (`!fromRemote`) when `newDate` is the same as `oldDate`.",
+      "title": "resolveLastEdited prevents local UPDATE_BOARD edits from advancing lastEdited, causing data loss on sync",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Changing `oldDate.isBefore(newDate)` to `oldDate.isSameOrBefore(newDate)` in `resolveLastEdited` prevents local `UPDATE_BOARD` edits carrying the previous `lastEdited` from advancing `lastEdited`, causing silent data loss during `syncBoards`. This change and the new sync logic were added in the PR diff."
+    },
+    {
+      "explanation": "In `classifyRemoteBoards` and `pushLocalChangesToApi`, `moment(remote.lastEdited).isAfter(local.lastEdited)` and `moment(board.lastEdited).isAfter(remote.lastEdited)` are called without checking whether `lastEdited` is defined (unlike the removed `reconcileBoards` helper, which guarded `if (localBoard.lastEdited && remoteBoard.lastEdited)`). In Moment.js, `moment(undefined)` evaluates to the current timestamp (`now()`). Consequently, if `remote.lastEdited` is `undefined`, `classifyRemoteBoards` treats the remote board as newer than any existing local board and overwrites it (even if `local` is `PENDING`); if `local.lastEdited` is `undefined`, `classifyRemoteBoards` compares `remote.lastEdited` against `now()` (`false`) and fails to pull updates, while `pushLocalChangesToApi` treats `moment(undefined).isAfter(remote.lastEdited)` as `true` and overwrites a newer server board with an untracked local board.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "classifyRemoteBoards / pushLocalChangesToApi",
+      "severity": "major",
+      "suggested_fix": "Validate that both `lastEdited` timestamps exist and are valid (`local.lastEdited && remote.lastEdited`) before comparing them with `moment(...).isAfter(...)`, and define explicit fallback behavior when either timestamp is missing.",
+      "title": "Missing lastEdited guards cause moment(undefined) to evaluate as current time during sync comparison",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Calling `moment(remote.lastEdited).isAfter(...)` and `moment(board.lastEdited).isAfter(...)` without checking for undefined `lastEdited` causes Moment.js to treat `undefined` as `now()`, leading to wrong sync overwrites or skipped pulls. Both `classifyRemoteBoards` and `pushLocalChangesToApi` were newly added in this PR."
+    },
+    {
+      "explanation": "`DELETE_BOARD` marks boards with `isDeleted: true` without updating `lastEdited`, and `classifyRemoteBoards` does not skip locally deleted boards when checking `moment(remote.lastEdited).isAfter(local.lastEdited)`. If a board was updated on the server (`remote.lastEdited > local.lastEdited`) before being deleted locally, `classifyRemoteBoards` adds it to `boardsToUpdate` and `applyRemoteChangesToState` dispatches `updateBoard(remote, true)`, overwriting `isDeleted: true` and `syncStatus: SYNC_STATUS.PENDING` with `SYNC_STATUS.SYNCED` before PUSH runs\u2014silently undoing the user's deletion.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "classifyRemoteBoards / DELETE_BOARD in src/components/Board/Board.reducer.js",
+      "severity": "major",
+      "suggested_fix": "Update `lastEdited: moment().format()` in `DELETE_BOARD` when marking `isDeleted: true`, and check `if (local.isDeleted)` in `classifyRemoteBoards` so locally deleted boards are not overwritten by remote updates during PULL (or only overwritten if remote was genuinely edited after deletion).",
+      "title": "Locally deleted boards can be resurrected during sync PULL before deletion is pushed",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "`DELETE_BOARD` soft-deletes boards without updating `lastEdited` and `classifyRemoteBoards` does not guard against `local.isDeleted`, causing locally deleted boards to be overwritten and resurrected during PULL before PUSH runs. Soft-deletion and `classifyRemoteBoards` were both introduced in this PR."
+    },
+    {
+      "explanation": "In `pushLocalChangesToApi`, both `pendingBoards` and `untrackedBoards` filter out boards where `b.email !== userEmail`, but `boardsToDelete` (`boards.filter(b => b.isDeleted === true && b.syncStatus != null)`) omits this ownership check. If a user deletes a board that has a long ID (`>= SHORT_ID_MAX_LENGTH`) and belongs to another account or lacks a matching `email` (e.g., a public/shared or pre-login board), `syncBoards` will call `deleteApiBoard(board.id)`. If the API rejects the deletion (e.g., 401/403), `deleteApiBoardSuccess` is never dispatched and the soft-deleted board remains stuck in `state.boards` permanently. Additionally, because `DELETE_BOARD` now retains soft-deleted boards in `state.boards`, `CHANGE_BOARD` (`taBoards.find(item => item.id === action.boardId)`) and `ADD_BOARDS` (`!state.boards.find(sb => sb.id === b.id)`) in `Board.reducer.js` do not ignore `isDeleted` boards, allowing navigation to deleted boards and blocking re-adding a board with the same ID.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "pushLocalChangesToApi (boardsToDelete) / src/components/Board/Board.reducer.js (CHANGE_BOARD, ADD_BOARDS)",
+      "severity": "major",
+      "suggested_fix": "Filter `boardsToDelete` to boards matching `b.email === userEmail` (or handle local-only cleanup when `b.email !== userEmail`), ignore `board.isDeleted` in `CHANGE_BOARD`, and allow `ADD_BOARDS` (or replace the soft-deleted entry) when re-adding a board with `isDeleted: true`.",
+      "title": "boardsToDelete lacks userEmail ownership filter and soft-deleted boards remain reachable in reducer",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "`boardsToDelete` in `pushLocalChangesToApi` lacks the `b.email === userEmail` check used for other boards, and retaining `isDeleted` boards in `state.boards` allows `CHANGE_BOARD` to navigate to deleted boards and `ADD_BOARDS` to skip re-adding them. All of these stem from code added or modified in this PR."
+    },
+    {
+      "explanation": "A leftover `console.log(e)` debug statement was added in the `catch (e)` block of `login()`.",
+      "file": "src/components/Account/Login/Login.actions.js",
+      "line_hint": "login catch block (L214)",
+      "severity": "minor",
+      "suggested_fix": "Remove the `console.log(e);` statement (or use `console.error` only if error logging is intended).",
+      "title": "Leftover console.log debug statement in Login.actions.js",
+      "category": "nit",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Leftover `console.log(e);` debug statement added to the `catch (e)` block of `login()` in `src/components/Account/Login/Login.actions.js` by this PR's diff."
+    },
+    {
+      "explanation": "In `src/components/Board/Board.actions.js`, the `boardsToUpdate` path in `classifyRemoteBoards` only queues a board for `updateBoard(board, true)` when `moment(remote.lastEdited).isAfter(local.lastEdited)`. However, `classifyRemoteBoards` adds any non-deleted local board with `local.id.length >= SHORT_ID_MAX_LENGTH` and `local.syncStatus != null` (including `SYNC_STATUS.PENDING`) that is absent from `remoteBoards` (for example, when a user has more than `BOARDS_PAGE_LIMIT` (500) boards or holds a board not returned by `API.getMyBoards`) to `boardIdsToDelete`. In the `boardIdsToDelete` verification loop inside `applyRemoteChangesToState`, if `API.getBoard(boardId)` returns `res`, it unconditionally dispatches `updateBoard(res, true)` without checking `local.syncStatus` or comparing `res.lastEdited` against `local.lastEdited`. In `Board.reducer.js`, `UPDATE_BOARD` replaces the board's contents with `res` and sets `syncStatus` to `SYNC_STATUS.SYNCED` when `fromRemote` is `true`, which happens during PULL before `pushLocalChangesToApi` runs, silently discarding the user's unsynced `PENDING` edits.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "applyRemoteChangesToState (boardIdsToDelete verification loop)",
+      "severity": "major",
+      "suggested_fix": "Change `applyRemoteChangesToState` to `(dispatch, getState)` thunk, look up the local board by `boardId` from `getState().board.boards`, and only dispatch `updateBoard(res, true)` when `res.lastEdited && local?.lastEdited && moment(res.lastEdited).isAfter(local.lastEdited)` (and guard against overwriting `SYNC_STATUS.PENDING` local edits), rather than unconditionally overwriting the local board on a 200 response from `API.getBoard(boardId)`.",
+      "title": "applyRemoteChangesToState unconditionally overwrites local PENDING edits when verifying boardIdsToDelete via API.getBoard",
+      "_source": "sibling_hunt",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "`applyRemoteChangesToState` and `classifyRemoteBoards` are newly introduced in this PR (`src/components/Board/Board.actions.js`). When a board with `syncStatus: SYNC_STATUS.PENDING` and server-length ID is absent from `remoteBoards` (e.g., due to `BOARDS_PAGE_LIMIT`), `classifyRemoteBoards` puts it in `boardIdsToDelete`, and `applyRemoteChangesToState` unconditionally dispatches `updateBoard(res, true)` upon a 200 response from `API.getBoard(boardId)` without checking `local.syncStatus` or `lastEdited`. In `Board.reducer.js`, `UPDATE_BOARD` with `fromRemote = true` replaces the board with `res` and sets `syncStatus` to `SYNC_STATUS.SYNCED`, silently discarding unsynced local `PENDING` edits before `pushLocalChangesToApi` runs. This is a data-loss/sync bug introduced by the PR."
+    }
+  ],
+  "usage": {
+    "llm_calls": 5,
+    "est_input_tokens_flash": 92085,
+    "est_output_tokens_flash": 3128,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg2b_posthoc_nits",
+    "sibling_candidate_count": 1,
+    "sibling_verified_count": 1
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "case_id": "INC-35",
+  "pr_number": 1612,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg7_base_callers",
+  "findings": [
+    {
+      "explanation": "`pdfExportAdapter` was changed from `(boards = [], intl, picsee = false)` to `(boards = [], labelFontSize, intl, picsee = false)` by inserting `labelFontSize` as the second positional parameter. However, the existing caller in `src/components/UI/PrintBoardButton/PrintBoardButton.container.js` (line 40) still calls `pdfExportAdapter([currentBoard], intl)`. As a result, `intl` is bound to `labelFontSize` and `intl` inside `pdfExportAdapter` becomes `undefined`, which breaks locale font selection in `definePDFfont(intl)` and causes `intl.formatMessage` calls in `getPDFTileData(tile, intl)` to throw a `TypeError`, breaking PDF printing from `PrintBoardButton`.",
+      "file": "src/components/Settings/Export/Export.helpers.js",
+      "line_hint": "pdfExportAdapter (L890-L895)",
+      "severity": "major",
+      "suggested_fix": "Append `labelFontSize = MEDIUM_FONT_SIZE` as an optional trailing parameter instead of inserting it before `intl`: `export async function pdfExportAdapter(boards = [], intl, picsee = false, labelFontSize = MEDIUM_FONT_SIZE)` (and update the calls in `Export.container.js` to match), or update `PrintBoardButton.container.js` to pass the font size argument.",
+      "title": "Inserting `labelFontSize` before `intl` in `pdfExportAdapter` breaks `PrintBoardButton`",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR inserted `labelFontSize` before `intl` in `pdfExportAdapter` without updating the caller in `PrintBoardButton.container.js`, breaking the caller contract and causing a runtime `TypeError` when printing boards via `PrintBoardButton`."
+    },
+    {
+      "explanation": "In `handleExportClick`, the `else if (type !== 'pdf' && !singleBoard)` branch handles exporting all boards in OpenBoard format (`openboardExportAdapter`). The diff changed that call from `EXPORT_HELPERS[exportConfig.callback](boards, intl)` to `EXPORT_HELPERS[exportConfig.callback](boards, labelFontSize, intl)`. Because `openboardExportAdapter` in `Export.helpers.js` still expects `(boards, intl)`, `labelFontSize` (a number such as `12`) is passed as `intl`, causing `intl.formatMessage(...)` in `getOBFButtonProps` to throw `TypeError: intl.formatMessage is not a function` when exporting all boards as OpenBoard (`.obz`).",
+      "file": "src/components/Settings/Export/Export.container.js",
+      "line_hint": "handleExportClick (L61-L67)",
+      "severity": "major",
+      "suggested_fix": "Do not pass `labelFontSize` in the `type !== 'pdf' && !singleBoard` branch; keep `await EXPORT_HELPERS[exportConfig.callback](boards, intl)` for `openboard` and pass `labelFontSize` only when calling `pdfExportAdapter` (`type === 'pdf'` or `type === 'picsee_pdf'`).",
+      "title": "`Export All` in OpenBoard format passes `labelFontSize` as `intl` to `openboardExportAdapter`",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR modified the `type !== 'pdf' && !singleBoard` branch in `Export.container.js` to pass `labelFontSize` before `intl`, which breaks `openboardExportAdapter` (still expecting `(boards, intl)`) and causes a runtime `TypeError` when exporting all boards in OpenBoard format."
+    },
+    {
+      "explanation": "The new \"PDF Settings\" -> \"Font size\" `ListItemSecondaryAction` includes `{this.state.loadingAll && (<CircularProgress ... />)}` copied from the \"Export All Boards\" row. Whenever an Export All operation runs (for any format, including Cboard/OpenBoard), a duplicate loading spinner renders next to the Font size selector.",
+      "file": "src/components/Settings/Export/Export.component.js",
+      "line_hint": "render (L324-L331)",
+      "severity": "minor",
+      "suggested_fix": "Remove the `{this.state.loadingAll && (<CircularProgress ... />)}` block from the Font size `ListItemSecondaryAction`.",
+      "title": "Duplicate `loadingAll` spinner rendered in the PDF Settings font size row",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR added a new PDF Settings Font size row in `Export.component.js` that includes `{this.state.loadingAll && (<CircularProgress ... />)}`, causing an erroneous loading spinner to appear next to the Font size selector during any Export All operation."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 32271,
+    "est_output_tokens_flash": 1050,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

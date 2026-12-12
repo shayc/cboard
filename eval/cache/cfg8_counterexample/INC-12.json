@@ -1,0 +1,30 @@
+{
+  "case_id": "INC-12",
+  "pr_number": 1948,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg8_counterexample",
+  "findings": [
+    {
+      "explanation": "In the base code, `Login` defined `static defaultProps = { dialogWithKeyboardStyle: {} }` and still guarded destructuring with `const { dialogStyle, dialogContentStyle } = dialogWithKeyboardStyle ?? {};` because `defaultProps` (like ES6 default parameters) only substitutes `{}` for `undefined`, not `null`. In the refactored function component, `dialogWithKeyboardStyle = {}` only handles `undefined`, and removing `?? {}` causes destructuring to throw a `TypeError` whenever `null` is passed for `dialogWithKeyboardStyle`.",
+      "failure_trace": "1. A parent renders `<Login ... dialogWithKeyboardStyle={null} />`.\n2. Default parameter `dialogWithKeyboardStyle = {}` does not apply to `null`, so `dialogWithKeyboardStyle` remains `null`.\n3. `const { dialogStyle, dialogContentStyle } = dialogWithKeyboardStyle;` throws `TypeError: Cannot destructure property 'dialogStyle' of 'dialogWithKeyboardStyle' as it is null.`, crashing the `Login` component render.",
+      "file": "src/components/Account/Login/Login.component.js",
+      "line_hint": "const { dialogStyle, dialogContentStyle } = dialogWithKeyboardStyle;",
+      "severity": "major",
+      "suggested_fix": "Restore the nullish coalescing fallback when destructuring: `const { dialogStyle, dialogContentStyle } = dialogWithKeyboardStyle ?? {};`",
+      "title": "Removing `?? {}` when destructuring `dialogWithKeyboardStyle` crashes if `null` is passed",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "In the base commit, line 67 guarded destructuring with `dialogWithKeyboardStyle ?? {}`, which safely handled `null` values. The PR removed `?? {}` and replaced `defaultProps` with a default parameter `dialogWithKeyboardStyle = {}`, which only triggers for `undefined` and not `null`. Passing `null` now causes a runtime `TypeError` when destructuring, so this is a real functional crash introduced by the PR."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 10235,
+    "est_output_tokens_flash": 482,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

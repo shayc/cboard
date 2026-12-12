@@ -1,0 +1,17 @@
+{
+  "case_id": "CTRL-19",
+  "pr_number": 1914,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg5_review_md",
+  "findings": [],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 4619,
+    "est_output_tokens_flash": 4,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

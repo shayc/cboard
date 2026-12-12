@@ -1,0 +1,65 @@
+{
+  "case_id": "INC-50",
+  "pr_number": 1823,
+  "kind": "incident",
+  "severity": "minor",
+  "config_id": "cfg4_sibling_hunt",
+  "findings": [
+    {
+      "explanation": "In `src/components/UI/ColorSelect/ColorSelect.js`, `HuePicker` (from `react-color`) is rendered directly inside Material-UI's `<RadioGroup role=\"radiogroup\">` and is only wired to pointer events via `onChangeComplete`. `HuePicker` has no keyboard event handlers, `tabIndex`, or slider ARIA attributes (`role=\"slider\"`, `aria-label`, `aria-valuemin`/`max`/`now`), and placing it inside `<RadioGroup>` creates an invalid ARIA structure (`radiogroup` containing no `radio` items when `Custom` is selected, alongside a non-radio picker and `IconButton`). As a result, keyboard-only and screen-reader users cannot operate the custom hue picker.",
+      "file": "src/components/UI/ColorSelect/ColorSelect.js",
+      "line_hint": "ColorSelect.render (lines 102-135)",
+      "severity": "major",
+      "suggested_fix": "Render `<RadioGroup>` only when a preset color scheme is selected, and render the custom color control outside `<RadioGroup>` with keyboard-accessible slider/input support (e.g., an accessible `<input type=\"range\">` or `<input type=\"color\">` / keyboard arrow handlers with `role=\"slider\"`, `tabIndex={0}`, and `aria-label`).",
+      "title": "Custom HuePicker is inaccessible to keyboard/screen-reader users and nested inside RadioGroup",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Nesting react-color's HuePicker inside Material-UI's RadioGroup without keyboard handlers, tabIndex, or slider ARIA attributes is an accessibility defect that prevents keyboard-only and screen-reader users from operating the custom color picker. Both the 'Custom' scheme branch and the HuePicker inside RadioGroup were added by this PR."
+    },
+    {
+      "explanation": "In `TileEditor.component.js`, `ColorSelect` is passed `selectedColor={this.state.selectedBackgroundColor || tileInView.backgroundColor}` and `defaultColor={this.editingTile() ? this.getOriginalTileBackground() : this.getDefaultColor()}`. When editing a tile that has no `backgroundColor` property (`tileInView.backgroundColor` is `undefined` or `''`) and `this.state.selectedBackgroundColor` is `''`, `selectedColor` evaluates to `undefined`. This violates `ColorSelect.propTypes` (`selectedColor: PropTypes.string.isRequired`), passes `undefined` to `<RadioGroup value={selectedColor}>` (switching it from uncontrolled to controlled upon selection), and makes `defaultColor !== selectedColor` evaluate to `true` (showing the \"Clear selection\" button even before any change is made).",
+      "file": "src/components/Board/TileEditor/TileEditor.component.js",
+      "line_hint": "TileEditor.render (lines 663-673)",
+      "severity": "minor",
+      "suggested_fix": "Fallback to `this.getDefaultColor()` (or a consistent string) when both `selectedBackgroundColor` and `tileInView.backgroundColor` are falsy: `selectedColor={this.state.selectedBackgroundColor || tileInView.backgroundColor || this.getDefaultColor()}`.",
+      "title": "selectedColor can be undefined when tileInView.backgroundColor is missing",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Passing an undefined selectedColor to ColorSelect causes RadioGroup to switch from uncontrolled to controlled and causes `defaultColor !== selectedColor` to evaluate to true prematurely, showing the Clear selection button before any change is made. Both the `|| tileInView.backgroundColor` expression and the `defaultColor !== selectedColor` logic were introduced by this PR."
+    },
+    {
+      "explanation": "In `TileEditor.component.js`, `getOriginalTileBackground()` uses optional chaining (`editingTiles?.[activeStep]?.backgroundColor`) to guard against `this.props.editingTiles` being undefined, whereas `handleColorChange` right below it reads `this.props.editingTiles.length` without optional chaining. If `editingTiles` is undefined and `handleColorChange` is invoked with a falsy `color`, accessing `.length` will throw a `TypeError`.",
+      "file": "src/components/Board/TileEditor/TileEditor.component.js",
+      "line_hint": "TileEditor.handleColorChange (lines 405-417)",
+      "severity": "minor",
+      "suggested_fix": "Use `this.editingTile()` (as done in `render()`) or optional chaining `this.props.editingTiles?.length` in `handleColorChange`.",
+      "title": "Missing optional chaining on this.props.editingTiles.length in handleColorChange",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Accessing `this.props.editingTiles.length` without optional chaining when `color` is falsy will throw a TypeError if `editingTiles` is undefined. The `this.props.editingTiles.length` check in `handleColorChange` was added in this PR's diff."
+    },
+    {
+      "explanation": "In `src/components/UI/ColorSelect/ColorSelect.js`, the new `'Custom'` color scheme option is hardcoded as `'Custom'` in `colorSchemes` and rendered directly via `{scheme.name}` inside `<MenuItem>` without using `react-intl` (`ColorSelect.messages.js` and `intl.formatMessage`). Non-English locales will display the untranslated English string `'Custom'`.",
+      "file": "src/components/UI/ColorSelect/ColorSelect.js",
+      "line_hint": "colorSchemes and ColorSelect.render (lines 38-41, 94-98)",
+      "severity": "minor",
+      "suggested_fix": "Add a `custom` message to `ColorSelect.messages.js` (and `src/translations/src/cboard.json`) and format it with `intl.formatMessage` when rendering the `'Custom'` scheme label.",
+      "title": "Untranslated 'Custom' color scheme label in ColorSelect",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Hardcoding the new 'Custom' UI label instead of localizing it via react-intl (`ColorSelect.messages.js` and `intl.formatMessage`) leaves the option untranslated in non-English locales, which is an i18n defect. The `'Custom'` scheme entry and mapped rendering were added by this PR."
+    }
+  ],
+  "usage": {
+    "llm_calls": 3,
+    "est_input_tokens_flash": 25222,
+    "est_output_tokens_flash": 1450,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg2b_posthoc_nits",
+    "sibling_candidate_count": 0
+  }
+}

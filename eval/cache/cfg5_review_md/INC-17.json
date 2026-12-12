@@ -1,0 +1,51 @@
+{
+  "case_id": "INC-17",
+  "pr_number": 1591,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg5_review_md",
+  "findings": [
+    {
+      "explanation": "In `getTtsEngines()`, the PR adds `if (synth === undefined) { synth = window.speechSynthesis; }` and then immediately calls `synth.getEngines()`. If `window.speechSynthesis` is still `undefined` (or `null`, or does not expose `getEngines` yet before the Cordova TTS plugin finishes initializing), `synth.getEngines()` will throw a `TypeError` instead of returning `[]`. Additionally, `getTtsDefaultEngine()` directly below it has no `synth` guard at all and will throw a `TypeError` if `synth` is `undefined`.",
+      "file": "src/providers/SpeechProvider/tts.js",
+      "line_hint": "getTtsEngines / getTtsDefaultEngine (lines 170-188)",
+      "severity": "major",
+      "suggested_fix": "Guard both `synth` and the native methods before invoking them, returning safe defaults (`[]` for `getTtsEngines`, `{}` for `getTtsDefaultEngine`) when unavailable:\n\n```js\ngetTtsEngines() {\n  if (!isAndroid()) {\n    return [];\n  }\n  if (!synth) {\n    synth = window.speechSynthesis;\n  }\n  if (!synth || typeof synth.getEngines !== 'function') {\n    return [];\n  }\n  const ttsEngs = synth.getEngines() || {};\n  return ttsEngs._list || [];\n},\n\ngetTtsDefaultEngine() {\n  if (!isAndroid()) {\n    return;\n  }\n  if (!synth) {\n    synth = window.speechSynthesis;\n  }\n  if (!synth || typeof synth.getDefaultEngine !== 'function') {\n    return {};\n  }\n  return synth.getDefaultEngine() || {};\n},\n```",
+      "title": "Unguarded `synth` access in `getTtsEngines` and `getTtsDefaultEngine` still throws when `window.speechSynthesis` is undefined",
+      "category": "bug",
+      "scope": "pre_existing",
+      "_triage_reason": "Throwing a TypeError when `window.speechSynthesis` / `synth` is undefined or lacks `getEngines`/`getDefaultEngine` is a runtime crash bug, and it already existed in the base commit (`synth.getEngines()` on line 174 and `synth.getDefaultEngine()` on line 183); the PR's partial guards (`if (synth === undefined)` in `getTtsEngines` and `|| {}`) did not introduce or worsen this defect."
+    },
+    {
+      "explanation": "In `onDialogAcepted`, `navigator.app.exitApp()` is called synchronously immediately after `if (continueOnline) this.handleSubmit(lang);` and `window.cordova.plugins.market.open(marketId);`. Because `handleSubmit` is `async` (executing `API.updateSettings` and `this.initArasaacDB`) and is not awaited, exiting the app immediately aborts the pending settings API request / IndexedDB initialization and can race with the asynchronous Cordova bridge call to open the Play Store. It also assumes `navigator.app.exitApp` is always defined.",
+      "file": "src/components/Settings/Language/Language.container.js",
+      "line_hint": "onDialogAcepted (lines 196-211)",
+      "severity": "major",
+      "suggested_fix": "Await `this.handleSubmit(lang)` when `continueOnline` is true before opening the market/exiting, and ensure `market.open` completes (via its callback if supported) or defer `navigator.app?.exitApp?.()` so in-flight persistence and the Play Store intent are not aborted.",
+      "title": "`navigator.app.exitApp()` aborts unawaited `handleSubmit` work and races with `market.open`",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Calling `navigator.app.exitApp()` synchronously aborts unawaited async work in `this.handleSubmit(lang)` and races with `window.cordova.plugins.market.open(marketId)` (as well as assuming `navigator.app.exitApp` exists), which is a functional/async race bug directly caused by adding `navigator.app.exitApp();` in this PR."
+    },
+    {
+      "explanation": "In the `CHANGE_LANG` reducer case, `options.voiceURI` now updates when `action.isNewVoiceAvailable` is `true`, even if the 2-letter language prefix matches (`state.options.lang.substring(0, 2) === action.lang.substring(0, 2)`). However, `options.lang` still only updates when the 2-letter prefix differs, leaving `options.lang` on the old regional code (e.g. `es-ES` while `voiceURI` switches to an `es-AR` voice). Also, the `sr-SP`/`sr-RS` branch above it does not check `action.isNewVoiceAvailable` when updating `voiceURI`.",
+      "file": "src/providers/SpeechProvider/SpeechProvider.reducer.js",
+      "line_hint": "speechProviderReducer CHANGE_LANG (lines 107-136)",
+      "severity": "minor",
+      "suggested_fix": "Include `|| action.isNewVoiceAvailable` in the `options.lang` update condition (and in the `sr-SP`/`sr-RS` `voiceURI` condition) so `options.lang` stays consistent with the newly selected `voiceURI`.",
+      "title": "`CHANGE_LANG` updates `voiceURI` on `isNewVoiceAvailable` without updating `options.lang` for same-prefix locales",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Failing to update `options.lang` when `action.isNewVoiceAvailable` updates `voiceURI` for same-prefix locales and omitting `action.isNewVoiceAvailable` in the parallel `sr-SP`/`sr-RS` branch causes speech state inconsistency / missed voice update (a behavioral TTS bug), introduced by this PR's addition of `isNewVoiceAvailable` to `changeLang` and `CHANGE_LANG`."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 19129,
+    "est_output_tokens_flash": 1256,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

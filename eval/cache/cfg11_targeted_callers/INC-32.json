@@ -1,0 +1,32 @@
+{
+  "case_id": "INC-32",
+  "pr_number": 1647,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg11_targeted_callers",
+  "findings": [
+    {
+      "explanation": "Reordering the parameters of `pdfExportAdapter` from `(boards = [], labelFontSize, intl, picsee = false)` to `(boards = [], intl, picsee = false, labelFontSize)` fixes the direct call in `src/components/UI/PrintBoardButton/PrintBoardButton.container.js` (`pdfExportAdapter([currentBoard], intl)`), but the PR does not update `src/components/Settings/Export/Export.container.js`. In `Export.constants.js` (lines 51\u201358), both `pdf` and `picsee_pdf` export types configure `callback: 'pdfExportAdapter'`, and `Export.container.js` (lines 39\u201343+) dispatches `picsee_pdf` and `pdf` dynamically via that config rather than calling `pdfExportAdapter` by name. Keeping `Export.container.js` on the previous `(boards, labelFontSize, intl, picsee)` argument order passes `labelFontSize` into `intl` (causing `definePDFfont(intl)` to fail or misread locale), passes `intl` (a truthy object) into `picsee`, and passes the `picsee` boolean into `labelFontSize`.",
+      "file": "src/components/Settings/Export/Export.helpers.js",
+      "line_hint": "pdfExportAdapter (lines 891-896)",
+      "severity": "major",
+      "suggested_fix": "Update the `pdf` and `picsee_pdf` export calls in `src/components/Settings/Export/Export.container.js` to match the new `(boards, intl, picsee, labelFontSize)` parameter order (or alternatively revert the signature change in `pdfExportAdapter` and update `PrintBoardButton.container.js` to pass `( [currentBoard], labelFontSize, intl )`).",
+      "title": "Reordering pdfExportAdapter parameters breaks Settings Export callers in Export.container.js",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "User exports a board as PDF or PicseePal PDF via Settings -> Export (`Export.container.js`) -> `Export.container.js` dispatches `EXPORT_CONFIG_BY_TYPE.pdf.callback` / `EXPORT_CONFIG_BY_TYPE.picsee_pdf.callback` (`'pdfExportAdapter'` in `Export.constants.js` lines 51-58) using the old `(boards, labelFontSize, intl, picsee)` argument order since `Export.container.js` was not updated -> `pdfExportAdapter` in `Export.helpers.js` (lines 891-896, modified by PR) now expects `(boards = [], intl, picsee = false, labelFontSize)` -> `definePDFfont(intl)` at line 897 receives `labelFontSize` instead of `intl`, `if (picsee)` at line 907 receives the truthy `intl` object (forcing PicseePal layout), and `labelFontSize` receives the `picsee` boolean.",
+      "_triage_reason": "PR #1647 reordered the parameters of `pdfExportAdapter` in `Export.helpers.js` from `(boards = [], labelFontSize, intl, picsee = false)` to `(boards = [], intl, picsee = false, labelFontSize)` to fix `PrintBoardButton.container.js`, without updating the `Export.container.js` callers that invoke `'pdfExportAdapter'` via `Export.constants.js` (`pdf` and `picsee_pdf` configs)."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 10566,
+    "est_output_tokens_flash": 709,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "posthoc_dropped_fps": 0
+  }
+}

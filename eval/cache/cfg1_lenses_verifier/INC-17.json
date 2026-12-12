@@ -1,0 +1,45 @@
+{
+  "case_id": "INC-17",
+  "pr_number": 1591,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "In `getTtsEngines()`, `synth` is initialized at module load time (`let synth = window.speechSynthesis;`). While the diff adds `if (synth === undefined) { synth = window.speechSynthesis; }`, it immediately calls `synth.getEngines() || {}` without checking whether `synth` is still `undefined`/`null` or whether `synth.getEngines` is a function (for example, before Cordova `deviceready` or if `window.speechSynthesis` is not the Cordova plugin object), which throws an uncaught `TypeError` before `|| {}` is evaluated. Additionally, `getTtsDefaultEngine()` lacks the `if (synth === undefined)` reassignment entirely and calls `synth.getDefaultEngine() || {}` directly, throwing a `TypeError` whenever `synth` is `undefined` or lacks `getDefaultEngine`.",
+      "file": "src/providers/SpeechProvider/tts.js",
+      "line_hint": "getTtsEngines (lines 170-179) and getTtsDefaultEngine (lines 181-188)",
+      "severity": "major",
+      "suggested_fix": "Refresh `synth` if needed and verify `synth` and the Cordova method exist before calling them in both `getTtsEngines` and `getTtsDefaultEngine`:\n```js\ngetTtsEngines() {\n  if (!isAndroid()) {\n    return [];\n  }\n  if (!synth) {\n    synth = window.speechSynthesis;\n  }\n  if (!synth || typeof synth.getEngines !== 'function') {\n    return [];\n  }\n  const ttsEngs = synth.getEngines() || {};\n  return ttsEngs._list || [];\n},\ngetTtsDefaultEngine() {\n  if (!isAndroid()) {\n    return;\n  }\n  if (!synth) {\n    synth = window.speechSynthesis;\n  }\n  if (!synth || typeof synth.getDefaultEngine !== 'function') {\n    return {};\n  }\n  return synth.getDefaultEngine() || {};\n}\n```",
+      "title": "Unguarded `synth` access in `getTtsEngines` and missing `synth` check in `getTtsDefaultEngine`"
+    },
+    {
+      "explanation": "In `onDialogAcepted`, when `continueOnline` is true, `this.handleSubmit(lang)` is invoked without `await` immediately before `window.cordova.plugins.market.open(marketId)` and `navigator.app.exitApp()`. Because `handleSubmit` is an `async` method that triggers `onLangChange` (which invokes `updateUserData()`), `this.initArasaacDB(selectedLang)`, and `await API.updateSettings({ language: { lang: selectedLang } })`, calling `navigator.app.exitApp()` synchronously terminates the Cordova app before the settings update and IndexedDB initialization can complete. `navigator.app.exitApp()` is also called without checking that `navigator.app` and `exitApp` exist.",
+      "file": "src/components/Settings/Language/Language.container.js",
+      "line_hint": "onDialogAcepted (lines 196-212)",
+      "severity": "major",
+      "suggested_fix": "Make `onDialogAcepted` `async` and `await this.handleSubmit(lang)` when `continueOnline` is true before opening the market / exiting, and guard `navigator.app`:\n```js\nonDialogAcepted = async downloadingLangData => {\n  const { marketId, lang, ttsName, continueOnline } = downloadingLangData;\n  this.setState({ openDialog: { open: false, downloadingLangData: {} } });\n  const downloadingLangState = {\n    isdownloading: true,\n    isDiferentTts: false,\n    engineName: ttsName,\n    marketId: marketId,\n    selectedLang: lang,\n    firstClick: false,\n    continueOnline: false\n  };\n  this.props.setDownloadingLang(downloadingLangState);\n  if (continueOnline) await this.handleSubmit(lang);\n  window.cordova.plugins.market.open(marketId);\n  if (navigator.app && typeof navigator.app.exitApp === 'function') {\n    navigator.app.exitApp();\n  }\n};\n```",
+      "title": "`navigator.app.exitApp()` terminates the app before unawaited `handleSubmit` completes"
+    },
+    {
+      "explanation": "`changeLang(lang, isNewVoiceAvailable = false)` now dispatches `isNewVoiceAvailable` on `CHANGE_LANG`, but `speechProviderReducer` handles it incompletely:\n1. In the Serbian branch (`if (action.lang === 'sr-SP' || action.lang === 'sr-RS')`), `action.isNewVoiceAvailable` is ignored when computing `voiceURI`, so downloading a new Serbian local voice while `state.options.lang` is already `'sr-RS'` fails to update `voiceURI`.\n2. In the `else` branch, `voiceURI` is updated when `action.isNewVoiceAvailable` is `true`, but `options.lang` still only updates when `state.options.lang.substring(0, 2) !== action.lang.substring(0, 2)`. If a newly downloaded voice shares the same 2-letter prefix as the current language (e.g., `'en-US'` -> `'en-GB'`), `voiceURI` updates for `action.lang` while `options.lang` remains stuck on the old locale.",
+      "file": "src/providers/SpeechProvider/SpeechProvider.reducer.js",
+      "line_hint": "case CHANGE_LANG (lines 104-137)",
+      "severity": "major",
+      "suggested_fix": "Include `action.isNewVoiceAvailable` in both the Serbian `voiceURI` condition and the `else` branch's `lang` update:\n```js\nif (action.lang === 'sr-SP' || action.lang === 'sr-RS') {\n  const language = 'sr-RS';\n  return {\n    ...state,\n    options: {\n      ...state.options,\n      voiceURI:\n        state.options.lang !== language || action.isNewVoiceAvailable\n          ? getVoiceURI(language, state.voices)\n          : state.options.voiceURI,\n      lang: language\n    },\n    langs: ['sr-SP', 'sr-RS']\n  };\n} else {\n  const shouldUpdateLang =\n    state.options.lang.substring(0, 2) !== action.lang.substring(0, 2) ||\n    action.isNewVoiceAvailable;\n  return {\n    ...state,\n    options: {\n      ...state.options,\n      voiceURI: shouldUpdateLang\n        ? getVoiceURI(action.lang, state.voices)\n        : state.options.voiceURI,\n      lang: shouldUpdateLang ? action.lang : state.options.lang\n    }\n  };\n}\n```",
+      "title": "Incomplete handling of `action.isNewVoiceAvailable` in `CHANGE_LANG` reducer"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 35877,
+    "est_output_tokens_flash": 4707,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 9,
+    "post_verifier_count": 3
+  }
+}

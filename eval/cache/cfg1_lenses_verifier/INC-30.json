@@ -1,0 +1,53 @@
+{
+  "case_id": "INC-30",
+  "pr_number": 1860,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "`isLoading` is initialized to `true`, and `getSrc` calls `setIsLoading(true)` on every run while relying solely on `CheckSrc(src, setIsLoading)` to set `isLoading` back to `false`. Because `Symbol` returns `<div className=\"Symbol__image-loading\"><Skeleton ... /></div>` whenever `isLoading` is `true`, affected symbols are permanently stuck on `<Skeleton>` with their `Symbol__label` and `<OutlinedInput>` (`type === 'live'`) hidden in several cases:\n1. Symbols with neither `keyPath` nor `props.image` (e.g., text-only tiles or `type === 'live'` Write-and-Say symbols), or when `arasaacDB.getImageById(keyPath)` returns falsy with no `props.image` fallback: `setSrc` is never called, `src` remains `''`, and `CheckSrc` exits early at `if (!src) return;` without calling `setIsLoading(false)`.\n2. When `keyPath` or `props.image` changes and `getSrc` resolves to the same `src` string (e.g., `keyPath` lookup returns null while `props.image` is unchanged), or when `props.image` is cleared while `src` is non-empty (`setSrc` is not called): `getSrc` sets `isLoading` to `true`, `src` does not change, so `CheckSrc`'s `useEffect(..., [src, setIsLoading])` never re-runs and `isLoading` stays `true`.\n3. If `getArasaacDB()` or `arasaacDB.getImageById(keyPath)` throws/rejects, `getSrc` has no `try/catch` or `finally` and never resets `isLoading`.",
+      "file": "src/components/Board/Symbol/Symbol.js",
+      "line_hint": "CheckSrc (lines 28-47), getSrc useEffect (lines 64-91), and Symbol render (lines 104-108)",
+      "severity": "critical",
+      "suggested_fix": "Default `isLoading` to `false` (or call `setSrc('')` and `setIsLoading(false)` whenever neither `keyPath` nor `props.image` produces an image), wrap the async DB lookup in `try/catch/finally`, and avoid forcing `setIsLoading(true)` in `getSrc` when `src` will not change (or manage image loading state only inside the image container/element).",
+      "title": "Symbol gets stuck in infinite loading skeleton when there is no image, src is unchanged, or DB lookup fails"
+    },
+    {
+      "explanation": "`CheckSrc` attaches `img.onload`, `img.onerror`, and `img.onabort` handlers on a detached `new Image()` instance inside `useEffect`, but returns no cleanup function to clear those handlers or ignore stale callbacks. If `src` changes before the previous image finishes loading, or if the component unmounts while loading, the stale handler can still fire later and call `setIsLoading(false)` on an unmounted component or prematurely hide the loading skeleton for a newer `src`.",
+      "file": "src/components/Board/Symbol/Symbol.js",
+      "line_hint": "CheckSrc (lines 28-47)",
+      "severity": "minor",
+      "suggested_fix": "Return a cleanup function from `useEffect` in `CheckSrc` (e.g., setting an `isActive = false` flag and clearing `img.onload = img.onerror = img.onabort = null`) so stale image callbacks cannot update state after unmount or a `src` change.",
+      "title": "CheckSrc leaks Image event handlers and lacks stale-callback cleanup on unmount or src change"
+    },
+    {
+      "explanation": "Changing `<img className=\"Symbol__image\" src={src} alt=\"\" />` to `<img alt={label} className=\"Symbol__image\" src={src} loading=\"lazy\" />` introduces two accessibility/contract bugs: (1) when `labelpos` is `'Above'` or `'Below'` (the default `LABEL_POSITION_BELOW` is `'Below'`), `<Typography className=\"Symbol__label\">{label}</Typography>` already renders the visible label inside the same `Symbol`, causing screen readers to announce the symbol label twice; (2) `Symbol.propTypes.label` is `PropTypes.oneOfType([PropTypes.string, PropTypes.node]).isRequired`, so passing a React node to `alt={label}` coerces it to `\"[object Object]\"` in the DOM `alt` attribute.",
+      "file": "src/components/Board/Symbol/Symbol.js",
+      "line_hint": "img element in Symbol render (line 137)",
+      "severity": "major",
+      "suggested_fix": "Keep `alt=\"\"` when the visible `Symbol__label` is rendered (or only populate `alt` with `typeof label === 'string' && props.labelpos === 'Hidden' ? label : ''`).",
+      "title": "Setting alt={label} on symbol image duplicates screen-reader announcements and breaks with React node labels"
+    },
+    {
+      "explanation": "In `Symbol.css`, `.Symbol` has `position: absolute`, which `.SymbolSearch__Suggestion > .Symbol` overrides with `position: unset;` so suggestions flow normally. Because `Symbol.js` replaces the `.Symbol` element with `<div className=\"Symbol__image-loading\">` (which hardcodes `position: absolute; top: 0; left: 0; height: 100%; width: 100%; z-index: 1;`) whenever `isLoading` is `true`, loading symbols inside flow-laid-out containers escape flow and cover their nearest positioned ancestor, while also omitting `className`, `...other` props, and the visible `Symbol__label` text during loading.",
+      "file": "src/components/Board/Symbol/Symbol.css",
+      "line_hint": ".Symbol__image-loading (lines 72-82) and Symbol.js conditional return (lines 104-108)",
+      "severity": "major",
+      "suggested_fix": "Render the loading `<Skeleton>` inside `.Symbol__image-container` within the existing `<div className={symbolClassName} ...>` so the root element, `className`, `...other` props, `Symbol__label`, and container-specific positioning rules (like `.SymbolSearch__Suggestion > .Symbol`) are preserved while the image loads.",
+      "title": "Replacing .Symbol root with absolute-positioned .Symbol__image-loading breaks layout and drops root props while loading"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 24406,
+    "est_output_tokens_flash": 3722,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 7,
+    "post_verifier_count": 4
+  }
+}

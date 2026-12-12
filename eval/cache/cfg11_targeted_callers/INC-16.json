@@ -1,0 +1,68 @@
+{
+  "case_id": "INC-16",
+  "pr_number": 1170,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg11_targeted_callers",
+  "findings": [
+    {
+      "explanation": "`componentDidUpdate` is an `async` method with no `prevProps` or `prevState` guard, and it calls `this.lookDownloadingLang()` whenever `this.props.downloadingLang` has `isdownloading && isUpdated`. Inside `lookDownloadingLang()`, if the TTS engine or language check fails (`!ttsEnginesNames.includes(engineName)` or `ttsEngine.name !== engineName || !localLangs.includes(selectedLang)`), the method calls `this.setState({ downloadLangLoading: false })` and `this.setState({ downloadingLangError: ... })` without clearing `isdownloading` or `isUpdated` in Redux. Each `setState` triggers another render and `componentDidUpdate` call with `isdownloading && isUpdated` still `true`, causing an infinite re-render loop (`Maximum update depth exceeded`) that crashes/freezes the Language settings view before the user can dismiss the error dialog. Additionally, in the success branch, `this.setState({ downloadLangLoading: false })` runs before `await setDownloadingLang({ isdownloading: false })`, which can trigger an intermediate re-render and invoke `lookDownloadingLang()` twice.",
+      "file": "src/components/Settings/Language/Language.container.js",
+      "line_hint": "componentDidUpdate (L106-L111), lookDownloadingLang (L424-L468)",
+      "severity": "major",
+      "suggested_fix": "Guard `componentDidUpdate` with a `prevProps` comparison (or track an in-flight/handled flag) and clear/reset `downloadingLang` (e.g., `isUpdated: false` or `isdownloading: false` when appropriate, or handle the error dialog dismissal cleanly) so `lookDownloadingLang()` is not re-entered on local state updates. On the success path, dispatch `setDownloadingLang({ isdownloading: false })` before updating component state.",
+      "title": "Infinite re-render loop in LanguageContainer.componentDidUpdate when download verification fails",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "User starts a language download that fails engine or local-lang verification (downloadingLang has isdownloading: true, isUpdated: true) -> SpeechProvider.componentDidMount sets isUpdated: true -> LanguageContainer.componentDidUpdate (no prevProps/prevState guard) calls await this.lookDownloadingLang() -> lookDownloadingLang() calls this.setState({ downloadLangLoading: false }) and this.setState({ downloadingLangError: ... }) without clearing isdownloading or isUpdated in Redux -> setState triggers re-render -> componentDidUpdate runs again with isdownloading && isUpdated still true -> infinite re-render loop crashing/freezing the Language settings view. Also in the success branch, setState({ downloadLangLoading: false }) runs before await setDownloadingLang({ isdownloading: false }).",
+      "_triage_reason": "Confirmed in Language.container.js diff: componentDidUpdate lacks any prevProps/prevState guard and lookDownloadingLang mutates local component state on error without resetting Redux downloadingLang.isdownloading/isUpdated, causing an unbounded render loop."
+    },
+    {
+      "explanation": "In `SpeechProvider.componentDidMount`, `forceChangeVoice = true` is set unconditionally inside `if (ttsEngine && ttsEngine.name)` whenever `setTtsEngine(ttsEnginesName)` succeeds\u2014even when `downloadingLang.isdownloading` is `false` and the TTS engine did not change. Inside `updateLangSpeechStatus(voices, forceChangeVoice)` (`src/providers/SpeechProvider/SpeechProvider.actions.js`), `voiceURI` is initialized to `''` before checking `uris.includes(voiceURI)` (which is always `false`), so `forceChangeVoice = true` causes `dispatch(changeVoice(getVoiceURI(lang, voices), lang))` to run on every app startup, overwriting the user's persisted voice selection (`speech.options.voiceURI`) with the default voice. Furthermore, gating this block on `if (ttsEngine && ttsEngine.name)` skips calling `setTtsEngine(downloadingLang.engineName)` when the user has not previously set `ttsEngine.name` (e.g., `ttsEngine` is `{}`), preventing first-time TTS engine switches during language download.",
+      "file": "src/providers/SpeechProvider/SpeechProvider.container.js",
+      "line_hint": "componentDidMount (L44-L63)",
+      "severity": "major",
+      "suggested_fix": "Compute `const targetEngineName = downloadingLang?.isdownloading && downloadingLang.engineName ? downloadingLang.engineName : ttsEngine?.name;` and run `setTtsEngine(targetEngineName)` whenever `targetEngineName` is truthy. Set `forceChangeVoice = true` only when the engine actually changed (e.g., `downloadingLang?.isdownloading && downloadingLang.engineName && downloadingLang.engineName !== ttsEngine?.name`).",
+      "title": "SpeechProvider resets user's chosen voice on every startup and skips engine switch when ttsEngine.name is unset",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "1) User has a persisted speech.ttsEngine.name and custom speech.options.voiceURI, with downloadingLang.isdownloading === false -> on app startup, SpeechProvider.componentDidMount enters if (ttsEngine && ttsEngine.name), calls setTtsEngine(ttsEnginesName), and unconditionally sets forceChangeVoice = true -> updateLangSpeechStatus(voices, true) enters the changeVoice branch where voiceURI is initialized to '' (uris.includes('') is false) -> dispatches changeVoice(getVoiceURI(lang, voices), lang), overwriting the user's chosen voice on every startup. 2) User has unset ttsEngine ({} or no ttsEngine.name) and starts a language download -> if (ttsEngine && ttsEngine.name) is false -> setTtsEngine(downloadingLang.engineName) is skipped completely.",
+      "_triage_reason": "Confirmed in SpeechProvider.container.js and SpeechProvider.actions.js diffs: forceChangeVoice = true is set unconditionally whenever ttsEngine.name is truthy and setTtsEngine succeeds, resetting persisted voiceURI every launch; gating the block on ttsEngine && ttsEngine.name also skips switching to downloadingLang.engineName when ttsEngine.name is unset."
+    },
+    {
+      "explanation": "`setTtsEngine` removed the check against `tts.getTtsEngines()` and the fallback to `tts.getTtsDefaultEngine().name`, and it dispatches `receiveTtsEngine(ttsEngineName)` before verifying `if (!voices.length)`. If a persisted `ttsEngine.name` was later uninstalled on Android, or if `downloadingLang.engineName` is unavailable (e.g., the user cancelled the Play Store install and returned to the app), `setTtsEngine` overwrites `state.speech.ttsEngine` with the unavailable/empty engine name before throwing, and subsequent startups have no fallback to the system default TTS engine.",
+      "file": "src/providers/SpeechProvider/SpeechProvider.actions.js",
+      "line_hint": "setTtsEngine (L61-L75)",
+      "severity": "major",
+      "suggested_fix": "Verify that the requested engine is present in `tts.getTtsEngines()` (falling back to `tts.getTtsDefaultEngine().name` when appropriate, or only persisting `receiveTtsEngine` after confirming `voices && voices.length > 0`).",
+      "title": "setTtsEngine drops default-engine fallback and persists unavailable TTS engine before validating voices",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "Persisted speech.ttsEngine.name is uninstalled on Android or downloadingLang.engineName is unavailable (e.g., user cancelled Play Store install) -> SpeechProvider.componentDidMount or Language.component.js calls setTtsEngine(ttsEngineName) -> setTtsEngine no longer checks tts.getTtsEngines() or falls back to tts.getTtsDefaultEngine().name, calls tts.setTtsEngine(ttsEngineName), and dispatches receiveTtsEngine(ttsEngineName) before checking if (!voices.length) -> state.speech.ttsEngine is overwritten/persisted with the unavailable engine even when setTtsEngine throws, and subsequent app startups keep failing to load that engine with no fallback to the default TTS engine.",
+      "_triage_reason": "Confirmed in SpeechProvider.actions.js diff: setTtsEngine removed the getTtsEngines() availability check and getTtsDefaultEngine().name fallback, and dispatches receiveTtsEngine(ttsEngineName) prior to validating !voices.length."
+    },
+    {
+      "explanation": "Removing `blacklist: ['language']` from the root persist config and removing `persistReducer(languagePersistConfig, languageProviderReducer)` moves the `language` slice from `persist:language` into `persist:root` without migrating existing persisted data. For upgrading users, `persist:root` does not contain a `language` key, so `state.language` falls back to `initialState` (`DEFAULT_LANG`, `downloadingLang: { isdownloading: false }`), silently resetting the user's previously selected AAC language and discarding any in-progress `downloadingLang` state.",
+      "file": "src/reducers.js",
+      "line_hint": "config / createReducer (L12-L21)",
+      "severity": "major",
+      "suggested_fix": "Add a migration (or `getStoredState` / rehydration migration from `persist:language`) so existing users retain their persisted `language.lang`, `language.dir`, and `downloadingLang` state when upgrading.",
+      "title": "Removing persist:language without migration resets existing users' saved language on upgrade",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "Upgrading user has their selected AAC language stored in localStorage under persist:language -> PR removes blacklist: ['language'] from root persist config and removes persistReducer(languagePersistConfig, languageProviderReducer) in src/reducers.js without adding a migration -> redux-persist rehydrates state.language from persist:root (which lacks a language key) -> state.language falls back to initialState (DEFAULT_LANG, downloadingLang: { isdownloading: false }), resetting the user's saved language on upgrade.",
+      "_triage_reason": "Confirmed in src/reducers.js diff: moving the language slice from persist:language into persist:root without migrating existing persisted state silently resets upgrading users' saved language settings."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 32863,
+    "est_output_tokens_flash": 2475,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "posthoc_dropped_fps": 0
+  }
+}

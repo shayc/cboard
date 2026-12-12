@@ -1,0 +1,19 @@
+{
+  "case_id": "CTRL-01",
+  "pr_number": 2458,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg12_skeptic_pass",
+  "findings": [],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 0,
+    "est_output_tokens_flash": 0,
+    "est_input_tokens_pro": 9343,
+    "est_output_tokens_pro": 4,
+    "high_risk_escalated": true
+  },
+  "trace": {
+    "seeded_from": "cfg10_core_pro"
+  }
+}

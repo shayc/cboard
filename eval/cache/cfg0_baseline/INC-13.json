@@ -1,0 +1,42 @@
+{
+  "case_id": "INC-13",
+  "pr_number": 1883,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg0_baseline",
+  "findings": [
+    {
+      "explanation": "In the base commit, `BoardContainer.translateBoard` (`src/components/Board/Board.container.js`) resolved localized names/labels with two key invariants:\n1. For boards, `board.nameKey` was translated not only when `!board.name`, but also when `board.name === nameFromKey && intl.messages[board.nameKey]` (where `nameFromKey` is the last segment of `board.nameKey`), so default/shipped boards that store both `name` and `nameKey` still display translated titles.\n2. For tiles, `tile.labelKey && intl.messages[tile.labelKey]` took precedence over `tile.label`.\n\nThe new helpers in `src/helpers.js` check `if (name) return name;` and `if (label) return label;` first. Any board with a fallback `name` matching the key suffix alongside `nameKey`, or any tile with a `label` alongside `labelKey`, will return the untranslated `name`/`label` instead of resolving `nameKey`/`labelKey` via `intl.formatMessage`. This regresses localization for shipped languages in `EditToolbar`, `Board`, and `BoardContainer.handleTileClick`.",
+      "file": "src/helpers.js",
+      "line_hint": "resolveBoardName, resolveTileLabel (lines 51-65)",
+      "severity": "major",
+      "suggested_fix": "Restore the precedence from `translateBoard`:\n- In `resolveBoardName({ name, nameKey }, intl)`: compute `const nameFromKey = nameKey ? nameKey.split('.').pop() : null;` and if `nameKey && (!name || nameFromKey === name) && intl?.messages?.[nameKey]`, return `intl.formatMessage({ id: nameKey })`; otherwise return `name || ''`.\n- In `resolveTileLabel({ label, labelKey }, intl)`: check `if (labelKey && intl?.messages?.[labelKey]) return intl.formatMessage({ id: labelKey });` before falling back to `label || ''`.",
+      "title": "resolveBoardName and resolveTileLabel invert precedence and break translation when fallback name/label is present"
+    },
+    {
+      "explanation": "Previously, `BoardContainer.translateBoard` filtered out falsy entries via `board.tiles.filter(tile => (tile ? true : false))` before storing `translatedBoard` and passing it to `<Board>`. After removing `translatedBoard`, `BoardContainer` passes the raw `this.props.board` directly to `<Board>`, and `Board.component.js` (`renderTiles` and `renderTileFixedBoard`) passes each element directly into `resolveTileLabel(tileToRender, this.props.intl)`. Because `resolveTileLabel` immediately destructures `{ label, labelKey }` from its first argument, any `null` or `undefined` tile in `board.tiles` will throw `TypeError: Cannot destructure property 'label' of 'undefined' as it is null` during render and crash the board to a blank screen.",
+      "file": "src/components/Board/Board.component.js",
+      "line_hint": "renderTiles (lines 203-207), renderTileFixedBoard (lines 245-249)",
+      "severity": "critical",
+      "suggested_fix": "Filter out falsy tiles in `renderTiles` (e.g., `tiles.filter(Boolean).map(...)`), guard `if (!tileToRender) return null;` in `renderTileFixedBoard`, and guard against null/undefined objects in `resolveTileLabel` and `resolveBoardName` in `src/helpers.js`.",
+      "title": "Removed falsy-tile filtering causes crash when board.tiles contains null/undefined entries"
+    },
+    {
+      "explanation": "Previously, `Board` received `this.state.translatedBoard`, where `board.name` was always populated by `translateBoard` even if the underlying board only defined `nameKey`. Now `Board` receives the raw `board` prop, where `board.name` can be `undefined`. While `EditToolbar.component.js` was updated to use `resolveBoardName(board, intl)`, `Board.component.js` was not: `handleBoardTitleClick` still sets `titleDialogValue: this.props.board.name` (which becomes `undefined`), opening an empty title input instead of the current translated board name, and `handleBoardTitleSubmit` evaluates `this.state.titleDialogValue.length`, which throws `TypeError: Cannot read properties of undefined (reading 'length')` if submitted without typing. `handleBoardTitleClose` also still uses `this.props.board.name || this.props.board.id || ''`.",
+      "file": "src/components/Board/Board.component.js",
+      "line_hint": "handleBoardTitleClick (lines 164-172), handleBoardTitleSubmit (lines 179-186), handleBoardTitleClose (lines 188-193)",
+      "severity": "major",
+      "suggested_fix": "Update `handleBoardTitleClick` and `handleBoardTitleClose` in `src/components/Board/Board.component.js` to initialize `titleDialogValue` using `resolveBoardName(this.props.board, this.props.intl) || this.props.board.id || ''`, and guard `if (this.state.titleDialogValue && this.state.titleDialogValue.length)` in `handleBoardTitleSubmit`.",
+      "title": "Board title edit dialog reads raw board.name instead of resolveBoardName, causing empty value and submit crash on nameKey-only boards"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 11697,
+    "est_output_tokens_flash": 1171,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

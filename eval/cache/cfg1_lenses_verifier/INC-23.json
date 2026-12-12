@@ -1,0 +1,93 @@
+{
+  "case_id": "INC-23",
+  "pr_number": 1042,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "In `pasteBoardsRecursively`, child folder tiles are processed via `newBoard.tiles.forEach(async tile => { ... this.pasteBoardsRecursively(tile, newBoard.id); })`. Because `.forEach` ignores async callbacks and the recursive call is not `await`ed: (1) `await this.pasteBoardsRecursively(newTile, board.id)` in `handlePasteTiles` resolves before nested boards finish pasting, prematurely showing `tilesPastedSuccessfully` and resetting `isSaving` to `false`; (2) errors in nested recursive calls bypass `handlePasteTiles`'s `try/catch` and become unhandled rejections; (3) sibling folder tiles inside the same board run concurrently against the same `parentBoardId`, each capturing the same `boards` snapshot from `this.props` and overwriting each other's `loadBoard` updates via `updateBoard` and `handleApiUpdates`, dropping sibling `loadBoard` links.",
+      "file": "src/components/Board/Board.container.js",
+      "line_hint": "handlePasteTiles / pasteBoardsRecursively (newBoard.tiles.forEach)",
+      "severity": "critical",
+      "suggested_fix": "Replace `newBoard.tiles.forEach(async tile => ...)` with a sequential `for (const tile of newBoard.tiles || [])` loop using `await this.pasteBoardsRecursively(tile, newBoard.id);`, and re-read `this.props.boards` (or pass/update the parent board state explicitly) after async boundaries rather than reusing a stale destructured `boards` variable.",
+      "title": "Unawaited async recursion in forEach causes race conditions, lost board links, and unhandled rejections"
+    },
+    {
+      "explanation": "`pasteBoardsRecursively` recursively clones every board referenced by `tile.loadBoard` without tracking visited board IDs, and `newBoard.tiles` retains the original `tile.loadBoard` values. In boards where a subfolder links back to an ancestor board or itself (navigation loops), `boards.find(b => b.id === tile.loadBoard)` keeps matching the original boards and triggers infinite recursion, continuously dispatching `createBoard` and `createApiBoard` until the app freezes or runs out of memory.",
+      "file": "src/components/Board/Board.container.js",
+      "line_hint": "pasteBoardsRecursively",
+      "severity": "critical",
+      "suggested_fix": "Pass a `visitedBoards` map (`sourceBoardId -> clonedBoardId`) through `pasteBoardsRecursively`. If `visitedBoards.has(folderTile.loadBoard)` before cloning, update the parent tile's `loadBoard` to the already-cloned board ID and return without recursing.",
+      "title": "Missing cycle guard in pasteBoardsRecursively causes infinite board creation loop"
+    },
+    {
+      "explanation": "Moving `creadBoards[i].tiles[j].loadBoard = action.board.id` inside `if (creadBoards[i].id.length > 14 && creadBoards[i].hasOwnProperty('email'))` skips updating `loadBoard` whenever the parent board is a local `shortid` board (`id.length <= 14`), a default board, or lacks an `email` property. Because `CREATE_API_BOARD_SUCCESS` replaces the newly created child board's temporary `shortid` (`action.boardId`) with the server ID (`action.board.id`), any tile on a local/default parent board retains the stale `shortid` in `loadBoard`, creating a dangling reference (`boardMissed` error when tapped). Additionally, removing `!creadBoards[i].isPublic` from the `markToUpdate` condition causes public boards to be flagged for update.",
+      "file": "src/components/Board/Board.reducer.js",
+      "line_hint": "boardReducer (case CREATE_API_BOARD_SUCCESS, lines 296-315)",
+      "severity": "critical",
+      "suggested_fix": "Update `creadBoards[i].tiles[j].loadBoard = action.board.id` for all boards matching `tiles[j].loadBoard === action.boardId`, regardless of `id.length` or `email`, and restore `!creadBoards[i].isPublic` in the condition for setting `markToUpdate = true`.",
+      "title": "CREATE_API_BOARD_SUCCESS leaves dangling loadBoard references on local/default parent boards"
+    },
+    {
+      "explanation": "In `pasteBoardsRecursively`, `let newBoard = { ...boards.find(b => b.id === folderTile.loadBoard), ... }` spreads `undefined` if the target board is missing from `boards`, leaving `newBoard.tiles` as `undefined` and throwing `TypeError` at `newBoard.tiles.forEach(...)` after `createTile` and `createBoard` have already mutated local state. Additionally, `boards` is destructured from `this.props` at the start of `pasteBoardsRecursively` before `createBoard` / `await createApiBoard`, and `parentBoard = boards.find(b => b.id === parentBoardId)` is dereferenced at `parentBoard.tiles.map(...)` without checking whether `parentBoard` or `parentBoard.tiles` exists.",
+      "file": "src/components/Board/Board.container.js",
+      "line_hint": "pasteBoardsRecursively",
+      "severity": "major",
+      "suggested_fix": "Look up `const sourceBoard = this.props.boards.find(b => b.id === folderTile.loadBoard);` before creating the tile or board and return early if `!sourceBoard`. Re-read `this.props.boards` when resolving `parentBoard`, and guard `if (!parentBoard || !Array.isArray(parentBoard.tiles))` and `Array.isArray(newBoard.tiles)` before iterating.",
+      "title": "Null/undefined dereferences in pasteBoardsRecursively when source or parent board is missing"
+    },
+    {
+      "explanation": "In `pasteBoardsRecursively`, the `try/catch` blocks around `await createApiBoard(...)` and `await this.handleApiUpdates(...)` catch errors and only log `console.error(err.message)` without rethrowing, causing `handlePasteTiles` to always show `tilesPastedSuccessfully` even when cloud persistence fails. In addition, unlike `handleAddTileEditorSubmit`, `pasteBoardsRecursively` calls `createBoard(newBoard)` without calling `addBoardCommunicator(newBoard.id)`, leaving cloned boards unregistered in the active communicator.",
+      "file": "src/components/Board/Board.container.js",
+      "line_hint": "pasteBoardsRecursively",
+      "severity": "major",
+      "suggested_fix": "Call `addBoardCommunicator(newBoard.id)` when creating cloned boards in `pasteBoardsRecursively`, and rethrow API errors (or propagate failure state) so `handlePasteTiles` displays `tilesPastedError` when cloud persistence fails.",
+      "title": "pasteBoardsRecursively swallows API errors and omits communicator registration"
+    },
+    {
+      "explanation": "`board.tiles` can contain `null` or `undefined` slots (as guarded in `handleLayoutChange` and `Board.reducer.js`). However, `selectedTiles()` filters `this.props.board.tiles` with `tile.id === selectedTileId` without checking `if (!tile)`, throwing a `TypeError` when copying on a board with empty/null tile slots; furthermore, if a `selectedTileId` is not found, `filter(...)[0]` places `undefined` into `copiedTiles`, which later crashes `handlePasteTiles` at `if (tile.loadBoard)`. Similarly, the updated `handleApiUpdates` check runs `board.tiles.find(t => t.id === tile.id)` without guarding `t`, crashing when adding/pasting a non-board tile onto a board with empty/null slots.",
+      "file": "src/components/Board/Board.container.js",
+      "line_hint": "selectedTiles, handlePasteTiles, and handleApiUpdates",
+      "severity": "major",
+      "suggested_fix": "Guard against nullish entries and missing tiles: use `.map(id => this.props.board.tiles.find(tile => tile && tile.id === id)).filter(Boolean)` in `selectedTiles()`, and guard `t => t && t.id === tile.id` in `handleApiUpdates`.",
+      "title": "Null/undefined tile entries crash selectedTiles, handlePasteTiles, and handleApiUpdates"
+    },
+    {
+      "explanation": "`handlePasteTiles` sets `isSaving: true` while performing async tile and board creation, but it has no single-flight guard checking `this.state.isSaving`, and `EditToolbar`'s Paste `IconButton` only checks `disabled={!copiedTiles.length}` without checking `isSaving`. Clicking Paste repeatedly while an async paste is in progress starts overlapping `handlePasteTiles` runs that duplicate tiles/boards and race on `board.tiles` and API updates.",
+      "file": "src/components/Board/Board.container.js",
+      "line_hint": "handlePasteTiles and src/components/Board/EditToolbar/EditToolbar.component.js (Paste IconButton)",
+      "severity": "major",
+      "suggested_fix": "Add an early return `if (this.state.isSaving) return;` at the start of `handlePasteTiles` and disable the Paste `IconButton` in `EditToolbar.component.js` when saving (`disabled={!copiedTiles.length || isSaving}`).",
+      "title": "Missing single-flight guard and Paste button not disabled during isSaving"
+    },
+    {
+      "explanation": "`copiedTiles` is declared as an optional prop (`PropTypes.arrayOf(PropTypes.object)`) on both `Board` and `EditToolbar`, and neither `Board.defaultProps` nor `EditToolbar`'s parameter destructuring / `defaultProps` provides a default empty array `[]`. In `EditToolbar`, `disabled={!copiedTiles.length}` unconditionally accesses `.length` when `isSelecting` is true, so rendering `Board` or `EditToolbar` without passing `copiedTiles` throws `TypeError` when entering selection mode.",
+      "file": "src/components/Board/EditToolbar/EditToolbar.component.js",
+      "line_hint": "EditToolbar (disabled={!copiedTiles.length}) and Board.component.js (defaultProps)",
+      "severity": "major",
+      "suggested_fix": "Provide a default value `copiedTiles = []` in `EditToolbar`'s parameter destructuring (or `EditToolbar.defaultProps`) and add `copiedTiles: []` to `Board.defaultProps` in `src/components/Board/Board.component.js`.",
+      "title": "Missing default value for optional copiedTiles prop causes crash when undefined"
+    },
+    {
+      "explanation": "`EditToolbar.component.js` passes `className=\"EditToolbar__SelectedCounter\"` to `<SelectedCounter>`, but `EditToolbar.css` adds an unscoped `.SelectedCounter { display: none; }` rule inside `@media (max-width: 480px)`. Because it is unscoped, it hides `.SelectedCounter` anywhere in the application on mobile viewports (`<= 480px`), and `display: none` removes the selected item count from both the visual layout and the accessibility tree for screen-reader users on mobile.",
+      "file": "src/components/Board/EditToolbar/EditToolbar.css",
+      "line_hint": "@media (max-width: 480px) .SelectedCounter (lines 65-67)",
+      "severity": "minor",
+      "suggested_fix": "Scope the selector to `.EditToolbar .EditToolbar__SelectedCounter` if it is only meant to be hidden visually in the toolbar, and avoid `display: none` (e.g., use visually-hidden styling or an `aria-label`) if screen-reader users still need the selected count on small viewports.",
+      "title": "Unscoped .SelectedCounter { display: none; } hides selection count globally and from screen readers on mobile"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 61499,
+    "est_output_tokens_flash": 6288,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 13,
+    "post_verifier_count": 9
+  }
+}

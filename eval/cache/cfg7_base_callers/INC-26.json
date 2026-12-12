@@ -1,0 +1,29 @@
+{
+  "case_id": "INC-26",
+  "pr_number": 2152,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg7_base_callers",
+  "findings": [
+    {
+      "explanation": "`SymbolSearch.messages.js` removes `skinToneOptionsTitle`, `skinToneOptionsDesc`, `hairColorOptionsTitle`, and `hairColorOptionsDesc` (and removes their keys from `src/translations/src/cboard.json`), but `src/components/Board/SymbolSearch/SymbolSearchTour.component.js` still imports `messages` from `./SymbolSearch.messages` and renders `<FormattedMessage {...messages.skinToneOptionsTitle} />` (line 58), `<FormattedMessage {...messages.skinToneOptionsDesc} />` (line 61), `<FormattedMessage {...messages.hairColorOptionsTitle} />` (line 72), and `<FormattedMessage {...messages.hairColorOptionsDesc} />` (line 75). Because those properties are now `undefined`, `FormattedMessage` receives no `id` prop, causing `react-intl` to throw during render (`[React Intl] An \\`id\\` must be provided to format a message`) and crash the component tree whenever `SymbolSearch` is opened with `isSymbolSearchTourEnabled` enabled.",
+      "file": "src/components/Board/SymbolSearch/SymbolSearch.messages.js",
+      "line_hint": "lines 41-58 (removed messages still used in SymbolSearchTour.component.js lines 58, 61, 72, 75)",
+      "severity": "critical",
+      "suggested_fix": "Restore `skinToneOptionsTitle`, `skinToneOptionsDesc`, `hairColorOptionsTitle`, and `hairColorOptionsDesc` in `src/components/Board/SymbolSearch/SymbolSearch.messages.js` and `src/translations/src/cboard.json` (updating `skinToneOptionsDesc` to mention both ARASAAC and Cboard Symbols as described in the PR summary), or update `SymbolSearchTour.component.js` to remove/replace those tour steps consistently.",
+      "title": "Deleted message keys in SymbolSearch.messages.js crash SymbolSearchTour",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR deletes `skinToneOptionsTitle`, `skinToneOptionsDesc`, `hairColorOptionsTitle`, and `hairColorOptionsDesc` from `SymbolSearch.messages.js` and `src/translations/src/cboard.json`, while `SymbolSearchTour.component.js` (untouched by the PR) still spreads `messages.skinToneOptionsTitle`, `messages.skinToneOptionsDesc`, `messages.hairColorOptionsTitle`, and `messages.hairColorOptionsDesc` into `<FormattedMessage>`. Spreading `undefined` omits the required `id` prop and causes `react-intl` to throw a runtime error during render, crashing `SymbolSearchTour`. This is a functional/runtime crash directly introduced by the PR's deletions."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 27445,
+    "est_output_tokens_flash": 605,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

@@ -1,0 +1,68 @@
+{
+  "case_id": "INC-23",
+  "pr_number": 1042,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [
+    {
+      "category": "bug",
+      "explanation": "In `pasteBoardsRecursively`, `newBoard.tiles.forEach(async tile => ...)` fires recursive calls without `await`ing them (`Array.prototype.forEach` ignores async return values, and the recursive `this.pasteBoardsRecursively(tile, newBoard.id)` call itself is not awaited). This causes three defects:\n1. **Lost updates on sibling subfolders**: All recursive calls for a board capture `boards` from `this.props` before any sibling finishes, then call `updateBoard(boardData)` and `handleApiUpdates` with `parentBoard.tiles` derived from that stale snapshot, overwriting each other's updated `loadBoard` IDs.\n2. **Premature completion and unhandled rejections**: `handlePasteTiles` clears `isSaving` and displays `tilesPastedSuccessfully` before nested boards finish pasting/uploading, and errors in nested calls escape the `try/catch`.\n3. **Missing null/undefined guard on source board**: `boards.find(b => b.id === folderTile.loadBoard)` is spread directly into `newBoard` without checking whether the source board exists; if missing, `newBoard.tiles` is `undefined` and `newBoard.tiles.forEach(...)` throws a `TypeError`. Additionally, `parentBoard` from `boards.find(b => b.id === parentBoardId)` is dereferenced (`parentBoard.tiles.map`) without checking if `parentBoard` exists.",
+      "file": "src/components/Board/Board.container.js",
+      "line_hint": "pasteBoardsRecursively (lines 1384-1467)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Replace `newBoard.tiles.forEach(async ...)` with a sequential `for (const tile of newBoard.tiles || [])` loop using `await this.pasteBoardsRecursively(tile, newBoard.id)`, guard against missing `sourceBoard` / `parentBoard`, and track/return updated board state (or read latest state) rather than relying on a stale `boards` destructured from `this.props` across concurrent updates.",
+      "title": "Unawaited async recursion and stale boards snapshot in pasteBoardsRecursively cause lost updates and crashes"
+    },
+    {
+      "category": "bug",
+      "explanation": "`pasteBoardsRecursively` recursively copies every child board referenced by `tile.loadBoard` without tracking already-visited/copied board IDs. If a copied folder board (or any descendant board) contains a tile whose `loadBoard` points back to itself or an ancestor board, `pasteBoardsRecursively` enters unbounded recursion, repeatedly creating boards and firing `createApiBoard`/`handleApiUpdates` requests until the app hangs or crashes.",
+      "file": "src/components/Board/Board.container.js",
+      "line_hint": "pasteBoardsRecursively (lines 1456-1465)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Pass a `visited` map (mapping original `boardId` -> newly created `boardId`) through `pasteBoardsRecursively`. If `folderTile.loadBoard` is already in the map, reuse the mapped board ID instead of creating another copy and recursing.",
+      "title": "Infinite recursion when pasting folder tiles with circular board links"
+    },
+    {
+      "category": "bug",
+      "explanation": "In `CREATE_API_BOARD_SUCCESS`, `creadBoards[i].tiles[j].loadBoard = action.board.id` was moved inside `if (creadBoards[i].id.length > 14 && creadBoards[i].hasOwnProperty('email'))` (and `!creadBoards[i].isPublic` was removed). When a child board is created on the API and its temporary `shortid` (`action.boardId`) is replaced by the server ID (`action.board.id`), any parent board with `id.length <= 14` (e.g., newly created local boards) or without `email` will no longer have its tile's `loadBoard` updated to `action.board.id`, leaving a broken folder link. Removing `!creadBoards[i].isPublic` also causes public boards with `id.length > 14` and `email` to be marked `markToUpdate = true`.",
+      "file": "src/components/Board/Board.reducer.js",
+      "line_hint": "CREATE_API_BOARD_SUCCESS (lines 296-315)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Always update `creadBoards[i].tiles[j].loadBoard = action.board.id` when `tiles[j] != null && tiles[j].loadBoard === action.boardId`, and keep `!creadBoards[i].isPublic && creadBoards[i].id.length > 14 && creadBoards[i].hasOwnProperty('email')` guarding only `creadBoards[i].markToUpdate = true`.",
+      "title": "CREATE_API_BOARD_SUCCESS skips updating loadBoard on local parent boards"
+    },
+    {
+      "category": "bug",
+      "explanation": "`selectedTiles` calls `this.props.board.tiles.filter(tile => tile.id === selectedTileId)` and the updated `handleApiUpdates` calls `board.tiles.find(t => t.id === tile.id)` without checking if each tile entry is truthy. On boards that contain `null` or `undefined` slots in `board.tiles` (such as fixed boards, which are guarded elsewhere in `handleLayoutChange` and `pasteBoardsRecursively`), accessing `.id` throws `TypeError: Cannot read property 'id' of null`.",
+      "file": "src/components/Board/Board.container.js",
+      "line_hint": "selectedTiles (lines 1469-1479) and handleApiUpdates (lines 1025-1027)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Guard against nullish entries: `tile && tile.id === selectedTileId` in `selectedTiles` (and filter out undefined results), and `t && t.id === tile.id` in `handleApiUpdates`.",
+      "title": "Missing nullish tile checks in selectedTiles and handleApiUpdates crash on boards with empty slots"
+    },
+    {
+      "category": "bug",
+      "explanation": "`EditToolbar` reads `copiedTiles.length` for `disabled={!copiedTiles.length}`, but neither `EditToolbar` nor `Board.defaultProps` defines a default `[]` for `copiedTiles`. Any caller or unit test rendering `EditToolbar` or `Board` without passing `copiedTiles` will throw `TypeError: Cannot read property 'length' of undefined`.",
+      "file": "src/components/Board/EditToolbar/EditToolbar.component.js",
+      "line_hint": "EditToolbar (line 188) and Board.component.js defaultProps (line 99)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Default `copiedTiles = []` in `EditToolbar`'s parameter destructuring (and/or `EditToolbar.defaultProps` and `Board.defaultProps`), or guard with `!(copiedTiles && copiedTiles.length)`.",
+      "title": "EditToolbar crashes when copiedTiles prop is omitted"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 14365,
+    "est_output_tokens_flash": 1531,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

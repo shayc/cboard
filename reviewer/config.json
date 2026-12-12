@@ -1,0 +1,33 @@
+{
+  "config_id": "cfg10_core_pro",
+  "description": "Winning Cboard PR reviewer configuration selected via eval-driven tuning (21/24 = 87.5% critical recall, 17/20 = 85.0% major recall, 0.76 blocking/PR on controls with 89.5% real & worth acting on).",
+  "mode": "single_pass_with_posthoc_verify_triage",
+  "use_review_md": true,
+  "posthoc_verify_triage": true,
+  "include_callers": false,
+  "sibling_hunt": false,
+  "require_inline_counterexample": false,
+  "delta_review_after_round_1": true,
+  "default_provider": "gemini",
+  "default_model": "gemini-2.5-flash",
+  "triage_model_by_provider": {
+    "gemini": "gemini-2.5-flash",
+    "anthropic": "claude-sonnet-4-20250514",
+    "openai": "gpt-4.1-mini"
+  },
+  "core_escalation_enabled": true,
+  "core_escalation_paths": [
+    "src/providers/SpeechProvider/tts.js",
+    "src/components/Board/Board.actions.js",
+    "src/components/Board/Board.reducer.js"
+  ],
+  "core_escalation_model_by_provider": {
+    "gemini": "gemini-2.5-pro",
+    "anthropic": "claude-sonnet-4-20250514",
+    "openai": "gpt-4.1"
+  },
+  "blocking_filter": {
+    "category": "bug",
+    "scope": "introduced_by_pr"
+  }
+}

@@ -1,0 +1,57 @@
+{
+  "case_id": "INC-17",
+  "pr_number": 1591,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg12_skeptic_pass",
+  "findings": [
+    {
+      "explanation": "At module load time (`let synth = window.speechSynthesis;` on line 14), `window.speechSynthesis` can be `undefined` (such as in Cordova Android before `deviceready` fires or when speech synthesis is unavailable).\n\n1. In `getTtsEngines()`, the PR checks `if (synth === undefined) { synth = window.speechSynthesis; }` and then immediately executes `synth.getEngines() || {}`. The `|| {}` fallback only applies to the return value of `getEngines()`, not to `synth` itself. If `window.speechSynthesis` is still `undefined`, or lacks the Cordova `getEngines` method (e.g., standard WebView/browser `SpeechSynthesis`), `synth.getEngines()` throws a `TypeError` instead of returning `[]`.\n2. In `getTtsDefaultEngine()`, the PR does not refresh `synth = window.speechSynthesis` at all when `synth === undefined` and calls `synth.getDefaultEngine() || {}` directly. If `getTtsDefaultEngine()` runs before `synth` has been refreshed by another method, or when `window.speechSynthesis` / `getDefaultEngine` is unavailable, `synth.getDefaultEngine()` throws a `TypeError`.",
+      "file": "src/providers/SpeechProvider/tts.js",
+      "line_hint": "getTtsEngines (lines 170-179) and getTtsDefaultEngine (lines 181-188)",
+      "severity": "major",
+      "suggested_fix": "Refresh `synth` when undefined/falsy in both methods and verify `synth` and the target method exist before calling them:\n\n```js\n  getTtsEngines() {\n    if (!isAndroid()) {\n      return [];\n    }\n    if (!synth) {\n      synth = window.speechSynthesis;\n    }\n    if (!synth || typeof synth.getEngines !== 'function') {\n      return [];\n    }\n    const ttsEngs = synth.getEngines() || {};\n    return ttsEngs._list || [];\n  },\n  //Use getTTsDefaultEngine only in Android\n  getTtsDefaultEngine() {\n    if (!isAndroid()) {\n      return;\n    }\n    if (!synth) {\n      synth = window.speechSynthesis;\n    }\n    if (!synth || typeof synth.getDefaultEngine !== 'function') {\n      return {};\n    }\n    const ttsDefaultEng = synth.getDefaultEngine() || {};\n    return ttsDefaultEng;\n  },\n```",
+      "title": "getTtsEngines and getTtsDefaultEngine still throw TypeError when synth is undefined",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "In src/providers/SpeechProvider/tts.js: line 14 initializes `let synth = window.speechSynthesis;` at module load (which is `undefined` before Cordova `deviceready` or when SpeechSynthesis is unavailable). (1) In `getTtsEngines()` (lines 173-177), `if (synth === undefined) { synth = window.speechSynthesis; }` is followed immediately by `const ttsEngs = synth.getEngines() || {};`\u2014if `window.speechSynthesis` is still `undefined` or lacks `getEngines`, `synth.getEngines()` throws a `TypeError`. (2) In `getTtsDefaultEngine()` (lines 181-188), `synth` is neither refreshed nor checked for `undefined` or `typeof synth.getDefaultEngine === 'function'` before calling `synth.getDefaultEngine() || {}`, throwing a `TypeError`.",
+      "_triage_reason": "Both `getTtsEngines` and `getTtsDefaultEngine` were modified by the PR to guard against `synth === undefined`, but the added guards are incomplete (`|| {}` only wraps the return value, not `synth` or the method call, and `getTtsDefaultEngine` omits the `synth === undefined` refresh entirely), so calling either method when `window.speechSynthesis` is `undefined` or lacks Cordova TTS engine methods throws a `TypeError`."
+    },
+    {
+      "explanation": "In `onDialogAcepted`:\n\n1. When `continueOnline` is truthy, `this.handleSubmit(lang)` is called without `await` right before `navigator.app.exitApp()`. `handleSubmit` is an `async` method that dispatches `onLangChange` (which invokes `updateUserData()`), calls `this.initArasaacDB(selectedLang)` (async IndexedDB initialization), and awaits `API.updateSettings({ language: { lang: selectedLang } })`. Calling `navigator.app.exitApp()` synchronously kills the app before those async requests and DB operations can finish.\n2. `navigator.app.exitApp()` is also invoked synchronously right after `window.cordova.plugins.market.open(marketId)` without waiting for `market.open` to complete or handling errors, and without guarding `navigator.app`. This can terminate the app before the native Play Store intent is launched, or exit Cboard even when opening the market fails (for example, on Android devices without Google Play Store).",
+      "file": "src/components/Settings/Language/Language.container.js",
+      "line_hint": "onDialogAcepted (lines 196-211)",
+      "severity": "major",
+      "suggested_fix": "Make `onDialogAcepted` `async` and `await this.handleSubmit(lang)` when `continueOnline` is true before leaving the app. Only call `navigator.app?.exitApp?.()` inside `window.cordova.plugins.market.open`'s completion/success callback, and keep the app open and handle errors if opening the store fails.",
+      "title": "onDialogAcepted exits the app before async handleSubmit finishes and without awaiting market.open",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "In src/components/Settings/Language/Language.container.js `onDialogAcepted` (lines 196-211): (1) when `continueOnline` is true, `this.handleSubmit(lang)` (an `async` method that calls `onLangChange`/`updateUserData()`, `initArasaacDB()`, and `await API.updateSettings(...)`) is invoked without `await` right before `navigator.app.exitApp()`, terminating the app before async persistence and network calls complete; (2) `navigator.app.exitApp()` is called synchronously immediately after `window.cordova.plugins.market.open(marketId)` without waiting for a completion callback or guarding `navigator.app`, which can kill the app before the store intent launches or exit on `market.open` failure.",
+      "_triage_reason": "Verified directly in the diff for `onDialogAcepted`: `this.handleSubmit(lang)` is unawaited and `navigator.app.exitApp()` executes synchronously right after `window.cordova.plugins.market.open(marketId)`."
+    },
+    {
+      "explanation": "The new `action.isNewVoiceAvailable` logic in `CHANGE_LANG` has two gaps:\n\n1. In the `else` branch, `voiceURI` is recomputed when `state.options.lang.substring(0, 2) !== action.lang.substring(0, 2) || action.isNewVoiceAvailable`, while `options.lang` still only checks `state.options.lang.substring(0, 2) !== action.lang.substring(0, 2)`. When a user downloads and activates a new voice sharing the same 2-letter prefix as their current `options.lang` (for example, switching from `es-ES` to `es-MX`, or `en-US` to `en-GB`), `options.voiceURI` updates to the new locale's voice while `options.lang` remains on the old locale.\n2. In the `if (action.lang === 'sr-SP' || action.lang === 'sr-RS')` branch, `|| action.isNewVoiceAvailable` was omitted from the `voiceURI` condition (`state.options.lang !== language`). If `state.options.lang` is already `'sr-RS'`, downloading a new Serbian TTS voice leaves `options.voiceURI` unchanged instead of selecting the newly installed voice.",
+      "file": "src/providers/SpeechProvider/SpeechProvider.reducer.js",
+      "line_hint": "speechProviderReducer CHANGE_LANG (lines 104-137)",
+      "severity": "major",
+      "suggested_fix": "Update both branches of `CHANGE_LANG` so `action.isNewVoiceAvailable` updates `voiceURI` for Serbian too and keeps `options.lang` synchronized with `options.voiceURI`:\n\n```js\n      if (action.lang === 'sr-SP' || action.lang === 'sr-RS') {\n        const language = 'sr-RS';\n        return {\n          ...state,\n          options: {\n            ...state.options,\n            voiceURI:\n              state.options.lang !== language || action.isNewVoiceAvailable\n                ? getVoiceURI(language, state.voices)\n                : state.options.voiceURI,\n            lang: language\n          },\n          langs: ['sr-SP', 'sr-RS']\n        };\n      } else {\n        const isDifferentLangFamily =\n          state.options.lang.substring(0, 2) !== action.lang.substring(0, 2);\n        return {\n          ...state,\n          options: {\n            ...state.options,\n            voiceURI:\n              isDifferentLangFamily || action.isNewVoiceAvailable\n                ? getVoiceURI(action.lang, state.voices)\n                : state.options.voiceURI,\n            lang:\n              isDifferentLangFamily || action.isNewVoiceAvailable\n                ? action.lang\n                : state.options.lang\n          }\n        };\n      }\n```",
+      "title": "CHANGE_LANG with isNewVoiceAvailable leaves options.lang out of sync and skips Serbian voices",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "In src/providers/SpeechProvider/SpeechProvider.reducer.js `CHANGE_LANG` (lines 107-136): (1) In the `else` branch (lines 126-133), when a user downloads a new voice with the same 2-letter prefix as `state.options.lang` (e.g., `es-ES` -> `es-MX`) and `action.isNewVoiceAvailable` is `true`, `voiceURI` updates via `getVoiceURI(action.lang, state.voices)` while `options.lang` only checks `state.options.lang.substring(0, 2) !== action.lang.substring(0, 2)` and stays on the old locale (`es-ES`). (2) In the Serbian branch (`action.lang === 'sr-SP' || action.lang === 'sr-RS'`, lines 113-116), `|| action.isNewVoiceAvailable` is omitted from the `voiceURI` check (`state.options.lang !== language`), so if `state.options.lang` is already `'sr-RS'` (e.g., set by `continueOnline` or prior selection), `voiceURI` is not updated to the newly downloaded voice.",
+      "_triage_reason": "Verified directly in the diff and base reducer: `action.isNewVoiceAvailable` is only checked for `voiceURI` in the `else` branch, leaving `options.lang` out of sync on same-family locale switches and completely skipping the Serbian branch."
+    }
+  ],
+  "usage": {
+    "llm_calls": 3,
+    "est_input_tokens_flash": 22424,
+    "est_output_tokens_flash": 1306,
+    "est_input_tokens_pro": 10113,
+    "est_output_tokens_pro": 1562,
+    "high_risk_escalated": true
+  },
+  "trace": {
+    "seeded_from": "cfg10_core_pro",
+    "skeptic_dropped": 0
+  }
+}

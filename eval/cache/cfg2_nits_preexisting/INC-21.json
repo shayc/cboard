@@ -1,0 +1,58 @@
+{
+  "case_id": "INC-21",
+  "pr_number": 1106,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [
+    {
+      "category": "bug",
+      "explanation": "In `setAVoice`, the check `uris.include(browserVoiceUri)` calls a non-existent `Array.prototype.include` method instead of `includes`. Whenever `browserVoiceUri` is truthy and `browserVoiceLanguage === appLanguage`, this throws `TypeError: uris.include is not a function`. Because `setAVoice` is invoked inside `login`'s `try/catch` block (which rejects any error without `e.response` as `'Unable to contact server. Try in a moment'`), login fails after `loginSuccess` has already been dispatched and TTS voice initialization is aborted.",
+      "file": "src/components/Account/Login/Login.actions.js",
+      "line_hint": "setAVoice (uris.include(browserVoiceUri))",
+      "scope": "introduced_by_pr",
+      "severity": "critical",
+      "suggested_fix": "Replace `uris.include(browserVoiceUri)` with `uris.includes(browserVoiceUri)`.",
+      "title": "`uris.include` typo throws TypeError and breaks login"
+    },
+    {
+      "category": "bug",
+      "explanation": "In `setAVoice`, `const userVoiceLang = voices.filter(voice => voice.voiceURI === userVoiceUri)[0]?.voiceURI` reads `.voiceURI` instead of `.lang`, so `userVoiceLanguage` is derived from the first two characters of the voice URI rather than its language code, causing `appLanguage === userVoiceLanguage` to fail for matching voices. In addition, `userVoiceLang.substring(0, 2)` is called without optional chaining; when the saved `userVoiceUri` is not present in `voices` on the current device (the exact unavailable-voice case meant to fall back to `getVoiceURI`), `userVoiceLang` is `undefined` and `.substring(0, 2)` throws a `TypeError`. Caught by `login`'s `catch` block, this rejects login with `'Unable to contact server. Try in a moment'` instead of falling back to a default voice.",
+      "file": "src/components/Account/Login/Login.actions.js",
+      "line_hint": "setAVoice (userVoiceLang / userVoiceLanguage)",
+      "scope": "introduced_by_pr",
+      "severity": "critical",
+      "suggested_fix": "Read the voice's `lang` property instead of `voiceURI`, and guard against missing voices with optional chaining:\n```js\nconst userVoiceLang = voices.find(\n  voice => voice.voiceURI === userVoiceUri\n)?.lang;\nconst userVoiceLanguage = userVoiceLang?.substring(0, 2);\n```",
+      "title": "`userVoiceLang` reads `.voiceURI` instead of `.lang` and crashes when saved voice is unavailable"
+    },
+    {
+      "category": "bug",
+      "explanation": "Previously, `login` always dispatched `changePitch` and `changeRate` whenever `loginData.settings.speech` had `pitch` or `rate`. In the PR, `changePitch` and `changeRate` were moved inside the `if (userVoiceUri && appLanguage === userVoiceLanguage && uris.includes(userVoiceUri))` branch. As a result, when the browser already has a matching voice (early return) or when the saved voice is unavailable and the fallback `getVoiceURI` path runs, the user's saved speech `pitch` and `rate` are never applied.",
+      "file": "src/components/Account/Login/Login.actions.js",
+      "line_hint": "setAVoice (changePitch / changeRate)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Dispatch `changePitch` and `changeRate` from `loginData.settings?.speech` independently of which voice selection branch runs (e.g., before voice selection in `login` or at the top of `setAVoice`).",
+      "title": "Saved speech `pitch` and `rate` are ignored when browser or fallback voice is selected"
+    },
+    {
+      "category": "nit",
+      "explanation": "The PR adds `voices: PropTypes.array` to `LanguageContainer.propTypes` and `voices: state.speech.voices` to `mapStateToProps`, but `this.props.voices` is never referenced anywhere in `LanguageContainer`.",
+      "file": "src/components/Settings/Language/Language.container.js",
+      "line_hint": "LanguageContainer.propTypes and mapStateToProps (voices)",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Remove the unused `voices` prop from `LanguageContainer.propTypes` and `mapStateToProps`.",
+      "title": "Unused `voices` prop added to `LanguageContainer`"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 5075,
+    "est_output_tokens_flash": 988,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

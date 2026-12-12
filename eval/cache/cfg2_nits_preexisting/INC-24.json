@@ -1,0 +1,68 @@
+{
+  "case_id": "INC-24",
+  "pr_number": 1014,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [
+    {
+      "category": "bug",
+      "explanation": "In `API`'s constructor, the axios response error interceptor `error => { if (...) { ... } }` does not return `Promise.reject(error)`. In axios, returning `undefined` from a response rejection handler converts the rejected promise into a fulfilled promise resolving to `undefined`. As a result, any non-403 HTTP error (such as 401, 404, or 500) will resolve instead of rejecting: methods in `src/api/api.js` that destructure `{ status, data }` will throw a `TypeError`, while board/communicator actions in `Board.actions.js` (e.g. `createApiBoard`, `updateApiBoard`, `deleteApiBoard`, `getApiObjects`) will enter `.then(...)` with `res === undefined` instead of `.catch(...)`, dispatching success actions with `undefined` and potentially corrupting board state.",
+      "file": "src/api/api.js",
+      "line_hint": "API constructor, this.axiosInstance.interceptors.response.use (lines 46-64)",
+      "scope": "introduced_by_pr",
+      "severity": "critical",
+      "suggested_fix": "Return `Promise.reject(error)` at the end of the response error interceptor handler so non-403 (and 403) errors still reject properly for callers.",
+      "title": "Axios response error interceptor swallows errors instead of rejecting"
+    },
+    {
+      "category": "bug",
+      "explanation": "The error interceptor accesses `error.response.status` without checking that `error.response` (and `error.config`) is defined. For network errors, timeouts, CORS failures, or when the device is offline, axios produces an error object where `error.response` is `undefined`. Evaluating `error.response.status` throws `TypeError: Cannot read property 'status' of undefined`, masking the underlying offline/network error.",
+      "file": "src/api/api.js",
+      "line_hint": "API constructor, this.axiosInstance.interceptors.response.use (lines 49-52)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Guard property access with optional/truthy checks before reading `.status` and `.baseURL`, e.g. `if (error.response && error.response.status === 403 && error.config && ...)`.",
+      "title": "Uncaught TypeError when error.response is undefined (offline or network errors)"
+    },
+    {
+      "category": "bug",
+      "explanation": "`this.axiosInstance` is configured with `baseURL: BASE_URL` and is also used for external third-party endpoints that pass full URLs (`getAzureVoices`, `arasaacPictogramsSearch`, `tawasolPictogramsSearch`, `globalsymbolsPictogramsSearch`). In axios 0.21.1, `error.config.baseURL` remains set to the instance's `BASE_URL` even when an absolute URL was requested. Consequently, a 403 response from Azure Speech or a third-party symbol search provider satisfies `error.config.baseURL === BASE_URL` and will unexpectedly log the user out of Cboard and reload the app.",
+      "file": "src/api/api.js",
+      "line_hint": "API constructor, this.axiosInstance.interceptors.response.use (lines 50-51)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Check that the request URL actually targets the Cboard API (for example, `!isUrl(error.config.url)` or `error.config.url.startsWith('/') || error.config.url.startsWith(BASE_URL)`), or use a separate axios instance without the 403 logout interceptor for external API calls.",
+      "title": "External API 403 errors trigger Cboard logout and page reload"
+    },
+    {
+      "category": "bug",
+      "explanation": "Calling `createBrowserHistory().push('/login-signup/')` followed synchronously by `window.location.reload()` has two severe issues: (1) In packaged Cordova/Electron apps loaded over `file://`, `createBrowserHistory().push('/login-signup/')` replaces the `file:///.../index.html` path with `/login-signup/`, and `window.location.reload()` then attempts to reload `file:///login-signup/`, failing with a blank/error screen; (2) calling `window.location.reload()` immediately after `getStore().dispatch(logout())` and `window.plugins.googleplus.disconnect(...)` can abort the async Google+ disconnect callback and race with `redux-persist` flushing the cleared `authToken` to storage, which can leave stale credentials persisted and trigger a 403 reload loop. (Additionally, `src/history.js` creates an unattached history instance not passed to any router, making the `history.push` ineffective without the reload.)",
+      "file": "src/api/api.js",
+      "line_hint": "API constructor, 403 handler (lines 53-61) and src/history.js (lines 1-4)",
+      "scope": "introduced_by_pr",
+      "severity": "critical",
+      "suggested_fix": "Avoid `createBrowserHistory` + `window.location.reload()`. Wire a shared history instance (respecting packaged app routing such as hash routing) into the app's `<Router>` to navigate without a full page reload, or ensure logout state persistence and async disconnect complete before redirecting without breaking `file://` URLs.",
+      "title": "Browser history push + window.location.reload breaks packaged apps and races with logout persistence"
+    },
+    {
+      "category": "nit",
+      "explanation": "In the `CHANGE_BOARD` case, when `taBoard` is not found, `return { ...state };` allocates a new state object reference even though no state changed, which can trigger unnecessary Redux subscriber re-renders. Returning `state` directly (matching `PREVIOUS_BOARD` in the same reducer) avoids this.",
+      "file": "src/components/Board/Board.reducer.js",
+      "line_hint": "boardReducer, CHANGE_BOARD case (lines 125-127)",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Return `state` instead of `{ ...state }` when `!taBoard`.",
+      "title": "Return existing state reference when board is not found in CHANGE_BOARD"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 6615,
+    "est_output_tokens_flash": 1381,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

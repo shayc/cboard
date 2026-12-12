@@ -1,0 +1,37 @@
+{
+  "case_id": "CTRL-15",
+  "pr_number": 2082,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "In `componentDidMount`, `setTtsEngine(ttsEngine.name)` is now gated on `defaultEngine && defaultEngine.name && ttsEngine.name !== defaultEngine.name`. In `tts.js`, `getTtsDefaultEngine()` explicitly falls back to `{}` when `synth.getDefaultEngine()` returns null/undefined. Whenever `defaultEngine.name` is missing, this condition evaluates to false and skips calling `setTtsEngine(ttsEngine.name)`, so the user's persisted `ttsEngine` preference is silently ignored on Android startup instead of being restored.",
+      "file": "src/providers/SpeechProvider/SpeechProvider.container.js",
+      "line_hint": "componentDidMount (lines 44-58)",
+      "severity": "major",
+      "suggested_fix": "Compare against `defaultEngine && defaultEngine.name` without requiring it to be truthy, e.g. `if (ttsEngine && ttsEngine.name && ttsEngine.name !== (defaultEngine && defaultEngine.name))` (or `ttsEngine.name !== defaultEngine?.name`).",
+      "title": "Persisted Android TTS engine is skipped when getTtsDefaultEngine() returns an empty object"
+    },
+    {
+      "explanation": "Removing `isCordova()` from `if (initialVoices.length > 0 || !supportsVoicesChanged)` routes Cordova WebViews into the `voiceschanged` listener path whenever `initialVoices` is empty, while `getPlatformVoicesAsync()` still has two missing runtime guards: (1) unlike `setTtsEngine()` and `getTtsEngines()`, it does not check `if (synth === undefined) { synth = window.speechSynthesis; }` before evaluating `'onvoiceschanged' in synth` (so on non-Android Cordova where `getTtsEngines()` does not run, a late-initialized `window.speechSynthesis` causes a `TypeError` that rejects the promise before `_getPlatformVoices()` can reassign `synth`); and (2) it checks `'onvoiceschanged' in synth` without verifying `typeof synth.addEventListener === 'function'` and `typeof synth.removeEventListener === 'function'` or catching listener registration errors, so a WebView/Cordova `SpeechSynthesis` polyfill that exposes `onvoiceschanged` without `EventTarget` methods rejects (or hangs in the timeout callback) instead of resolving `initialVoices` and leaves `platformVoices` empty.",
+      "file": "src/providers/SpeechProvider/tts.js",
+      "line_hint": "getPlatformVoicesAsync (lines 200-232)",
+      "severity": "major",
+      "suggested_fix": "Initialize `if (synth === undefined) { synth = window.speechSynthesis; }` at the start of `getPlatformVoicesAsync()` (and retry `synth.getVoices()` in `_getPlatformVoices()` after reassigning `synth`), and check `typeof synth.addEventListener === 'function' && typeof synth.removeEventListener === 'function'` alongside `'onvoiceschanged' in synth` (with a try/catch fallback resolving `initialVoices`).",
+      "title": "getPlatformVoicesAsync lacks synth initialization and EventTarget guards after removing isCordova()"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 26734,
+    "est_output_tokens_flash": 1389,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 2,
+    "post_verifier_count": 2
+  }
+}

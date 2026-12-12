@@ -1,0 +1,34 @@
+{
+  "case_id": "INC-27",
+  "pr_number": 2208,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg0_baseline",
+  "findings": [
+    {
+      "explanation": "The comment states that `verifyAndUpsertCommunicator` is a no-op when the email already matches, and the `activeCommunicator.email !== userEmail` guard was removed. However, in `src/components/Communicator/Communicator.actions.js`, `verifyAndUpsertCommunicator` unconditionally dispatches `upsertCommunicator(updatedCommunicatorData)` and `changeCommunicator(updatedCommunicatorData.id)` even when `communicator.email === userData.email` (because callers like `CommunicatorDialog` pass modified communicator fields through it). In `pushLocalChangesToApi`, `activeCommunicator` is read directly from state with no edits, so calling `verifyAndUpsertCommunicator(activeCommunicator)` when `activeCommunicator.email === userEmail` still dispatches `EDIT_COMMUNICATOR` (which bumps `lastEdited` to `moment().format()` and mutates `state.communicators` in-place) and `CHANGE_COMMUNICATOR`, making local `lastEdited` artificially newer than the remote communicator even if board creation fails or doesn't update the communicator.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "pushLocalChangesToApi (lines 729-740)",
+      "severity": "minor",
+      "suggested_fix": "Restore the `activeCommunicator.email !== userEmail` check in `pushLocalChangesToApi` (`if (activeCommunicator && activeCommunicator.email !== userEmail)`) and remove/update the comment stating that `verifyAndUpsertCommunicator` is a no-op when the email matches.",
+      "title": "Removing email guard in pushLocalChangesToApi causes unnecessary EDIT_COMMUNICATOR and lastEdited bump when email already matches"
+    },
+    {
+      "explanation": "In `CREATE_API_COMMUNICATOR_SUCCESS`, `email` and `author` are unconditionally assigned from `action.communicator.email` and `action.communicator.author`. If `action.communicator` omits either field (e.g. a partial payload or mock response), `communicator.email` or `communicator.author` in state will be overwritten with `undefined`. If `email` becomes `undefined`, subsequent `verifyAndUpsertCommunicator` calls will evaluate `communicator.email !== userData.email` as true and unnecessarily re-fork the communicator.",
+      "file": "src/components/Communicator/Communicator.reducer.js",
+      "line_hint": "CREATE_API_COMMUNICATOR_SUCCESS (lines 214-233)",
+      "severity": "minor",
+      "suggested_fix": "Fallback to the existing communicator fields if the response omits them, e.g. `email: action.communicator.email || communicator.email` and `author: action.communicator.author || communicator.author`.",
+      "title": "CREATE_API_COMMUNICATOR_SUCCESS overwrites email/author with undefined if omitted from payload"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 12185,
+    "est_output_tokens_flash": 655,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

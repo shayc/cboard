@@ -1,0 +1,45 @@
+{
+  "case_id": "INC-12",
+  "pr_number": 1948,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg9_posthoc_ce_triage",
+  "findings": [
+    {
+      "explanation": "The base component guarded against a `null` value with `dialogWithKeyboardStyle ?? {}`. In the refactored function component, `dialogWithKeyboardStyle = {}` only applies when the prop is `undefined`, not `null`. Removing `?? {}` from `const { dialogStyle, dialogContentStyle } = dialogWithKeyboardStyle;` will throw a `TypeError` during render if any caller passes `dialogWithKeyboardStyle={null}`.",
+      "file": "src/components/Account/Login/Login.component.js",
+      "line_hint": "line 58 (destructuring dialogWithKeyboardStyle)",
+      "severity": "major",
+      "suggested_fix": "Restore the nullish fallback when destructuring:\n`const { dialogStyle, dialogContentStyle } = dialogWithKeyboardStyle ?? {};`",
+      "title": "Destructuring `dialogWithKeyboardStyle` without nullish fallback crashes if prop is `null`",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "Caller renders <Login dialogWithKeyboardStyle={null} ... /> -> default parameter `dialogWithKeyboardStyle = {}` (line 30) only applies to `undefined`, leaving `dialogWithKeyboardStyle` as `null` -> `const { dialogStyle, dialogContentStyle } = dialogWithKeyboardStyle;` (line 59, previously guarded by `?? {}` at base line 67) throws `TypeError` during render.",
+      "_triage_reason": "The PR removed the `?? {}` nullish fallback when refactoring to a function component with a default parameter `= {}`, which does not guard against `null`."
+    },
+    {
+      "explanation": "The base implementation cleared `isLogging` in `.finally(() => this.setState({ isLogging: false }))`. In the refactored `handleSubmit`, `setIsLogging(false)` is only called inside the `catch` block. If `login(values)` resolves without immediately closing or unmounting the dialog, `isLogging` remains `true`, keeping `<LoadingIcon />` spinning and `isButtonDisabled` (`Cancel`, `Login`, and `Forgot password`) stuck disabled until `isDialogOpen` transitions back to `true`.",
+      "file": "src/components/Account/Login/Login.component.js",
+      "line_hint": "lines 46-54 (handleSubmit)",
+      "severity": "minor",
+      "suggested_fix": "Move `setIsLogging(false)` into a `finally` block (matching the base behavior), or guard it with a mounted ref if `login(values)` can unmount `Login` before resolving.",
+      "title": "`isLogging` is not reset when `login(values)` resolves",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "User submits the login form -> `handleSubmit` calls `setIsLogging(true)` (line 47) and awaits `login(values)` (line 50) -> when `login(values)` resolves without unmounting or toggling `isDialogOpen`, execution skips the `catch` block (lines 51-54) so `setIsLogging(false)` is never called (unlike base `.finally()` at line 50) -> `isLogging` stays `true`, keeping `<LoadingIcon />` spinning and `isButtonDisabled` (line 57) disabling Cancel, Login, and Forgot password buttons while `isDialogOpen` remains `true`.",
+      "_triage_reason": "`setIsLogging(false)` was moved into the `catch` block instead of `finally`, leaving `isLogging` stuck `true` if `login(values)` resolves without changing `isDialogOpen`."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 12486,
+    "est_output_tokens_flash": 786,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg5_review_md",
+    "posthoc_dropped_fps": 0
+  }
+}

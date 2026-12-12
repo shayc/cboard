@@ -1,0 +1,43 @@
+{
+  "case_id": "INC-48",
+  "pr_number": 1880,
+  "kind": "incident",
+  "severity": "minor",
+  "config_id": "cfg4_sibling_hunt",
+  "findings": [
+    {
+      "explanation": "The PR leaves a debug `console.log('pages', pages);` statement inside the `Grid` render body, which runs on every render in production.",
+      "file": "src/components/FixedGrid/Grid.js",
+      "line_hint": "line 45, inside Grid()",
+      "severity": "minor",
+      "suggested_fix": "Remove `console.log('pages', pages);` from `Grid`.",
+      "title": "Leftover console.log debug statement in Grid",
+      "category": "nit",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "A leftover debug console.log('pages', pages) statement in the Grid render body is a non-functional debug/cleanup issue, and it was directly added by this PR diff."
+    },
+    {
+      "explanation": "`pages` is created via `chunks(items, itemsPerPage)` (lines 37, 41), which splits `gridState.items` sequentially by array index without consulting the 2D layout in `gridState.order`. Passing `gridState={{ items: pageItems, order: gridState.order }}` gives each `GridBase` only a sequential slice of `items` alongside the full, unsliced `gridState.order`. Whenever `gridState.items` is not packed in exact `gridState.order` sequence across pages (for example, when a multi-page board has empty cells or tiles reordered via drag-and-drop), items referenced by `gridState.order` for a given page can end up in a different page's `pageItems` chunk and go missing; conversely, if `GridBase` reads `gridState.order` without slicing by `page`, passing the unsliced `gridState.order` still reuses the first page's order on subsequent pages.",
+      "file": "src/components/FixedGrid/Grid.js",
+      "line_hint": "lines 229-236, inside Grid() render",
+      "severity": "major",
+      "suggested_fix": "Derive each page's `order` slice (`gridState.order.slice(i * other.rows, (i + 1) * other.rows)`) and collect the matching `items` referenced by that page's `order` rows (or let `GridBase` index into the full `gridState.items` / `gridState.order` using the `page` prop) so `items` and `order` stay consistent per page.",
+      "title": "pageItems is sliced by array index without matching gridState.order",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Slicing gridState.items sequentially into pageItems while passing the unsliced gridState.order can drop items referenced by order on a page when items are reordered or boards have empty cells, and was directly introduced by this PR changing gridState={gridState} to gridState={{ items: pageItems, order: gridState.order }}."
+    }
+  ],
+  "usage": {
+    "llm_calls": 3,
+    "est_input_tokens_flash": 9538,
+    "est_output_tokens_flash": 619,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg2b_posthoc_nits",
+    "sibling_candidate_count": 0
+  }
+}

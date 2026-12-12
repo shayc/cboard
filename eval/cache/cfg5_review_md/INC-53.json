@@ -1,0 +1,106 @@
+{
+  "case_id": "INC-53",
+  "pr_number": 1045,
+  "kind": "incident",
+  "severity": "minor",
+  "config_id": "cfg5_review_md",
+  "findings": [
+    {
+      "explanation": "`SymbolOutput` keys output items by array index (`key={index}`), while `Symbol` renders `<TextField>` for `type === 'live'` using an uncontrolled `defaultValue={label}` prop instead of `value={label}`. When an earlier item in the output bar is removed (via the item remove button or backspace), later items shift to lower indices and React reuses the existing `TextField` instance at that `index` without updating `defaultValue`. The text box continues displaying the old/deleted tile's text while `board.output` in Redux holds the shifted tile's `label`, causing displayed text and spoken output to diverge.",
+      "file": "src/components/Board/Symbol/Symbol.js",
+      "line_hint": "Symbol (<TextField defaultValue={label} ... />) and src/components/Board/Output/SymbolOutput/SymbolOutput.js (symbols.map(..., index) with key={index})",
+      "severity": "major",
+      "suggested_fix": "Make the TextField controlled by passing `value={label}` instead of `defaultValue={label}` in `Symbol.js`, and key items in `SymbolOutput.js` by a stable unique identifier (such as `id` when present, falling back to `index`).",
+      "title": "Uncontrolled TextField defaultValue with index keys desynchronizes live text from output state",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Using uncontrolled defaultValue={label} on TextField together with array index keys in SymbolOutput causes displayed text to desynchronize from Redux board.output when earlier items are removed. This was introduced by the PR's new live TextField in Symbol.js and its usage in SymbolOutput.js."
+    },
+    {
+      "explanation": "In `OutputContainer.handleOutputKeyDown`, pressing Enter inside a `textarea` calls `this.play(event.target.value)` and `this.addLiveOutputTile()`, but: (1) if `event.target.value` is empty (`''`), `play(liveText = '')` fails the `if (liveText)` truthiness check and falls into the `else` branch, speaking all existing `outputFrames` in the output bar instead of doing nothing while still appending another empty live tile; and (2) `event.preventDefault()` is not called, so pressing Enter inserts a literal newline `\\n` into the multiline `<TextField>` before adding the next live tile.",
+      "file": "src/components/Board/Output/Output.container.js",
+      "line_hint": "play(liveText = '') and handleOutputKeyDown",
+      "severity": "major",
+      "suggested_fix": "Call `event.preventDefault()` when Enter is pressed inside the `textarea`, and check that `event.target.value.trim()` is non-empty before calling `this.play(event.target.value)` and `this.addLiveOutputTile()`.",
+      "title": "Enter in empty live textarea speaks entire output bar and inserts newlines",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Pressing Enter in an empty live textarea calls play('') which falls through to speaking the entire output bar and adds another empty live tile, and omitting event.preventDefault() inserts literal newlines into the textarea. Both play(liveText = '') and the textarea branch in handleOutputKeyDown were added in this PR."
+    },
+    {
+      "explanation": "`OutputContainer` passes `onClick={this.handleOutputClick}` via `...other` to `<Scroll {...other}>` in `SymbolOutput.js`. Neither `Symbol` nor its `<TextField>` stops click propagation (`stopPropagation()`), so clicking inside a live `textarea` to focus it or move the text cursor bubbles the click event up to `<Scroll>` and triggers `handleOutputClick`, speaking the entire output bar on every click.",
+      "file": "src/components/Board/Output/SymbolOutput/SymbolOutput.js",
+      "line_hint": "<Scroll {...other}> and Symbol.js <TextField>",
+      "severity": "major",
+      "suggested_fix": "Stop click event propagation on the live `<TextField>` (e.g., `onClick={event => event.stopPropagation()}` in `Symbol.js`) so focusing or editing text does not trigger output bar playback.",
+      "title": "Clicking inside live text field bubbles to output bar onClick and triggers speech",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Clicking inside the newly added live TextField bubbles to Scroll's onClick (handleOutputClick), unintentionally speaking the entire output bar when focusing or editing text. Introduced by adding the live TextField inside Symbol without stopping click propagation."
+    },
+    {
+      "explanation": "Toggling Live Mode on via `handleSwitchLiveMode` already appends an empty `live` tile to `output`. When the user then clicks a tile on the board while `isLiveMode` is true, `BoardContainer` executes `changeOutput([...this.props.output, tile, liveTile])`, which leaves the previous empty `live` tile sitting before the clicked symbol and appends yet another empty `live` tile after it. In addition, `Symbol.js` sets `autoFocus={true}` on every live `<TextField>`, so each board tile tap moves keyboard focus out of the board/scanner and into the output bar.",
+      "file": "src/components/Board/Board.container.js",
+      "line_hint": "isLiveMode branch in tile click handler (~line 852) and Symbol.js (autoFocus={true})",
+      "severity": "major",
+      "suggested_fix": "Avoid appending a duplicate empty `liveTile` on every board tile click (e.g., replace/move a trailing empty live tile or only add one when needed) and do not unconditionally apply `autoFocus={true}` when live tiles are added via board clicks.",
+      "title": "Clicking board tiles in Live Mode leaves empty live tiles mid-phrase and steals focus",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "In Live Mode, clicking a board tile appends both the tile and a new liveTile while leaving the prior empty live tile in the middle of the phrase, and autoFocus={true} on every live TextField steals keyboard/scanner focus away from the board. Both behaviors were introduced by this PR's changes in Board.container.js and Symbol.js."
+    },
+    {
+      "explanation": "`SymbolOutput` hides the `LIVE` `<Switch>` whenever `navigationSettings.liveMode` is falsy, but `board.isLiveMode` in Redux is never reset when the user disables \"Use the Live Mode\" in Navigation settings. If a user activates the `LIVE` switch and then disables `navigationSettings.liveMode` in Settings, the UI toggle disappears while `board.isLiveMode` remains `true`, causing `BoardContainer` to continue inserting `live` tiles on every board tile click with no way to turn Live Mode off.",
+      "file": "src/components/Settings/Navigation/Navigation.component.js",
+      "line_hint": "toggleLiveMode / onSubmit and SymbolOutput.js ({navigationSettings.liveMode && ...})",
+      "severity": "major",
+      "suggested_fix": "Gate Live Mode behavior in `BoardContainer` (and `OutputContainer`) on `navigationSettings.liveMode && isLiveMode`, and/or reset `isLiveMode` to `false` in `Board.reducer.js` when `UPDATE_NAVIGATION_SETTINGS` sets `liveMode: false`.",
+      "title": "Disabling Live Mode in Settings while active leaves board.isLiveMode stuck on",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Disabling navigationSettings.liveMode in Settings hides the LIVE switch in SymbolOutput without resetting board.isLiveMode or gating BoardContainer's live-tile insertion, leaving Live Mode stuck active with no UI control to disable it. All of these components were added in this PR."
+    },
+    {
+      "explanation": "`addLiveOutputTile` dispatches `changeOutput([...this.state.translatedOutput, tile])` instead of reading `this.props.output`. Unlike `handleWriteSymbol` and `BoardContainer` (which both read `this.props.output`), passing `this.state.translatedOutput` overwrites the raw Redux `output` entries with already-translated label snapshots.",
+      "file": "src/components/Board/Output/Output.container.js",
+      "line_hint": "addLiveOutputTile()",
+      "severity": "minor",
+      "suggested_fix": "Use `this.props.output` in `addLiveOutputTile`: `changeOutput([...this.props.output, tile])`.",
+      "title": "addLiveOutputTile writes derived state.translatedOutput back into Redux output",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "addLiveOutputTile writes derived state.translatedOutput back into Redux board.output instead of this.props.output, overwriting raw output items with already-translated snapshots. addLiveOutputTile was added in Output.container.js by this PR."
+    },
+    {
+      "explanation": "`Symbol.propTypes` declares `onWrite: PropTypes.func.isRequired`, even though `Symbol` is rendered across the app (including all board tiles and non-live output symbols) without passing `onWrite`, producing React PropTypes warnings on every render.",
+      "file": "src/components/Board/Symbol/Symbol.js",
+      "line_hint": "propTypes (onWrite: PropTypes.func.isRequired)",
+      "severity": "minor",
+      "suggested_fix": "Change `onWrite` in `Symbol.propTypes` from `PropTypes.func.isRequired` to `PropTypes.func`.",
+      "title": "Symbol marks onWrite prop as required despite non-live callers omitting it",
+      "category": "nit",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Declaring onWrite: PropTypes.func.isRequired on Symbol produces React PropTypes console warnings for non-live Symbol callers without causing a runtime failure since onWrite is only used when type === 'live'. Added in Symbol.js by this PR."
+    },
+    {
+      "explanation": "Existing users upgrading with persisted Redux `board` state do not have `board.isLiveMode` defined, so `isLiveMode` is `undefined`. Passing `checked={isLiveMode}` to Material-UI `<Switch>` makes it initially uncontrolled and switches it to controlled when toggled (`true`), logging a React controlled/uncontrolled input warning. Additionally, `Symbol.js` assigns a static `id=\"outlined-multiline-static\"` to every live `<TextField>`, creating duplicate DOM IDs when multiple live tiles exist.",
+      "file": "src/components/Board/Output/SymbolOutput/SymbolOutput.js",
+      "line_hint": "<Switch checked={isLiveMode} ... /> and Symbol.js (<TextField id=\"outlined-multiline-static\" ... />)",
+      "severity": "minor",
+      "suggested_fix": "Pass `checked={Boolean(isLiveMode)}` (or `isLiveMode || false`) to `<Switch>` in `SymbolOutput.js`, and remove or disambiguate the hardcoded `id=\"outlined-multiline-static\"` in `Symbol.js`.",
+      "title": "Undefined persisted isLiveMode makes Switch uncontrolled and static TextField id duplicates across live tiles",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Persisted Redux board state for existing users lacks isLiveMode (undefined), making Switch initially uncontrolled before switching to controlled on toggle, and the hardcoded id=\"outlined-multiline-static\" creates duplicate DOM IDs across multiple live TextFields, causing an accessibility/DOM validity defect. Both Switch and TextField were added in this PR."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 34700,
+    "est_output_tokens_flash": 2671,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

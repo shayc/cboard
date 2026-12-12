@@ -1,0 +1,26 @@
+{
+  "case_id": "INC-19",
+  "pr_number": 1431,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg0_baseline_anon",
+  "findings": [
+    {
+      "explanation": "`src/history.js` calls `isCordova()` at top-level module evaluation time (`const history = isCordova() ? createHashHistory() : createBrowserHistory();`). As documented in `AGENTS.md`, `window.cordova` may not be initialized yet when modules are first loaded (`src/index.js` startup is the only exception), so `isCordova()` can evaluate to `false` on Cordova devices and silently fall back to `createBrowserHistory()`. Because `src/components/Board/Board.actions.js` now unconditionally calls `history.replace(\\`/board/\\${homeBoardId}\\`)` instead of prefixing `index.html#`, falling back to `createBrowserHistory()` causes `history.replace` to overwrite the `file://` path rather than the URL hash, breaking board navigation/loading on Cordova (and likewise leaves non-Cordova packaged apps such as Electron using `createBrowserHistory()`).",
+      "file": "src/history.js",
+      "line_hint": "L1-L4 (module-level `history` initialization)",
+      "severity": "critical",
+      "suggested_fix": "Use `isPackagedApp()` instead of `isCordova()` at module load time so hash history is reliably selected in Cordova and other packaged environments before `window.cordova` is guaranteed to exist (e.g., `const history = isPackagedApp() ? createHashHistory() : createBrowserHistory();`).",
+      "title": "`isCordova()` called at module load time in `src/history.js` may return `false` and break Cordova routing"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 2247,
+    "est_output_tokens_flash": 353,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

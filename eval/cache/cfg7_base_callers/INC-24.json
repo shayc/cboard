@@ -1,0 +1,62 @@
+{
+  "case_id": "INC-24",
+  "pr_number": 1014,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg7_base_callers",
+  "findings": [
+    {
+      "explanation": "The response error interceptor installed on `this.axiosInstance` only handles the `403` branch and does not return `Promise.reject(error)`. In Axios, an error interceptor that returns `undefined` instead of rejecting converts the failed request into a resolved promise with value `undefined`. As a result, all non-403 HTTP errors (400, 401, 404, 500, etc.) and network errors are swallowed: callers awaiting `this.axiosInstance.get(...)` (such as `getLanguage` or `getAzureVoices`) fail when destructuring `undefined`, and callers chaining `.then(...).catch(...)` execute their `.then()` success handlers with `undefined` instead of entering `.catch()`, breaking login validation, board sync error handling, and failure state updates.",
+      "file": "src/api/api.js",
+      "line_hint": "constructor response interceptor (around lines 46-64)",
+      "severity": "major",
+      "suggested_fix": "Return `Promise.reject(error)` at the end of the response error interceptor so callers still receive the rejection:\n```js\nthis.axiosInstance.interceptors.response.use(\n  response => response,\n  error => {\n    if (\n      error.response &&\n      error.response.status === 403 &&\n      /* Cboard API check */\n    ) {\n      // handle 403\n    }\n    return Promise.reject(error);\n  }\n);\n```",
+      "title": "Axios response error interceptor swallows all errors by not returning Promise.reject(error)",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The newly added Axios response error interceptor does not return Promise.reject(error), converting all HTTP/network errors into resolved promises with undefined and breaking caller error handling and destructuring. Both the interceptor and defect are introduced by this PR."
+    },
+    {
+      "explanation": "When a 403 response is intercepted, the code calls `history.push('/login-signup/')` using a standalone `createBrowserHistory()` instance from `src/history.js`, and immediately calls `window.location.reload()`. In packaged Cordova/Electron apps (Android, iOS, Windows) served from `file://` (e.g. `file:///android_asset/www/index.html`), `createBrowserHistory().push('/login-signup/')` rewrites the location path to `file:///login-signup/`, and `window.location.reload()` attempts to load `file:///login-signup/` from the local filesystem, failing with file-not-found and leaving the app on an unrecoverable blank/error screen. Additionally, `window.location.reload()` runs synchronously right after `history.push` and `window.plugins.googleplus.disconnect(...)`, cutting off the async Google+ disconnect callback and bypassing React Router navigation.",
+      "file": "src/api/api.js",
+      "line_hint": "constructor response interceptor (lines 53-60) and src/history.js (lines 1-4)",
+      "severity": "critical",
+      "suggested_fix": "Avoid `createBrowserHistory().push('/login-signup/')` followed by `window.location.reload()`. Instead, dispatch `logout()` (and guard `window.plugins?.googleplus?.disconnect` on Android) and let the app's configured router/state navigate to `/login-signup/` without mutating `file://` paths or forcing a full page reload.",
+      "title": "403 redirect uses createBrowserHistory + window.location.reload(), breaking file:// packaged apps",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Using createBrowserHistory().push('/login-signup/') followed by window.location.reload() breaks file:// packaged Cordova/Electron apps and cuts off async Google+ disconnect. Both src/history.js and the 403 redirect logic were added in this PR."
+    },
+    {
+      "explanation": "The interceptor directly reads `error.response.status` and `error.config.baseURL` without checking whether `error.response` (or `error.config`) is defined. In an offline-first app, offline requests, timeouts, cancelled requests, and CORS/network errors produce Axios errors with `error.response === undefined`. Accessing `error.response.status` throws `TypeError: Cannot read property 'status' of undefined`, masking the original network error across offline API calls.",
+      "file": "src/api/api.js",
+      "line_hint": "constructor response interceptor (lines 49-52)",
+      "severity": "major",
+      "suggested_fix": "Guard `error.response` and `error.config` before reading their properties:\n```js\nif (\n  error.response &&\n  error.response.status === 403 &&\n  error.config && ...\n)\n```",
+      "title": "Unchecked error.response throws TypeError on offline or network errors",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Directly reading error.response.status without guarding error.response throws a TypeError on offline, timeout, or network errors where error.response is undefined. This unguarded access was added in the PR's new interceptor."
+    },
+    {
+      "explanation": "`this.axiosInstance` is created with `baseURL: BASE_URL`, so Axios (`^0.21.1`) copies `baseURL: BASE_URL` onto `error.config.baseURL` for every request sent through `this.axiosInstance` \u2014 including third-party methods in `API` that pass absolute URLs (`getAzureVoices`, `arasaacPictogramsSearch`, `tawasolPictogramsSearch`, and `globalsymbolsPictogramsSearch`). Checking `error.config.baseURL === BASE_URL` therefore evaluates to `true` even when Azure Speech or an external symbol API returns 403, causing Cboard to log the user out and reload the app instead of returning `[]` and falling back gracefully.",
+      "file": "src/api/api.js",
+      "line_hint": "constructor response interceptor (lines 50-52)",
+      "severity": "major",
+      "suggested_fix": "Verify that the actual request target is the Cboard API (for example, check that `error.config.url` is not an absolute external URL or starts with `BASE_URL`, or use a dedicated Axios instance for third-party APIs) rather than checking `error.config.baseURL === BASE_URL`.",
+      "title": "error.config.baseURL === BASE_URL matches third-party API requests and logs users out on external 403s",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Because this.axiosInstance sets baseURL: BASE_URL, error.config.baseURL === BASE_URL evaluates to true even for third-party absolute-URL requests (Azure Voices, ARASAAC, Tawasol, GlobalSymbols), falsely logging users out on external 403 responses. This check was added by the PR."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 17779,
+    "est_output_tokens_flash": 1571,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

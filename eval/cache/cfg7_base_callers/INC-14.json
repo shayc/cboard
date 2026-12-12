@@ -1,0 +1,40 @@
+{
+  "case_id": "INC-14",
+  "pr_number": 1869,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg7_base_callers",
+  "findings": [
+    {
+      "explanation": "When `items` is empty (`board.tiles` is `[]`), `chunks(items, itemsPerPage)` returns `[]`, so `pages.length > 0` is false and `Grid` renders the fallback `<GridBase {...other} className={gridClassName} page={0} />` without passing `gridState`. Inside `GridBase`, `const { items, order } = gridState;` destructures `gridState` unconditionally, and `GridBase.defaultProps` still defines `items: []` and `order: []` instead of `gridState`. As a result, `gridState` is `undefined`, throwing `TypeError: Cannot destructure property 'items' of 'gridState' as it is undefined` and crashing the app to a blank screen whenever an empty fixed board is rendered.",
+      "file": "src/components/FixedGrid/Grid.js",
+      "line_hint": "Grid (lines 227-240) / GridBase.js (line 28)",
+      "severity": "critical",
+      "suggested_fix": "Pass `gridState={gridState}` to the empty-state `<GridBase {...other} className={gridClassName} gridState={gridState} page={0} />` in `src/components/FixedGrid/Grid.js`, and update `GridBase.defaultProps` in `src/components/FixedGrid/GridBase.js` to `{ gridState: { items: [], order: [] } }` (or safely default `gridState = {}` when destructuring).",
+      "title": "Empty fixed board crashes due to missing gridState prop in GridBase fallback",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "At the base commit, GridBase accepted separate items and order props with GridBase.defaultProps providing defaults ({ items: [], order: [] }), so the fallback <GridBase {...other} className={gridClassName} page={0} /> for empty boards worked safely. This PR refactored GridBase to destructure `const { items, order } = gridState` unconditionally without updating GridBase.defaultProps or passing `gridState={gridState}` to the empty-board fallback <GridBase> in Grid.js, causing a runtime TypeError crash whenever an empty fixed board is rendered."
+    },
+    {
+      "explanation": "Previously, `Grid` chunked `items` into `pages` of size `itemsPerPage` (`rows * columns`) and passed `items={pageItems}` to each `<GridBase>` instance. The PR replaces `items={pageItems}` with `gridState={gridState}`, completely ignoring `pageItems` and passing the full `gridState.items` array to every page's `<GridBase>`. Inside `GridBase`, `utils.sortGrid({ columns, rows, order, items })` does not use `page`, so every `<GridBase>` receives identical `columns`, `rows`, `order`, and `items` arguments. On multi-page fixed boards (`pages.length > 1`), every page renders the exact same grid of tiles instead of its own slice `pageItems`, duplicating tiles across pages and making tiles beyond the first page inaccessible.",
+      "file": "src/components/FixedGrid/Grid.js",
+      "line_hint": "Grid (lines 228-236)",
+      "severity": "critical",
+      "suggested_fix": "Pass each page's sliced items to `GridBase` instead of the full `gridState.items`, for example `gridState={{ ...gridState, items: pageItems }}` (memoized per page if needed, or passing `items={pageItems}` and `order={gridState.order}` directly to `GridBase`).",
+      "title": "Multi-page fixed boards ignore pageItems and render identical tiles on every page",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "At the base commit, Grid.js passed `items={pageItems}` to each page's <GridBase>. This PR replaced `items={pageItems}` with `gridState={gridState}`, passing the full unchunked `gridState.items` to every <GridBase> instance. Because GridBase.sortGrid does not slice by `page`, multi-page fixed boards now render identical tiles on every page, making subsequent pages' tiles inaccessible."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 18630,
+    "est_output_tokens_flash": 904,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

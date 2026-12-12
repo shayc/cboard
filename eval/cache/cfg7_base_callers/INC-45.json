@@ -1,0 +1,29 @@
+{
+  "case_id": "INC-45",
+  "pr_number": 2244,
+  "kind": "incident",
+  "severity": "minor",
+  "config_id": "cfg7_base_callers",
+  "findings": [
+    {
+      "explanation": "`src/idb/media/remoteImageLoader.ts` caches already-seen URLs in a module-level `handled` `Set<string>` and exits `storeRemoteImage(url)` early whenever `handled.has(url)` is true. Meanwhile, `logout()` in `src/components/Account/Login/Login.actions.js` calls `clearCachedMedia()` to wipe the `cached` IndexedDB store without reloading the page and without clearing `handled`. If a user views boards with remote symbols, logs out, and continues using Cboard in the same session (either logged out or after logging back in) while online, `storeRemoteImage(url)` will skip re-caching any URL already in `handled`. Those symbols will then be missing from IndexedDB and fail to render when the device later goes offline.",
+      "file": "src/idb/media/remoteImageLoader.ts",
+      "line_hint": "handled / storeRemoteImage (and logout in src/components/Account/Login/Login.actions.js)",
+      "severity": "major",
+      "suggested_fix": "Reset the `handled` set whenever the media cache is cleared (for example, export a `clearHandledRemoteImages()` helper from `remoteImageLoader.ts` and invoke it from `clearCachedMedia()` or `logout()`).",
+      "title": "In-memory `handled` URL set is not cleared on logout, preventing re-caching after `clearCachedMedia()`",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "This is a real functional/offline-caching defect: `remoteImageLoader.ts`, `imageCache.ts`, and the `clearCachedMedia()` call in `logout()` (`Login.actions.js`) were all added by this PR, and failing to clear the module-level `handled` Set when `clearCachedMedia()` wipes IndexedDB prevents those remote symbol URLs from being re-cached in the same session, causing them to fail to render offline."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 39774,
+    "est_output_tokens_flash": 440,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

@@ -1,0 +1,29 @@
+{
+  "case_id": "INC-20",
+  "pr_number": 1276,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "In `cancelSpeech()`, the `catch` block calls `console.err(error)` instead of `console.error(error)` (compare line 212 in the same file). Standard JavaScript `console` objects do not define a `.err` method, so whenever `tts.cancel()` throws an error, executing `console.err(error)` immediately throws an uncaught `TypeError: console.err is not a function`, defeating the `try/catch` guard and still crashing during speech cancellation.",
+      "file": "src/providers/SpeechProvider/SpeechProvider.actions.js",
+      "line_hint": "cancelSpeech (lines 241-245)",
+      "severity": "critical",
+      "suggested_fix": "Replace `console.err(error);` with `console.error(error);`.",
+      "title": "Misspelled `console.err` throws `TypeError` in `cancelSpeech` catch block"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 11475,
+    "est_output_tokens_flash": 754,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 3,
+    "post_verifier_count": 1
+  }
+}

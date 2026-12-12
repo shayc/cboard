@@ -1,0 +1,53 @@
+{
+  "case_id": "INC-50",
+  "pr_number": 1823,
+  "kind": "incident",
+  "severity": "minor",
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "In TileEditor's render method, `selectedColor` is passed as `this.state.selectedBackgroundColor || tileInView.backgroundColor`. When `this.state.selectedBackgroundColor` is falsy (e.g., `''`) and `tileInView.backgroundColor` is `undefined` (which `getOriginalTileBackground()` explicitly guards for), `selectedColor` evaluates to `undefined`. This violates `ColorSelect.propTypes` (`selectedColor: PropTypes.string.isRequired`), passes `value={undefined}` to Material-UI's `<RadioGroup>` (switching it from uncontrolled to controlled once a color is picked), and causes `defaultColor !== selectedColor` in `ColorSelect` to evaluate to `true` so the clear-selection `IconButton` renders even when no color was chosen.",
+      "file": "src/components/Board/TileEditor/TileEditor.component.js",
+      "line_hint": "render (lines 663-673)",
+      "severity": "minor",
+      "suggested_fix": "Fallback to a defined string (such as `this.getDefaultColor()` or `''`) when both `this.state.selectedBackgroundColor` and `tileInView.backgroundColor` are falsy, e.g. `selectedColor={this.state.selectedBackgroundColor || tileInView.backgroundColor || this.getDefaultColor()}`.",
+      "title": "ColorSelect receives undefined selectedColor when tileInView.backgroundColor is missing"
+    },
+    {
+      "explanation": "In `ColorSelect.js`, `HuePicker` from `react-color` is rendered directly inside Material-UI's `<RadioGroup>` when the `Custom` scheme is active. `HuePicker` only handles pointer/touch events and provides no keyboard focus (`tabIndex`), arrow-key adjustment, or slider ARIA attributes (`role=\"slider\"`, `aria-label`, `aria-valuemin`/`aria-valuemax`/`aria-valuenow`), making custom color selection unusable for keyboard, switch-access, and screen-reader users. Additionally, when `Custom` is selected, `<RadioGroup>` (`role=\"radiogroup\"`) contains no `radio` elements\u2014only the `HuePicker` wrapper `<div>` and the clear `IconButton`\u2014breaking WAI-ARIA `radiogroup` semantics.",
+      "file": "src/components/UI/ColorSelect/ColorSelect.js",
+      "line_hint": "render (lines 102-137)",
+      "severity": "major",
+      "suggested_fix": "Render the custom color control outside `<RadioGroup>` (for example, as a sibling in `<FormControl>`) and provide a keyboard- and screen-reader-accessible control (such as an accessible slider or labeled hex/hue input alongside or wrapping `HuePicker` with keyboard handlers and ARIA slider attributes).",
+      "title": "HuePicker inside RadioGroup breaks keyboard/screen-reader accessibility and ARIA radiogroup semantics"
+    },
+    {
+      "explanation": "The new `'Custom'` entry in `colorSchemes` (`{ name: 'Custom', colors: [] }`) uses a hardcoded English string rendered directly in `<MenuItem>{scheme.name}</MenuItem>`, instead of defining a `react-intl` message in `ColorSelect.messages.js` and `src/translations/src/cboard.json` and formatting it via `intl.formatMessage(...)` like every other UI label in `ColorSelect`. As a result, the `'Custom'` option remains untranslated in non-English languages.",
+      "file": "src/components/UI/ColorSelect/ColorSelect.js",
+      "line_hint": "colorSchemes (lines 38-41) and MenuItem rendering (lines 94-98)",
+      "severity": "minor",
+      "suggested_fix": "Add a `custom` message to `ColorSelect.messages.js` and `src/translations/src/cboard.json`, keep a stable non-display identifier on the scheme object for comparing the selected scheme, and format the `MenuItem` label with `intl.formatMessage(messages.custom)`.",
+      "title": "Hardcoded English 'Custom' color scheme label is not internationalized"
+    },
+    {
+      "explanation": "`getOriginalTileBackground()` uses optional chaining (`editingTiles?.[activeStep]?.backgroundColor`), indicating `this.props.editingTiles` may be `undefined`, yet `handleColorChange` accesses `this.props.editingTiles.length` without optional chaining. If `this.props.editingTiles` is `undefined` and `color` is falsy (hitting the fallback `color || (this.props.editingTiles.length ? ...)`), `this.props.editingTiles.length` will throw a `TypeError`.",
+      "file": "src/components/Board/TileEditor/TileEditor.component.js",
+      "line_hint": "getOriginalTileBackground / handleColorChange (lines 396-417)",
+      "severity": "minor",
+      "suggested_fix": "Use optional chaining (`this.props.editingTiles?.length`) in `handleColorChange` to match `getOriginalTileBackground()`.",
+      "title": "Unguarded this.props.editingTiles.length access in handleColorChange"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 32107,
+    "est_output_tokens_flash": 2483,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 5,
+    "post_verifier_count": 4
+  }
+}

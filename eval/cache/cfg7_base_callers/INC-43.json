@@ -1,0 +1,29 @@
+{
+  "case_id": "INC-43",
+  "pr_number": 910,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg7_base_callers",
+  "findings": [
+    {
+      "explanation": "`navigator.clipboard.writeText()` returns a Promise, but `await` was added to `showNotification(...)` inside the `catch` block instead of `navigator.clipboard.writeText(...)` in the `try` block. Because `writeText()` is not awaited, any asynchronous clipboard rejection (such as denied clipboard permissions or unfocused document) bypasses the `try/catch`, causes `showNotification(intl.formatMessage(messages.copyMessage))` to falsely report success, never triggers `messages.failedToCopy`, and produces an unhandled promise rejection. Meanwhile, `showNotification` is a Redux action creator mapped via `mapDispatchToProps` and does not return a Promise, so awaiting it in `catch` has no effect.",
+      "file": "src/components/Board/Output/Output.container.js",
+      "line_hint": "handleCopyClick (lines 184-194)",
+      "severity": "major",
+      "suggested_fix": "Await `navigator.clipboard.writeText(labels.join(' '))` in the `try` block and remove the misplaced `await` from `showNotification` in the `catch` block:\n\n```js\n  handleCopyClick = async () => {\n    const { intl, showNotification } = this.props;\n    const labels = this.props.output.map(symbol => symbol.label);\n    try {\n      await navigator.clipboard.writeText(labels.join(' '));\n      showNotification(intl.formatMessage(messages.copyMessage));\n    } catch (err) {\n      showNotification(intl.formatMessage(messages.failedToCopy));\n      console.log(err.message);\n    }\n  };\n```",
+      "title": "`await` placed on `showNotification` in `catch` instead of `navigator.clipboard.writeText` in `handleCopyClick`",
+      "category": "bug",
+      "scope": "pre_existing",
+      "_triage_reason": "This is a real functional bug: not awaiting navigator.clipboard.writeText() inside the try/catch causes asynchronous clipboard rejections to bypass catch, falsely show the copy success notification, skip messages.failedToCopy, and trigger an unhandled promise rejection. However, it is pre_existing because the base commit already executed navigator.clipboard.writeText(labels.join(' ')) without await inside the exact same try/catch block unconditionally; this PR merely added async to handleCopyClick and a no-op await on showNotification in the catch block, leaving the pre-existing un-awaited writeText() code path unchanged."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 8110,
+    "est_output_tokens_flash": 582,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

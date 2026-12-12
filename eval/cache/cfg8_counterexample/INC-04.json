@@ -1,0 +1,30 @@
+{
+  "case_id": "INC-04",
+  "pr_number": 2240,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg8_counterexample",
+  "findings": [
+    {
+      "explanation": "`AppContainer.componentDidMount()` unconditionally dispatches `this.props.clearSync()` before calling `this.handleDataRefresh('App started')`, and `lastSyncTime` is stored as a component instance field. When `LanguageProvider` remounts `AppContainer` (e.g., on locale/language updates, including after `localizeUser()` updates user settings), `clearSync()` resets the global Redux `state.board.isSyncing` flag to `false` even if a `getApiObjects()` sync run is currently in flight, and `lastSyncTime` resets to `null`. The immediate `handleDataRefresh('App started')` call then starts a second concurrent `getApiObjects()` run that bypasses the `getState().board.isSyncing` single-flight guard. When the first run completes, its `finally` block also dispatches `syncFinished()`, clearing `isSyncing` while the second run is still active.",
+      "failure_trace": "1. User is logged in and online with a `PENDING` (`needsCreate`) local board, and a sync is already in progress (`state.board.isSyncing === true`, e.g., from `SyncButton` or an earlier refresh awaiting `API.getBoardsSync()` / `syncBoards()`).\n2. A locale/language update causes `LanguageProvider` to remount `AppContainer`.\n3. `AppContainer.componentDidMount()` (`src/components/App/App.container.js`) unconditionally calls `this.props.clearSync()`, which dispatches `CLEAR_SYNC` (`Board.reducer.js`) and sets `state.board.isSyncing = false` while the first `getApiObjects()` thunk is still awaiting network I/O. The remounted instance also has `lastSyncTime = null`.\n4. The next line in `componentDidMount()` calls `this.handleDataRefresh('App started')`, which dispatches `this.props.getApiObjects('App started')`.\n5. In `Board.actions.js` (`getApiObjects`), `if (getState().board.isSyncing)` evaluates to `false`, so the single-flight guard does not skip. Two `getApiObjects()` / `syncBoards()` runs execute concurrently, both read the same pre-PUSH `PENDING`/`needsCreate` board, and both POST it\u2014creating duplicate boards on the server (and the first run's `finally` block clears `isSyncing` prematurely while the second run is still running).",
+      "file": "src/components/App/App.container.js",
+      "line_hint": "componentDidMount (this.props.clearSync() / lastSyncTime)",
+      "severity": "major",
+      "suggested_fix": "Do not clear `isSyncing` unconditionally inside `AppContainer.componentDidMount()`. Instead, reset stale `isSyncing` only once at store rehydration/boot (e.g., in `src/reducers.js` on `persist/REHYDRATE`, by excluding `isSyncing` from redux-persist, or guarding `clearSync()` with a module-level one-time flag), and store `lastSyncTime` at module/Redux scope rather than on the `AppContainer` instance so remounts cannot bypass the single-flight guard or throttle.",
+      "title": "Unconditional clearSync() in AppContainer.componentDidMount() breaks single-flight guard on remount",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "This PR newly adds the single-flight guard in getApiObjects() based on state.board.isSyncing as well as the unconditional this.props.clearSync() call in AppContainer.componentDidMount(). If AppContainer remounts while a sync is already in flight, clearSync() resets state.board.isSyncing to false and the remounted instance has lastSyncTime = null, allowing the immediate handleDataRefresh('App started') call to bypass the single-flight guard and launch a concurrent getApiObjects() run (and causing duplicate board creation / premature syncFinished()). Because clearSync() and the single-flight guard mechanism were introduced by this PR, this is a real concurrency/sync bug introduced by the PR."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 33925,
+    "est_output_tokens_flash": 922,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

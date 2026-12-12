@@ -1,0 +1,66 @@
+{
+  "case_id": "INC-09",
+  "pr_number": 2016,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg8_counterexample",
+  "findings": [
+    {
+      "explanation": "In `Login.actions.js`, `changeElevenLabsApiKey` and `tts.initElevenLabsInstance` were placed inside `setAVoice` nested under `if (loginData.settings?.speech)` and `if (userVoiceUri && appLanguageCode === userVoiceLanguageCode && uris.includes(userVoiceUri))`. In typical usage, `SpeechProvider` populates `speech.voices` and `speech.options.voiceURI` (`deviceVoiceUri`) on app startup before the user logs in, so `setAVoice` returns early at lines 93-99 before ever reaching `loginData.settings.speech`. Furthermore, even if `deviceVoiceUri` is unset or in a different language, if the user's saved `voiceURI` on the server is an ElevenLabs voice, `voices` at login time does not yet contain ElevenLabs voices (since `initElevenLabsInstance` and `getVoices()` have not run), making `uris.includes(userVoiceUri)` false and skipping the block (and overwriting the saved voice with `defaultVoiceUri`). Finally, `getVoices()` is not dispatched after `tts.initElevenLabsInstance`, so ElevenLabs voices are not added to Redux state on login.",
+      "failure_trace": "1. User opens Cboard (where `SpeechProvider` sets `speech.options.voiceURI` to the default local voice for `en-US`) and logs in with an account that has `loginData.settings.speech.elevenLabsApiKey = \"sk_...\"`.\n2. `login()` calls `setAVoice({ loginData, dispatch, getState })` in `src/components/Account/Login/Login.actions.js`.\n3. Line 93-98 evaluates `deviceVoiceUri && deviceVoiceLanguageCode === appLanguageCode && uris.includes(deviceVoiceUri)` as `true` and executes `return;`, never reaching lines 123-130. (Even if `deviceVoiceUri` were empty and `loginData.settings.speech.voiceURI` were an ElevenLabs voice ID, `uris.includes(userVoiceUri)` at line 113 is `false` because ElevenLabs voices are not fetched yet, skipping lines 123-130 as well.)\n4. `changeElevenLabsApiKey` and `tts.initElevenLabsInstance` are never called, so the user's ElevenLabs API key and voices are unavailable after login.",
+      "file": "src/components/Account/Login/Login.actions.js",
+      "line_hint": "setAVoice (lines 93-131)",
+      "severity": "major",
+      "suggested_fix": "Extract the `elevenLabsApiKey` handling out of `setAVoice`'s conditional branches and run it directly in `login()` before `setAVoice`: dispatch `changeElevenLabsApiKey(apiKey)`, call `tts.initElevenLabsInstance(apiKey)`, and `await dispatch(getVoices())` before calling `setAVoice` so ElevenLabs voices are available when restoring `loginData.settings.speech.voiceURI`.",
+      "title": "ElevenLabs API key and voices are skipped on login when a default voice is already set or an ElevenLabs voice was saved",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Functional defect in login restoration: changeElevenLabsApiKey and tts.initElevenLabsInstance were placed inside setAVoice's conditional branches in Login.actions.js, causing them to be skipped when a default local voice is set or when the saved ElevenLabs voice isn't in voices yet, and getVoices() is never dispatched. Introduced by the PR's additions to Login.actions.js."
+    },
+    {
+      "explanation": "When the user clears the ElevenLabs API key in Speech Settings, `validateElevenLabsApiKey` in `Speech.container.js` calls `tts.initElevenLabsInstance(null)` before dispatching `changeElevenLabsApiKey(null)`. Inside `tts.js`, `initElevenLabsSynthesizer(apiKey)` computes `const elevenLabsApiKey = apiKey || getStoreApiKey()`. Because `apiKey` is `null` (falsy) and Redux still holds the previous key at that moment, `getStoreApiKey()` returns the old key and `initElevenLabsSynthesizer` instantiates a new `ElevenLabsEngine` with the deleted key instead of returning `null`. The subsequent `getVoices()` call then sees `elevenLabsSynthesizer` is still truthy and keeps fetching and displaying ElevenLabs voices.",
+      "failure_trace": "1. User has a saved `elevenLabsApiKey` (`\"sk_valid...\"`) in Redux (`state.speech.elevenLabsApiKey`) and clears the ElevenLabs input in Speech Settings (`handleUpdateElevenLabsApiKey(null)`).\n2. After the 500ms debounce, `validateElevenLabsApiKey(null)` in `src/components/Settings/Speech/Speech.container.js` executes `tts.initElevenLabsInstance(null)` before `changeElevenLabsApiKey(null)`.\n3. `initElevenLabsSynthesizer(null)` at line 71 of `src/providers/SpeechProvider/tts.js` evaluates `null || getStoreApiKey()`, reading `\"sk_valid...\"` from `store.getState().speech.elevenLabsApiKey` and returning a new `ElevenLabsEngine(\"sk_valid...\")`.\n4. `changeElevenLabsApiKey(null)` clears Redux and `getVoices()` runs, but `if (elevenLabsSynthesizer)` in `tts.getVoices()` is still truthy, so ElevenLabs voices remain in the voice menu and `tts.speak()` continues using the removed key.",
+      "file": "src/providers/SpeechProvider/tts.js",
+      "line_hint": "initElevenLabsSynthesizer (line 71)",
+      "severity": "major",
+      "suggested_fix": "In `Speech.container.js`, dispatch `changeElevenLabsApiKey(null)` before calling `tts.initElevenLabsInstance(null)`. Additionally, in `tts.js` `initElevenLabsSynthesizer(apiKey)`, only fall back to `getStoreApiKey()` when `apiKey === undefined` (e.g., `const elevenLabsApiKey = apiKey !== undefined ? apiKey : getStoreApiKey();`).",
+      "title": "Clearing the ElevenLabs API key falls back to the old key in Redux and keeps ElevenLabs voices active",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Functional defect when clearing the ElevenLabs API key: Speech.container.js calls tts.initElevenLabsInstance(null) before clearing Redux, and tts.js's new initElevenLabsSynthesizer(apiKey) uses `apiKey || getStoreApiKey()`, falling back to the stale key in Redux and keeping ElevenLabs voices/synthesis active. Introduced by this PR in Speech.container.js and tts.js."
+    },
+    {
+      "explanation": "In `Speech.container.js`, `validateElevenLabsApiKey` calls `tts.initElevenLabsInstance(apiKey)` before verifying the key via `await tts.testElevenLabsConnection()`. If a user already has a valid ElevenLabs API key saved in Redux and enters an unauthorized or mistyped key that passes format validation, `elevenLabsSynthesizer` is overwritten with the invalid key. When `testElevenLabsConnection()` returns `{ isValid: false }`, the `else` branch records the UI error without updating Redux, but never restores `tts.initElevenLabsInstance(this.props.elevenLabsApiKey)`, breaking speech for the previously configured ElevenLabs voice.",
+      "failure_trace": "1. User has a valid `elevenLabsApiKey` (`\"sk_good...\"`) saved in Redux and an ElevenLabs voice selected.\n2. User opens Speech Settings and enters/pastes an invalid or expired key (`\"sk_bad...\"`) that matches the format check.\n3. `validateElevenLabsApiKey` in `src/components/Settings/Speech/Speech.container.js` calls `tts.initElevenLabsInstance(\"sk_bad...\")`, mutating the active `elevenLabsSynthesizer` in `tts.js`.\n4. `await tts.testElevenLabsConnection()` returns `{ isValid: false, error: 'UNAUTHORIZED' }`, entering the `else` branch without restoring `\"sk_good...\"`.\n5. User closes Speech Settings and attempts to speak with their active ElevenLabs voice; `synthesizeSpeechElevenLabs` uses `\"sk_bad...\"` and fails.",
+      "file": "src/components/Settings/Speech/Speech.container.js",
+      "line_hint": "validateElevenLabsApiKey (lines 94-116)",
+      "severity": "major",
+      "suggested_fix": "Test candidate API keys with a temporary `ElevenLabsEngine` instance (or pass `apiKey` to `testElevenLabsConnection(apiKey)`) and only call `tts.initElevenLabsInstance(apiKey)` once `result.isValid` is `true` (or restore `this.props.elevenLabsApiKey` on validation failure).",
+      "title": "Testing an invalid API key overwrites the working ElevenLabs synthesizer instance",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Functional TTS defect: validateElevenLabsApiKey in Speech.container.js calls tts.initElevenLabsInstance(apiKey) before testElevenLabsConnection() and does not restore the previous valid key on failure, breaking active ElevenLabs speech. Introduced by this PR's validateElevenLabsApiKey implementation."
+    },
+    {
+      "explanation": "`.Speech__HelpText` hardcodes light-theme colors (`border-top: 1px solid #eee;` and `color: #777;`) instead of using theme-aware palette colors. Inside Material-UI `<Paper>` in dark mode (`#424242` background), `#777` text and `#eee` border fail to adapt to the dark theme and produce low text contrast (~2.1:1).",
+      "failure_trace": "1. User enables Cboard's dark theme and opens Settings -> Speech.\n2. `<Paper>` renders with a dark background (`#424242`), while `.Speech__HelpText` in `src/components/Settings/Speech/Speech.css` applies hardcoded `color: #777` and `border-top: 1px solid #eee`.\n3. The ElevenLabs API key help text renders with poor contrast against the dark surface and a harsh bright divider line.",
+      "file": "src/components/Settings/Speech/Speech.css",
+      "line_hint": ".Speech__HelpText (lines 5-11)",
+      "severity": "minor",
+      "suggested_fix": "Style the help text and divider using Material-UI's theme-aware JSS `styles` in `Speech.component.js` (e.g., `theme.palette.text.secondary` and `theme.palette.divider`) instead of hardcoded `#777` and `#eee` in `Speech.css`.",
+      "title": "Hardcoded light-mode colors in `.Speech__HelpText` degrade dark-mode contrast",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Accessibility/contrast regression in dark mode: hardcoded light-mode colors (`color: #777`, `border-top: 1px solid #eee`) inside dark-mode Paper (`#424242`) yield ~2.1:1 contrast ratio. Newly added in Speech.css by this PR."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 40679,
+    "est_output_tokens_flash": 2405,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

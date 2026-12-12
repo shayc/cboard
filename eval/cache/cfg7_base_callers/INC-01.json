@@ -1,0 +1,29 @@
+{
+  "case_id": "INC-01",
+  "pr_number": 2334,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg7_base_callers",
+  "findings": [
+    {
+      "explanation": "`isCordova()` is changed from checking `!!window.cordova` to returning `IS_PACKAGED_APP` (derived at module load from `isPackagedApp()`, i.e., `window.location.protocol !== 'http:' && window.location.protocol !== 'https:'`). This conflates packaged-origin detection (`isPackagedApp()`) with Cordova native bridge presence (`window.cordova`) and causes two concrete regressions:\n\n1. **Blank screen hang when Cordova is absent on non-HTTP(S) origins:** In `src/index.js` (line 76), app mounting is gated on `isCordova() ? onCordovaReady(renderApp) : renderApp();`. On any `file://` or other non-HTTP(S) origin where `cordova.js` is not loaded (e.g., local file preview or a non-Cordova packaged shell), `isCordova()` now returns `true`, so `onCordovaReady(renderApp)` waits indefinitely for a `deviceready` event that never fires and `renderApp()` is never called.\n2. **Broken `isCordova()` / `isElectron()` contract when `window.cordova` is not yet set:** Even on real packaged apps before `window.cordova` is initialized (the scenario the PR targets), `isCordova()` returns `true` while `isAndroid()`, `isElectron()`, and `isIOS()` return `false` (due to `window.cordova?.platformId`). Consequently, guards like `isCordova() && !isElectron()` in `src/components/Account/Login/Login.actions.js` (lines 30, 58) and `src/components/App/App.container.js` (line 89) misclassify Electron as mobile Cordova (attempting `window.FirebasePlugin` calls) and skip web `window.gtag` tracking (`!isCordova()`). Callers needing module-load packaged-app detection should use `isPackagedApp()`, while `isCordova()` must continue checking for the Cordova bridge.",
+      "file": "src/cordova-util.js",
+      "line_hint": "IS_PACKAGED_APP / isCordova (lines 4-19)",
+      "severity": "critical",
+      "suggested_fix": "Keep `isCordova` checking for the Cordova runtime (`export const isCordova = () => !!window.cordova;`) rather than deriving it from `isPackagedApp()`. Update any callers that need module-load packaged-origin detection (before `window.cordova` is available) to call `isPackagedApp()` directly instead of redefining `isCordova()`.",
+      "title": "Conflating isCordova() with isPackagedApp() can hang app startup on non-Cordova packaged origins and breaks platform checks before window.cordova initializes",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Changing isCordova() from `!!window.cordova` to `IS_PACKAGED_APP` (derived from `isPackagedApp()`) breaks the contract between Cordova runtime presence and non-HTTP(S) origin detection. This is directly introduced by the PR's change to `isCordova` in `src/cordova-util.js` and causes real behavioral regressions: hanging startup in `src/index.js` on non-Cordova non-HTTP(S) origins where `deviceready` never fires, and causing `isCordova() && !isElectron()` guards in callers like `Login.actions.js` and `App.container.js` to misclassify Electron or pre-init states when `window.cordova` is not yet set."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 13346,
+    "est_output_tokens_flash": 755,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

@@ -1,0 +1,42 @@
+{
+  "case_id": "CTRL-08",
+  "pr_number": 2286,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg8_counterexample",
+  "findings": [
+    {
+      "explanation": "In `SubscriptionPlans.js`, the new \"Fix Payment on PayPal\" button is gated by `!isCordova() && isLogged && status === SUSPENDED`, while the plan cards grid is hidden whenever `status === SUSPENDED` across all platforms. In Cboard, `isCordova()` returns `true` for Electron (Windows desktop app, which uses PayPal subscriptions via `window.cordova.plugins.DefaultBrowser.open`) as well as Android and iOS. As a result, a logged-in Electron or Cordova mobile user whose PayPal subscription is suspended sees the red alert instructing them to fix their payment on PayPal, but receives neither the fix-payment button nor any plan cards.",
+      "failure_trace": "1. A logged-in user on the Windows Electron app (`isCordova() === true`, `isElectron() === true`) or Cordova mobile app (`isCordova() === true`) opens Settings -> Subscribe while their PayPal subscription has `status === 'suspended'`. -> 2. In `src/components/Settings/Subscribe/SubscriptionPlans.js`, `{!isCordova() && isLogged && status === SUSPENDED && (...)}` evaluates to `false` because `isCordova()` is `true`, and `{status !== SUSPENDED && plans.map(...)}` also evaluates to `false`. -> 3. The user sees the red alert saying \"Fix your payment on PayPal to reactivate it\", with no \"Fix Payment on PayPal\" button and no plan cards rendered on screen.",
+      "file": "src/components/Settings/Subscribe/SubscriptionPlans.js",
+      "line_hint": "SubscriptionPlans (~lines 194-223)",
+      "severity": "major",
+      "suggested_fix": "Render a fix-payment button for Cordova/Electron as well when `isLogged && status === SUSPENDED`: on Electron (and Cordova if supported), open `paypalFixPaymentUrl || 'https://www.paypal.com/myaccount/autopay/'` via `window.cordova.plugins.DefaultBrowser.open(...)` (matching the existing `isElectron()` pattern in `SubscriptionPlans.js`).",
+      "title": "Fix-payment button is omitted on Electron and Cordova apps while plan cards are hidden",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "This is a real packaged-app/platform functional defect: the PR added the `!isCordova() && isLogged && status === SUSPENDED` gate for the \"Fix Payment on PayPal\" button while hiding all plan cards via `status !== SUSPENDED` across all platforms. Because `isCordova()` is true on Electron (which uses PayPal via `DefaultBrowser.open`) and Cordova mobile apps, logged-in users on those platforms with a suspended subscription see the suspended alert with neither the fix-payment button nor any plan cards. Both the new button guard and the plan-card suppression were added in this PR."
+    },
+    {
+      "explanation": "`subscriptionStatus` in `SubscriptionPlans.js` checks `if (isOnTrialPeriod && !isSubscribed && status !== PROCCESING) return ON_TRIAL_PERIOD;` before falling back to `status`. Because a suspended subscription sets `isSubscribed` to `false`, a user whose account is within the 15-day trial window (`isOnTrialPeriod === true`) and whose PayPal subscription is `suspended` gets `subscriptionStatus === 'on_trial_period'`, while the JSX below checks `status === SUSPENDED` directly. This causes the alert banner to display the info-level trial message (\"You are on the 15 day free trial. After it ends, you will need to subscribe...\") while hiding all subscription plans and showing \"Fix Payment on PayPal\".",
+      "failure_trace": "1. A user account created within the last 15 days (`isOnTrialPeriod === true`) has a PayPal subscription with `status === 'suspended'` and `isSubscribed === false`. -> 2. `subscriptionStatus` (line 100 of `src/components/Settings/Subscribe/SubscriptionPlans.js`) returns `ON_TRIAL_PERIOD` instead of `SUSPENDED`, while lines 194 and 222 check `status === SUSPENDED` / `status !== SUSPENDED` directly. -> 3. The Alert renders the blue `on_trial_period` message telling the user they will need to subscribe, while all plan cards are hidden and the \"Fix Payment on PayPal\" button is shown.",
+      "file": "src/components/Settings/Subscribe/SubscriptionPlans.js",
+      "line_hint": "subscriptionStatus (~lines 97-105) vs SUSPENDED checks (~lines 194, 222)",
+      "severity": "minor",
+      "suggested_fix": "Check `status === SUSPENDED` in `subscriptionStatus` before the `isOnTrialPeriod` branch (just like `UNVERIFIED`), or check `subscriptionStatus === SUSPENDED` consistently in the JSX.",
+      "title": "Trial-period alert overrides suspended alert when `isOnTrialPeriod` is true",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "This is a behavioral UI/state defect: when `isOnTrialPeriod` is true and `status === SUSPENDED` (`isSubscribed` is false), `subscriptionStatus` returns `ON_TRIAL_PERIOD` (rendering the blue trial-period info alert) while the new JSX checks `status === SUSPENDED` directly, hiding all plan cards and showing the \"Fix Payment on PayPal\" button. This is introduced by the PR as an incomplete new mechanism: the PR added `SUSPENDED` alert styling, message, and direct `status === SUSPENDED` JSX branches without adding a corresponding `status === SUSPENDED` branch in `subscriptionStatus` before the `isOnTrialPeriod` check."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 27134,
+    "est_output_tokens_flash": 1286,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

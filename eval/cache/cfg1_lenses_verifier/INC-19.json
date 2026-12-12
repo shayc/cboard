@@ -1,0 +1,29 @@
+{
+  "case_id": "INC-19",
+  "pr_number": 1431,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "`src/history.js` calls `isCordova()` synchronously at module evaluation time to choose between `createHashHistory()` and `createBrowserHistory()`. In packaged Cordova/Electron apps, `window.cordova` is not guaranteed to be initialized when ES modules are first evaluated (as documented in `AGENTS.md`, `isPackagedApp()` must be used at module load instead of `isCordova()`). If `window.cordova` is still undefined when `src/history.js` is imported, `isCordova()` returns `false` and `history` is permanently created with `createBrowserHistory()`. Combined with `src/components/Board/Board.actions.js` changing `goTo` from `` `index.html#/board/${homeBoardId}` `` to `` `/board/${homeBoardId}` ``, `history.replace(goTo)` mutates the `file://`/`app://` pathname instead of the URL hash, breaking route matching and board loading on packaged devices.",
+      "file": "src/history.js",
+      "line_hint": "L2-L4",
+      "severity": "critical",
+      "suggested_fix": "Use `isPackagedApp()` (which does not depend on `window.cordova` already being populated at module evaluation time) instead of `isCordova()` in `src/history.js`:\n\n```js\nimport { createBrowserHistory, createHashHistory } from 'history';\nimport { isPackagedApp } from './cordova-util';\n\nconst history = isPackagedApp() ? createHashHistory() : createBrowserHistory();\nexport default history;\n```",
+      "title": "`isCordova()` evaluated at module import time before `window.cordova` is guaranteed to exist"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 10837,
+    "est_output_tokens_flash": 1392,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 3,
+    "post_verifier_count": 1
+  }
+}

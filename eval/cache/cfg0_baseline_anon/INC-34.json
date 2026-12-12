@@ -1,0 +1,42 @@
+{
+  "case_id": "INC-34",
+  "pr_number": 1626,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg0_baseline_anon",
+  "findings": [
+    {
+      "explanation": "`handleRepeatLastSpokenSentence` uses `output.findLast(...)`, which is an ES2023 method (added in Chromium 97). Per the repository's native app constraints (`AGENTS.md`), the Windows Electron app runs Chromium 93 and the build does not polyfill newer built-ins like `findLast`. Pressing Ctrl+Shift+Z or Ctrl+Y on Chromium 93 / older browsers throws `TypeError: output.findLast is not a function`, breaking the repeat-last-sentence feature.",
+      "file": "src/components/Board/Output/Output.container.js",
+      "line_hint": "handleRepeatLastSpokenSentence (diff lines ~239-241)",
+      "severity": "major",
+      "suggested_fix": "Replace `output.findLast(...)` with a backward loop compatible with Chromium 93, e.g.:\n\n```js\nlet lastSpokenSymbol = null;\nfor (let i = output.length - 2; i >= 0; i--) {\n  if (output[i] && output[i].label) {\n    lastSpokenSymbol = output[i];\n    break;\n  }\n}\n```",
+      "title": "Array.prototype.findLast breaks on Chromium 93 (Windows Electron app)"
+    },
+    {
+      "explanation": "When no matching prior symbol is found (for example when `output` is empty, has only one symbol, or has no earlier symbol with a `label`), `text` falls back to `''` and `this.speakOutput('')` is still called. Inside `speakOutput` (base lines 102-114), this invokes `this.props.clickOutput('')`, `cancelSpeech()`, and `speak('', onend)`, which interrupts any currently playing TTS speech and records an empty output click even though nothing was spoken.",
+      "file": "src/components/Board/Output/Output.container.js",
+      "line_hint": "handleRepeatLastSpokenSentence (diff lines ~242-243)",
+      "severity": "major",
+      "suggested_fix": "Only call `this.speakOutput` when a non-empty string label is found:\n\n```js\nif (lastSpokenSymbol && typeof lastSpokenSymbol.label === 'string' && lastSpokenSymbol.label.trim()) {\n  this.speakOutput(lastSpokenSymbol.label);\n}\n```",
+      "title": "Empty fallback calls speakOutput('') and cancels active TTS speech"
+    },
+    {
+      "explanation": "`handleRepeatLastSpokenSentence` assumes live-mode structure (`index !== output.length - 1` to skip the trailing `defaultLiveTile` and reading a single `element.label` from `this.props.output`), but it never checks `this.props.isLiveMode` and does not handle standard symbol output or live-mode semantics properly:\n1. In standard symbol mode (`!isLiveMode`), `output` contains multiple symbols forming a sentence (spoken via `play()` using `this.state.translatedOutput` and `outputReducer` with `vocalization || label`). Skipping `output.length - 1` omits the final symbol, speaks only a single earlier symbol's untranslated `label` instead of the sentence, ignores `vocalization` and `labelKey` translations, and speaks nothing when `output` has 1 symbol.\n2. The `keydown` listener is attached globally on `document` without scoping to live mode or the board output, so pressing Ctrl+Y / Ctrl+Shift+Z to redo text in unrelated inputs (e.g., dialogs, board/tile editors, search) also triggers TTS.",
+      "file": "src/components/Board/Output/Output.container.js",
+      "line_hint": "componentDidMount / handleRepeatLastSpokenSentence (diff lines ~67-75, 231-245)",
+      "severity": "major",
+      "suggested_fix": "Clarify and separate behavior by mode: in `isLiveMode`, find the last spoken live tile (prior to the trailing empty live input tile) and speak its label; in standard mode, replay the full translated output via `this.play()` (or only enable the redo shortcut when `isLiveMode` is active and focus is within the output/board rather than unrelated inputs). Also read from `this.state.translatedOutput` or handle `vocalization`/`labelKey` consistently with `play()`.",
+      "title": "Shortcut ignores isLiveMode, skips the last symbol in normal mode, and ignores translated labels/vocalizations"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 3534,
+    "est_output_tokens_flash": 939,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

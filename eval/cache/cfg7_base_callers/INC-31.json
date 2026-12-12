@@ -1,0 +1,40 @@
+{
+  "case_id": "INC-31",
+  "pr_number": 1668,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg7_base_callers",
+  "findings": [
+    {
+      "explanation": "In `EditToolbar.component.js`, the confirm `Button` inside the delete confirmation `<Dialog>` uses `onClick={onDeleteClick}` without calling `handleClose()` (which sets `openDeleteTiles` back to `false`). Because `openDeleteTiles` state lives in `EditToolbar` (which stays mounted across selection sessions), confirming deletion leaves `openDeleteTiles` set to `true`: if `isSelecting` stays `true`, the modal remains stuck open on screen after the tiles are deleted; if `onDeleteClick` exits `isSelecting` mode, `openDeleteTiles` remains `true` so the next time the user enters Edit mode, the delete confirmation dialog immediately opens on its own.",
+      "file": "src/components/Board/EditToolbar/EditToolbar.component.js",
+      "line_hint": "EditToolbar (lines 107-113 and 196-217)",
+      "severity": "major",
+      "suggested_fix": "Close the dialog when confirming deletion, e.g.:\n```jsx\nconst handleConfirmDelete = () => {\n  handleClose();\n  if (onDeleteClick) {\n    onDeleteClick();\n  }\n};\n```\nand pass `onClick={handleConfirmDelete}` to the confirmation `<Button>`.",
+      "title": "Delete confirmation dialog does not close or reset state on confirm",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The new confirmation Dialog added in this PR passes onClick={onDeleteClick} to the confirm Button without calling handleClose() to reset openDeleteTiles to false, leaving the dialog open or re-opening on subsequent edit sessions. This is a behavioral UI defect introduced by the PR."
+    },
+    {
+      "explanation": "The PR adds three required PropTypes (`open`, `onClose`, and misspelled `onDialogAccecpted`) to `EditToolbar.propTypes`, but `EditToolbar` never destructures or uses these props and its caller (`Board.component.js`) does not pass them. Rendering `<EditToolbar>` will emit React PropTypes validation warnings in development and tests.",
+      "file": "src/components/Board/EditToolbar/EditToolbar.component.js",
+      "line_hint": "EditToolbar.propTypes (lines 77-80)",
+      "severity": "minor",
+      "suggested_fix": "Remove the unused `open`, `onClose`, and `onDialogAccecpted` entries from `EditToolbar.propTypes`.",
+      "title": "Unused `.isRequired` PropTypes added to `EditToolbar` cause console warnings",
+      "category": "nit",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR adds unused .isRequired PropTypes (open, onClose, onDialogAccecpted) to EditToolbar.propTypes, which produces React PropTypes warnings in development/tests without causing a runtime behavioral failure."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 11428,
+    "est_output_tokens_flash": 639,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

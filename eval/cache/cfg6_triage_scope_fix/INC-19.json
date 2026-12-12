@@ -1,0 +1,31 @@
+{
+  "case_id": "INC-19",
+  "pr_number": 1431,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg6_triage_scope_fix",
+  "findings": [
+    {
+      "explanation": "`src/history.js` calls `isCordova()` at top-level module evaluation time to decide between `createHashHistory()` and `createBrowserHistory()`. At module import time, `window.cordova` may not be initialized yet, so `isCordova()` can return `false` on Cordova devices and permanently initialize `history` with `createBrowserHistory()`. Because `src/components/Board/Board.actions.js` also removes the `index.html#/board/${homeBoardId}` prefix and unconditionally calls `history.replace('/board/' + homeBoardId)`, using `BrowserHistory` on packaged `file://` or `app://localhost` apps rewrites the URL path away from `index.html`, breaking board navigation, asset paths, or reloads to a blank screen (and fails to cover packaged Electron apps that also lack `window.cordova`).",
+      "file": "src/history.js",
+      "line_hint": "L1-L5",
+      "severity": "critical",
+      "suggested_fix": "Use `isPackagedApp()` from `./cordova-util` instead of `isCordova()` at module load time:\n```js\nimport { createBrowserHistory, createHashHistory } from 'history';\nimport { isPackagedApp } from './cordova-util';\n\nconst history = isPackagedApp() ? createHashHistory() : createBrowserHistory();\nexport default history;\n```",
+      "title": "isCordova() called at module evaluation time in src/history.js can fall back to BrowserHistory on packaged apps",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR introduces a top-level `isCordova()` call at module evaluation time in `src/history.js` (where `window.cordova` may not yet be set and Electron packaged apps are missed) and removes the runtime `isCordova()` `index.html#` workaround in `src/components/Board/Board.actions.js`. Falling back to `createBrowserHistory()` on packaged `file://` or `app://localhost` apps breaks navigation, asset paths, and reloads, which is a functional packaged-app defect introduced by this PR."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 7265,
+    "est_output_tokens_flash": 483,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg5_review_md"
+  }
+}

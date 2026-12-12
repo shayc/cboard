@@ -1,0 +1,48 @@
+{
+  "case_id": "INC-41",
+  "pr_number": 1182,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [
+    {
+      "category": "bug",
+      "explanation": "`voice.lang?.startsWith('sr')` accesses `voice.lang` before the `if (!voice)` guard. Although optional chaining handles `voice.lang` being undefined, it still throws a `TypeError: Cannot read properties of undefined (reading 'lang')` (or `null`) whenever `voice` itself is falsy, bypassing the guard and crashing the Speech settings component.",
+      "file": "src/components/Settings/Speech/Speech.component.js",
+      "line_hint": "getVoiceLabel (lines 52-56)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Move `const isSerbianVoice = voice.lang?.startsWith('sr');` after the `if (!voice) { return undefined; }` guard (or use `voice?.lang?.startsWith('sr')`).",
+      "title": "Null dereference on `voice` before falsy guard in `getVoiceLabel`"
+    },
+    {
+      "category": "bug",
+      "explanation": "`localizeSerbianVoicesNames` matches any `voiceLang` starting with `'sr'` (e.g. `'sr'`, `'sr-BA'`, `'sr-Latn-RS'`, `'sr-Cyrl-RS'`, `'sr_RS'`), but `getNativeNameOfDialect` only handles `'sr-ME'`, `'sr-SP'`, and `'sr-RS'`. For any other `'sr*'` tag, `getNativeNameOfDialect` returns `undefined`, resulting in voice names like `\"<voiceName> - undefined\"` in the UI. Additionally, if `voice.name` was not set (neither `name` nor `DisplayName` present), `voiceName` is `undefined`.",
+      "file": "src/providers/SpeechProvider/SpeechProvider.actions.js",
+      "line_hint": "getVoices / localizeSerbianVoicesNames (lines 162-172, 198)",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Return `voiceName` unchanged when `getNativeNameOfDialect(voiceLang)` returns no match (or add a fallback/check that both `voiceName` and `nativeDialectName` are defined before formatting `${voiceName} - ${nativeDialectName}`).",
+      "title": "Unhandled `sr*` locale tags produce `undefined` in Serbian voice names"
+    },
+    {
+      "category": "nit",
+      "explanation": "Because `getVoices()` now appends ` - Crnogorski jezik` to `voice.name` for `sr-ME` voices, a voice originally named `'srpski Crna Gora'` with `lang` starting with `'sr'` will have `voice.name === 'srpski Crna Gora - Crnogorski jezik'`, so `if (voice.name === 'srpski Crna Gora')` in `getVoiceLabel` will never match.",
+      "file": "src/components/Settings/Speech/Speech.component.js",
+      "line_hint": "getVoiceLabel (lines 57-59)",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Remove the unreachable `voice.name === 'srpski Crna Gora'` branch if the localized name should be displayed instead of `voice.voiceURI`, or match `voice.name?.startsWith('srpski Crna Gora')` if `voice.voiceURI` is still intended.",
+      "title": "Special case for `'srpski Crna Gora'` is bypassed by name localization"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 4182,
+    "est_output_tokens_flash": 673,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

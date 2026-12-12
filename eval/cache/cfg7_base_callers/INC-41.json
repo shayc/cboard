@@ -1,0 +1,40 @@
+{
+  "case_id": "INC-41",
+  "pr_number": 1182,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg7_base_callers",
+  "findings": [
+    {
+      "explanation": "`getVoiceLabel` reads `voice.lang?.startsWith('sr')` before checking `if (!voice)`. Although optional chaining guards `voice.lang`, `voice` itself is dereferenced unconditionally, so if `voice` is `undefined` or `null` (which the immediately following `if (!voice)` guard and the `voice && ...` checks in the `Speech` component anticipate), rendering `Speech` throws a `TypeError` and crashes the Speech settings view.",
+      "file": "src/components/Settings/Speech/Speech.component.js",
+      "line_hint": "getVoiceLabel (lines 52-62)",
+      "severity": "major",
+      "suggested_fix": "Move `const isSerbianVoice = voice.lang?.startsWith('sr');` after the `if (!voice) { return undefined; }` guard (or use `voice?.lang?.startsWith('sr')`).",
+      "title": "Dereferencing `voice` before null/undefined guard in `getVoiceLabel`",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "In `src/components/Settings/Speech/Speech.component.js`, the PR adds `const isSerbianVoice = voice.lang?.startsWith('sr');` before the existing `if (!voice)` guard in `getVoiceLabel`. This dereferences `voice` when it is null or undefined and causes a runtime `TypeError` crash, directly introduced by the PR."
+    },
+    {
+      "explanation": "`localizeSerbianVoicesNames` enters the `if (voiceLang?.startsWith('sr'))` branch for any `sr*` language tag, but `getNativeNameOfDialect` only returns a string for `'sr-ME'`, `'sr-SP'`, and `'sr-RS'`. For any other Serbian tag (e.g., `'sr'`, `'sr-Latn-RS'`, `'sr-Cyrl-RS'`, `'sr-BA'`, or `'sr_RS'`), `getNativeNameOfDialect` implicitly returns `undefined`, corrupting `voice.name` to `\"<voiceName> - undefined\"`.",
+      "file": "src/providers/SpeechProvider/SpeechProvider.actions.js",
+      "line_hint": "getVoices / localizeSerbianVoicesNames (lines 162-172)",
+      "severity": "minor",
+      "suggested_fix": "Only append the dialect suffix when `getNativeNameOfDialect(voiceLang)` returns a defined label (or provide a fallback return value in `getNativeNameOfDialect`), and return `voiceName` unchanged otherwise.",
+      "title": "Missing fallback in `getNativeNameOfDialect` appends `\" - undefined\"` for other `sr*` tags",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "In `src/providers/SpeechProvider/SpeechProvider.actions.js`, the PR introduces `localizeSerbianVoicesNames` and `getNativeNameOfDialect`, which matches any `voiceLang?.startsWith('sr')` but only returns a string for `'sr-ME'`, `'sr-SP'`, and `'sr-RS'`. Other `sr*` language tags cause `getNativeNameOfDialect` to return `undefined`, corrupting `voice.name` to `\"<voiceName> - undefined\"`. This behavioral defect was newly introduced by the PR."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 12119,
+    "est_output_tokens_flash": 675,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

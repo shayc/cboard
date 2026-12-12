@@ -1,0 +1,33 @@
+{
+  "case_id": "INC-39",
+  "pr_number": 1437,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg11_targeted_callers",
+  "findings": [
+    {
+      "explanation": "In Apache Cordova (`cordova-ios`), `window.cordova.platformId` is lowercase `'ios'`, matching the lowercase convention used by `'android'` and `'electron'` in `isAndroid` and `isElectron`. Checking `=== 'iOS'` causes `isIOS()` to always return `false` on Cordova iOS devices.",
+      "file": "src/cordova-util.js",
+      "line_hint": "isIOS (line 9)",
+      "severity": "major",
+      "suggested_fix": "Compare `window.cordova.platformId === 'ios'` instead of `'iOS'`:\n```js\nexport const isIOS = () => isCordova() && window.cordova.platformId === 'ios';\n```",
+      "title": "isIOS checks for 'iOS' instead of Cordova's lowercase 'ios' platformId",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "Running inside Cordova on an iOS device sets window.cordova.platformId to lowercase 'ios' -> isIOS() in src/cordova-util.js line 9 evaluates window.cordova.platformId === 'iOS' -> strict equality fails and isIOS() always returns false on iOS.",
+      "_triage_reason": "In Apache Cordova (cordova-ios), window.cordova.platformId is lowercase 'ios' (consistent with 'android' and 'electron' in lines 3-7). Comparing against 'iOS' causes isIOS() to always return false on iOS devices."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 6933,
+    "est_output_tokens_flash": 310,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg5_review_md",
+    "posthoc_dropped_fps": 0
+  }
+}

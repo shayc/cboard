@@ -1,0 +1,29 @@
+{
+  "case_id": "INC-54",
+  "pr_number": 1104,
+  "kind": "incident",
+  "severity": "minor",
+  "config_id": "cfg7_base_callers",
+  "findings": [
+    {
+      "explanation": "Adding `position: absolute; top: 0; left: 0;` directly to `.Symbol` (which also sets `width: 100%; height: 100%;`) affects every `.Symbol` instance in the application, not just tiles inside `.Tile` / `FixedGrid`. As seen in `Symbol.css` itself (`.LiveSymbolOutput__value > .Symbol` and `.SymbolOutput .scanner__focused`), `.Symbol` is also used in `SymbolOutput` and `LiveSymbolOutput` outside `.Tile`. While `.Tile` has `transform: translateZ(0)` (creating a containing block per tile), taking `.Symbol` out of normal/flex flow globally causes `.Symbol` elements in non-tile containers (such as multiple symbols in the `SymbolOutput` sentence bar, or any container without `position: relative` and explicit dimensions) to collapse their parent's intrinsic size, stretch to `100%` of the nearest positioned ancestor, and stack/overlap at `top: 0; left: 0`.",
+      "file": "src/components/Board/Symbol/Symbol.css",
+      "line_hint": ".Symbol (lines 1-12) and .Tile .Symbol (lines 14-17)",
+      "severity": "major",
+      "suggested_fix": "Scope `position: absolute; top: 0; left: 0;` to `.Tile .Symbol` (or specifically fixed-grid tiles) instead of `.Symbol` globally, so `.Symbol` instances in `SymbolOutput`, `LiveSymbolOutput`, and other non-tile contexts remain in normal/flex layout flow.",
+      "title": "Unscoped `position: absolute` on `.Symbol` breaks non-tile `.Symbol` layouts (e.g., `SymbolOutput` / `LiveSymbolOutput`)",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "This PR adds `position: absolute; top: 0; left: 0;` directly to `.Symbol` in `src/components/Board/Symbol/Symbol.css` (lines 9-11 in the diff) instead of scoping it to `.Tile .Symbol`, which breaks the layout of non-tile `.Symbol` consumers such as `.LiveSymbolOutput__value > .Symbol` and `.SymbolOutput` by removing them from normal/flex flow and stacking them at `top: 0; left: 0;`. This is a functional UI/layout defect directly introduced by the PR's diff."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 10006,
+    "est_output_tokens_flash": 500,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

@@ -1,0 +1,38 @@
+{
+  "case_id": "INC-26",
+  "pr_number": 2152,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [
+    {
+      "category": "bug",
+      "explanation": "The PR deletes `skinToneOptionsTitle`, `skinToneOptionsDesc`, `hairColorOptionsTitle`, and `hairColorOptionsDesc` from `SymbolSearch.messages.js` and `src/translations/src/cboard.json`. None of the tour/walkthrough messages in `SymbolSearch.messages.js` are used directly in `SymbolSearch.component.js`; they exist for `SymbolSearchTour` (`./SymbolSearchTour.component`), which `SymbolSearch` still renders when `isSymbolSearchTourEnabled` is true (`SymbolSearch.component.js` lines 602-608), and `SymbolSearchTour.component.js` is not updated in this PR. Deleting those message descriptors while `SymbolSearchTour` still references them will pass `undefined` to `intl.formatMessage(...)` and throw at runtime when the SymbolSearch tour is enabled.",
+      "file": "src/components/Board/SymbolSearch/SymbolSearch.messages.js",
+      "line_hint": "lines 41-58 (deleted); SymbolSearch.component.js lines 602-608",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Restore `skinToneOptionsTitle`, `skinToneOptionsDesc`, `hairColorOptionsTitle`, and `hairColorOptionsDesc` in `SymbolSearch.messages.js` and `src/translations/src/cboard.json` (updating `skinToneOptionsDesc` to mention Cboard Symbols), or update `SymbolSearchTour.component.js` to remove or replace references to those four message keys.",
+      "title": "Deleting tour messages from SymbolSearch.messages.js without updating SymbolSearchTour"
+    },
+    {
+      "category": "nit",
+      "explanation": "Both `HairColorSelect` and `SkinToneSelect` previously read `iconColor` from `this.props` and applied `style={{ color: iconColor ? iconColor : 'inherit' }}` to the `IconButton`. This PR removes `iconColor` destructuring and replaces the style with `style={{ color: disabled ? '' : 'inherit' }}`, silently ignoring `iconColor` if passed by any caller. Additionally, `HairColorSelect.defaultProps` omits `disabled: false` whereas `SkinToneSelect.defaultProps` defines it.",
+      "file": "src/components/UI/ColorSelect/HairColorSelect.js",
+      "line_hint": "render() lines 112, 141 and SkinToneSelect.js lines 100, 128",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Destructure `iconColor` alongside `disabled` in both `HairColorSelect` and `SkinToneSelect`, use `style={{ color: disabled ? '' : iconColor || 'inherit' }}`, and add `disabled: false` to `HairColorSelect.defaultProps`.",
+      "title": "Removed iconColor prop handling in HairColorSelect and SkinToneSelect"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 11219,
+    "est_output_tokens_flash": 618,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

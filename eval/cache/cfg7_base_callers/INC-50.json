@@ -1,0 +1,40 @@
+{
+  "case_id": "INC-50",
+  "pr_number": 1823,
+  "kind": "incident",
+  "severity": "minor",
+  "config_id": "cfg7_base_callers",
+  "findings": [
+    {
+      "explanation": "In `render()`, `TileEditor` passes `selectedColor={this.state.selectedBackgroundColor || tileInView.backgroundColor}` to `ColorSelect`. When `this.state.selectedBackgroundColor` is `''` and `tileInView.backgroundColor` is `undefined` (which `getOriginalTileBackground()` itself guards against via `editingTiles?.[activeStep]?.backgroundColor || this.getDefaultColor()`), `selectedColor` evaluates to `undefined`. This violates `ColorSelect.propTypes.selectedColor` (`PropTypes.string.isRequired`), passes `value={undefined}` to Material-UI's `<RadioGroup>` (switching it from uncontrolled to controlled once a color is chosen), and causes `defaultColor !== selectedColor` in `ColorSelect` to evaluate to `true`, displaying the \"Clear selection\" button even when no color has been selected or changed. Additionally, in `handleColorChange`, `this.props.editingTiles.length` omits the optional chaining used in `getOriginalTileBackground()` (`editingTiles?.[activeStep]`), which would throw a `TypeError` if `editingTiles` is `undefined` and `color` is empty.",
+      "file": "src/components/Board/TileEditor/TileEditor.component.js",
+      "line_hint": "handleColorChange / render ColorSelect (lines 405-417, 663-674)",
+      "severity": "minor",
+      "suggested_fix": "Ensure `selectedColor` always resolves to a string (e.g., `this.state.selectedBackgroundColor || tileInView.backgroundColor || this.getDefaultColor()`, or `''` if `defaultColor` should match) and use `this.editingTile()` (or `this.props.editingTiles?.length`) in `handleColorChange`.",
+      "title": "selectedColor can be undefined when tile backgroundColor is unset, and editingTiles lacks guard in handleColorChange",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR introduces `defaultColor !== selectedColor` in ColorSelect and changes `selectedColor` in TileEditor to `this.state.selectedBackgroundColor || tileInView.backgroundColor`, which evaluates to `undefined` when `tileInView.backgroundColor` is unset, causing `<RadioGroup>` to switch from uncontrolled to controlled and spuriously rendering the Clear selection button; it also introduces `this.props.editingTiles.length` in `handleColorChange` without an undefined guard."
+    },
+    {
+      "explanation": "In `ColorSelect`, `HuePicker` from `react-color` is rendered directly inside Material-UI's `<RadioGroup>` (`role=\"radiogroup\"`), which is semantically invalid for non-radio slider controls. Furthermore, `react-color`'s `HuePicker` only binds pointer/touch handlers and exposes no keyboard navigation, `role=\"slider\"`, or accessible label, making the Custom color picker unusable for keyboard and switch-scanning users. In addition, the new `'Custom'` entry in `colorSchemes` is a hardcoded English UI string rather than localized via `ColorSelect.messages.js` and `intl.formatMessage`.",
+      "file": "src/components/UI/ColorSelect/ColorSelect.js",
+      "line_hint": "colorSchemes / render HuePicker inside RadioGroup (lines 38-41, 102-116)",
+      "severity": "minor",
+      "suggested_fix": "Move `HuePicker` outside `<RadioGroup>` (or render it as a sibling rather than a child of `role=\"radiogroup\"`), add a localized accessible label and keyboard-accessible hue adjustment (or native `<input type=\"range\">` / ARIA slider wrapper), and localize the `'Custom'` scheme name using `ColorSelect.messages.js` and `src/translations/src/cboard.json`.",
+      "title": "HuePicker inside RadioGroup lacks keyboard/screen-reader accessibility and 'Custom' label is not localized",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR introduces `HuePicker` directly inside Material-UI's `<RadioGroup>` without keyboard/switch-scanning or ARIA slider accessibility, and introduces an unlocalized hardcoded `'Custom'` scheme name in `colorSchemes` instead of using `intl.formatMessage` and `ColorSelect.messages.js`."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 19881,
+    "est_output_tokens_flash": 978,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

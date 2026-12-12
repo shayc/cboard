@@ -1,0 +1,30 @@
+{
+  "case_id": "INC-48",
+  "pr_number": 1880,
+  "kind": "incident",
+  "severity": "minor",
+  "config_id": "cfg8_counterexample",
+  "findings": [
+    {
+      "explanation": "A leftover `console.log('pages', pages);` debug statement was added inside the `Grid` component body and will run on every render in production.",
+      "failure_trace": "1. Render any board using `FixedGrid` (`Grid` component). 2. Execution hits the added line `+  console.log('pages', pages);` at line 45 of `src/components/FixedGrid/Grid.js`. 3. The `pages` array is logged to the console on every render of `Grid`.",
+      "file": "src/components/FixedGrid/Grid.js",
+      "line_hint": "45",
+      "severity": "minor",
+      "suggested_fix": "Remove `console.log('pages', pages);` from `Grid`.",
+      "title": "Leftover console.log debug statement in Grid component",
+      "category": "nit",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "A leftover debug `console.log('pages', pages);` statement was added on a `+` line in `src/components/FixedGrid/Grid.js` by this PR, which explicitly falls under the `\"nit\"` category and `\"introduced_by_pr\"` scope."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 8315,
+    "est_output_tokens_flash": 247,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

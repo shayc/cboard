@@ -1,0 +1,112 @@
+{
+  "case_id": "INC-09",
+  "pr_number": 2016,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg4_sibling_hunt",
+  "findings": [
+    {
+      "explanation": "In `Speech.container.js`, `validateElevenLabsApiKey` calls `tts.initElevenLabsInstance(null)` before calling `changeElevenLabsApiKey(null)` when `!apiKey`. In `tts.js`, `initElevenLabsInstance(null)` passes `null` to `initElevenLabsSynthesizer(apiKey)`, which computes `const elevenLabsApiKey = apiKey || getStoreApiKey()`. Because `apiKey` is `null` (falsy) and Redux has not yet cleared `state.speech.elevenLabsApiKey`, `getStoreApiKey()` returns the old API key and re-creates an `ElevenLabsEngine` with it instead of resetting `elevenLabsSynthesizer` to `null`. Subsequent `getVoices()` calls still see a non-null `elevenLabsSynthesizer` and continue fetching/showing ElevenLabs voices even after the user clears their key.",
+      "file": "src/providers/SpeechProvider/tts.js",
+      "line_hint": "initElevenLabsSynthesizer / initElevenLabsInstance (lines 59-77, 120-123) and Speech.container.js validateElevenLabsApiKey (lines 74-82)",
+      "severity": "major",
+      "suggested_fix": "In `tts.js`, only fall back to `getStoreApiKey()` when `apiKey === undefined` (or short-circuit to `null` in `initElevenLabsInstance` when `!apiKey`), and in `Speech.container.js` dispatch `changeElevenLabsApiKey(null)` before calling `tts.initElevenLabsInstance(null)`.",
+      "title": "Clearing ElevenLabs API key fails to clear `elevenLabsSynthesizer` due to store fallback order",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Functional defect where clearing the ElevenLabs API key fails to reset `elevenLabsSynthesizer` to `null` and keeps fetching/displaying ElevenLabs voices. Introduced by this PR's changes in `Speech.container.js` (calling `tts.initElevenLabsInstance(null)` before `changeElevenLabsApiKey(null)`) and `tts.js` (`initElevenLabsSynthesizer` falling back to `apiKey || getStoreApiKey()` when `apiKey` is `null`)."
+    },
+    {
+      "explanation": "In `login()` (`setAVoice`), `changeElevenLabsApiKey` and `tts.initElevenLabsInstance` are placed inside `if (userVoiceUri && appLanguageCode === userVoiceLanguageCode && uris.includes(userVoiceUri))`, which is itself inside `if (voices.length)` and after the early `return` when `deviceVoiceUri` matches. Because `tts.initElevenLabsInstance` and `getVoices()` have not run yet, any saved ElevenLabs `userVoiceUri` is absent from `voices`/`uris`, causing that `if` condition to evaluate to `false`. As a result, `elevenLabsApiKey` is never loaded into Redux or `tts`, the user's saved ElevenLabs voice is overwritten with the default voice, and even when a local voice matches, `getVoices()` is never dispatched after `initElevenLabsInstance` so ElevenLabs voices do not appear in the voice list.",
+      "file": "src/components/Account/Login/Login.actions.js",
+      "line_hint": "login / setAVoice (lines 110-131)",
+      "severity": "major",
+      "suggested_fix": "Load `loginData?.settings?.speech?.elevenLabsApiKey` in `login()` before `setAVoice`: dispatch `changeElevenLabsApiKey`, call `tts.initElevenLabsInstance`, and `await dispatch(getVoices())` so ElevenLabs voices are present in `state.speech.voices` before `setAVoice` resolves the saved `voiceURI`.",
+      "title": "ElevenLabs API key is not loaded on login when using an ElevenLabs or device voice, and voices are not refreshed",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Functional defect where the ElevenLabs API key is not loaded on login when using an ElevenLabs or matching local voice, and the voice list is not refreshed. Introduced by this PR's placement of the new ElevenLabs initialization inside `if (... && uris.includes(userVoiceUri))` in `Login.actions.js` without first initializing and dispatching `getVoices()`."
+    },
+    {
+      "explanation": "`updateUserDataFromAPI` dispatches `changeElevenLabsApiKey` and calls `tts.initElevenLabsInstance` when `newUserData.settings?.speech?.elevenLabsApiKey` is present, but never dispatches `getVoices()`. Since `SpeechProvider.componentDidMount` fetches voices on app startup before `updateUserDataFromAPI` completes, ElevenLabs voices will not be added to `state.speech.voices` until the user manually triggers a voice refresh.",
+      "file": "src/components/App/App.actions.js",
+      "line_hint": "updateUserDataFromAPI (lines 113-129)",
+      "severity": "major",
+      "suggested_fix": "Dispatch `getVoices()` after calling `tts.initElevenLabsInstance(newUserData.settings.speech.elevenLabsApiKey)` in `updateUserDataFromAPI` (and also clear the key/instance if the remote setting was removed).",
+      "title": "`updateUserDataFromAPI` initializes ElevenLabs engine without refreshing the voice list",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Functional defect where `updateUserDataFromAPI` initializes the ElevenLabs engine without dispatching `getVoices()`, leaving ElevenLabs voices missing from `state.speech.voices`. Introduced by this PR's newly added ElevenLabs block in `src/components/App/App.actions.js`."
+    },
+    {
+      "explanation": "`validateElevenLabsApiKey` calls `tts.initElevenLabsInstance(apiKey)` before `await tts.testElevenLabsConnection()`. If `testElevenLabsConnection()` fails (`!result.isValid`), `changeElevenLabsApiKey` is not dispatched so Redux still holds the previous valid key, yet the module-level `elevenLabsSynthesizer` in `tts.js` remains overwritten with the invalid key. This breaks speech synthesis for a previously working ElevenLabs voice if the user mistypes a new key or encounters a transient network error. Additionally, the debounced async callback has no unmount cancellation, allowing `setState` on an unmounted component.",
+      "file": "src/components/Settings/Speech/Speech.container.js",
+      "line_hint": "validateElevenLabsApiKey (lines 71-122)",
+      "severity": "major",
+      "suggested_fix": "Validate the candidate key with a temporary `ElevenLabsEngine` (or `tts.testElevenLabsConnection(apiKey)` without mutating the active instance) and only call `tts.initElevenLabsInstance(apiKey)` when `result.isValid` is `true`. Cancel `this.validateElevenLabsApiKey` in `componentWillUnmount`.",
+      "title": "Failed API key validation leaves `tts` mutated with the invalid key and lacks unmount cleanup",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Functional defect where `validateElevenLabsApiKey` mutates the module-level `elevenLabsSynthesizer` via `tts.initElevenLabsInstance(apiKey)` before verifying the key, breaking active synthesis on failed validation or transient network errors, and lacks unmount cleanup for the debounced async callback. Introduced by this PR's new `validateElevenLabsApiKey` implementation in `Speech.container.js`."
+    },
+    {
+      "explanation": "The PR removes `ensureElevenLabsInitialized()` from `tts.speak` and directly calls `elevenLabsSynthesizer.synthesizeSpeechElevenLabs(text, voiceURI)`. If `elevenLabsSynthesizer` is `null` when an ElevenLabs voice is selected (for example, if `elevenLabsApiKey` is populated in Redux after `SpeechProvider.componentDidMount`, or `initElevenLabsInstance` was skipped due to the `Login.actions.js` bug), `synthesizeSpeechElevenLabs` throws a `TypeError` and speech fails with `cloudSpeakError`.",
+      "file": "src/providers/SpeechProvider/tts.js",
+      "line_hint": "speak (lines 278-309)",
+      "severity": "major",
+      "suggested_fix": "Re-add a lazy initialization/null guard in `tts.speak` before calling `elevenLabsSynthesizer.synthesizeSpeechElevenLabs` (e.g., initialize from the Redux store if `elevenLabsSynthesizer` is `null`, and fail gracefully if no valid key is available).",
+      "title": "Removing `ensureElevenLabsInitialized()` from `tts.speak` causes `TypeError` when `elevenLabsSynthesizer` is `null`",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Runtime `TypeError` and speech synthesis failure when `elevenLabsSynthesizer` is `null` and an ElevenLabs voice is spoken. Introduced by this PR removing `ensureElevenLabsInitialized()` and dereferencing `elevenLabsSynthesizer.synthesizeSpeechElevenLabs` without a null check or lazy initialization in `src/providers/SpeechProvider/tts.js`."
+    },
+    {
+      "explanation": "`isConnected: state.app.isConnected` was added to `mapStateToProps` in `Speech.container.js` but is never referenced in `SpeechContainer`.",
+      "file": "src/components/Settings/Speech/Speech.container.js",
+      "line_hint": "mapStateToProps (line 246)",
+      "severity": "minor",
+      "suggested_fix": "Remove the unused `isConnected` property from `mapStateToProps` or use it (e.g., to indicate offline status for API key validation).",
+      "title": "Unused `isConnected` prop in `SpeechContainer` `mapStateToProps`",
+      "category": "nit",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Dead/unused `isConnected: state.app.isConnected` property in `mapStateToProps` with no behavioral impact. Added by this PR in `src/components/Settings/Speech/Speech.container.js`."
+    },
+    {
+      "explanation": "In `Speech.component.js`, the Pitch and Rate `ListItem` and `Slider` controls are only disabled when `voice && voice.voiceSource === 'cloud'`. However, in `tts.js` (`speak`), `voice.voiceSource === ELEVEN_LABS` (`'elevenlabs'`) synthesizes speech via `elevenLabsSynthesizer.synthesizeSpeechElevenLabs(text, voiceURI)` without passing or applying `pitch` or `rate`, just like Azure `'cloud'` voices. While the PR updated the voice menu to treat `'elevenlabs'` alongside `'cloud'` for `isOnline`, it omitted `'elevenlabs'` from the Pitch and Rate `disabled` checks, leaving non-functional sliders enabled when an ElevenLabs voice is selected.",
+      "file": "src/components/Settings/Speech/Speech.component.js",
+      "line_hint": "Pitch and Rate ListItem/Slider disabled checks (base lines 105-146) and voice menu isOnline check (PR diff lines 250-290)",
+      "severity": "minor",
+      "suggested_fix": "Disable the Pitch and Rate `ListItem` and `Slider` controls for both `'cloud'` and `'elevenlabs'` voices, e.g. `const isCloudOrElevenLabs = Boolean(voice && (voice.voiceSource === 'cloud' || voice.voiceSource === 'elevenlabs'));`.",
+      "title": "Pitch and Rate sliders remain enabled when an ElevenLabs voice is selected",
+      "_source": "sibling_hunt",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Leaving Pitch and Rate sliders enabled for ElevenLabs voices allows users to adjust controls that do not affect ElevenLabs synthesis in tts.js, which is a behavioral UI defect. This was introduced by the PR because the PR added ElevenLabs voice fetching, voiceSource: 'elevenlabs' mapping, and voice-menu handling in Speech.component.js while omitting 'elevenlabs' from the Pitch/Rate disabled checks."
+    },
+    {
+      "explanation": "In `Speech.container.js`, `validateElevenLabsApiKey` awaits `tts.testElevenLabsConnection()` and then updates component state, dispatches `changeElevenLabsApiKey(apiKey)`, persists the key via `this.updateSettings('elevenLabsApiKey', apiKey)`, and calls `getVoices()` without verifying that `apiKey` still matches `this.state.elevenLabsApiKeyInput`. If the user edits or clears the input while an earlier validation request is in flight, the stale response can overwrite the newer input state (via `componentDidUpdate` syncing from `this.props.elevenLabsApiKey`), re-save the old key to Redux/API, and display a mismatched connection status.",
+      "file": "src/components/Settings/Speech/Speech.container.js",
+      "line_hint": "validateElevenLabsApiKey (lines 69-120)",
+      "severity": "minor",
+      "suggested_fix": "Before applying the result of `await tts.testElevenLabsConnection()`, check `if (apiKey !== this.state.elevenLabsApiKeyInput) return;` so stale in-flight validation responses are ignored.",
+      "title": "In-flight `validateElevenLabsApiKey` requests lack stale-input check and can overwrite newer edits or cleared keys",
+      "_source": "sibling_hunt",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Missing a stale-input check after awaiting tts.testElevenLabsConnection() is an async race bug that can overwrite newer user input, save a stale API key to Redux/API, and show an incorrect connection status. Both validateElevenLabsApiKey and the input state syncing in Speech.container.js were added in this PR."
+    }
+  ],
+  "usage": {
+    "llm_calls": 5,
+    "est_input_tokens_flash": 95671,
+    "est_output_tokens_flash": 3603,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg2b_posthoc_nits",
+    "sibling_candidate_count": 2,
+    "sibling_verified_count": 2
+  }
+}

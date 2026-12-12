@@ -1,0 +1,69 @@
+{
+  "case_id": "INC-50",
+  "pr_number": 1823,
+  "kind": "incident",
+  "severity": "minor",
+  "config_id": "cfg10_core_pro",
+  "findings": [
+    {
+      "explanation": "react-color's `HuePicker` only attaches mouse and touch drag handlers to a `<div>` and does not provide `tabIndex`, `role=\"slider\"`, ARIA value attributes, or keyboard arrow-key handling. Users who rely on keyboard navigation or switch scanning cannot adjust or select a color when the `Custom` color scheme is chosen (they can only fall back to the preset `RadioGroup` color schemes).",
+      "file": "src/components/UI/ColorSelect/ColorSelect.js",
+      "line_hint": "render (HuePicker inside RadioGroup)",
+      "severity": "major",
+      "suggested_fix": "Add keyboard-accessible controls alongside or wrapping `HuePicker` (for example, a native `<input type=\"range\">` or ARIA `role=\"slider\"` with `tabIndex={0}` and `onKeyDown` hue stepping, plus an accessible `aria-label` from `ColorSelect.messages.js`), and move it outside `<RadioGroup>` so `role=\"radiogroup\"` only wraps radio options.",
+      "title": "Custom HuePicker is inaccessible via keyboard and switch scanning",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "User opens TileEditor -> selects 'Custom' in ColorSelect (`#color-scheme`) -> `ColorSelect.render` renders `<HuePicker color={selectedColor} onChangeComplete={this.handleHueChange} />` inside `<RadioGroup>` (`src/components/UI/ColorSelect/ColorSelect.js`) -> `react-color`'s `HuePicker` provides mouse/touch drag handlers on a `<div>` without `tabIndex`, `role=\"slider\"`, ARIA attributes, or keyboard handling, preventing keyboard and switch-scanning users from selecting or adjusting a custom hue.",
+      "_triage_reason": "Valid accessibility defect introduced by the PR: `HuePicker` is not keyboard or switch-scanning accessible and is placed inside `<RadioGroup>`, violating Cboard's accessibility guidelines."
+    },
+    {
+      "explanation": "`selectedColor` falls back to `tileInView.backgroundColor` when `this.state.selectedBackgroundColor` is empty. When creating or editing a tile whose `backgroundColor` is `undefined` (a case `getOriginalTileBackground()` explicitly guards against), `selectedColor` becomes `undefined`. This violates `ColorSelect.propTypes.selectedColor` (`PropTypes.string.isRequired`), switches Material-UI `<RadioGroup value={selectedColor}>` to uncontrolled mode (causing a React/MUI uncontrolled-to-controlled warning once a color is picked), and causes `defaultColor !== selectedColor` in `ColorSelect` to evaluate to `true`, showing the clear-selection `CloseIcon` button before any change is made.",
+      "file": "src/components/Board/TileEditor/TileEditor.component.js",
+      "line_hint": "render (ColorSelect selectedColor prop)",
+      "severity": "minor",
+      "suggested_fix": "Ensure `selectedColor` always resolves to a string, e.g. `this.state.selectedBackgroundColor || tileInView.backgroundColor || this.getDefaultColor()` (or `''`).",
+      "title": "selectedColor passed to ColorSelect can be undefined when tileInView.backgroundColor is unset",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "User opens TileEditor with `tileInView.backgroundColor === undefined` and falsy `this.state.selectedBackgroundColor` -> `TileEditor.render` passes `selectedColor={this.state.selectedBackgroundColor || tileInView.backgroundColor}` (`undefined`) to `<ColorSelect>` (`src/components/Board/TileEditor/TileEditor.component.js`) while `defaultColor` resolves to a color string -> `ColorSelect` receives `undefined` for `PropTypes.string.isRequired`, passes `value={undefined}` to MUI `<RadioGroup>` (uncontrolled mode), and evaluates `defaultColor !== selectedColor` as `true`, prematurely rendering the clear-selection `CloseIcon` button.",
+      "_triage_reason": "Valid bug introduced by the PR: `selectedColor` can evaluate to `undefined` when `tileInView.backgroundColor` is unset, breaking `ColorSelect.propTypes`, MUI `RadioGroup` controlled state, and the `defaultColor !== selectedColor` check."
+    },
+    {
+      "explanation": "`getOriginalTileBackground()` uses optional chaining (`editingTiles?.[activeStep]?.backgroundColor`), indicating `this.props.editingTiles` may be `undefined`, whereas `handleColorChange` reads `this.props.editingTiles.length` directly when `color` is falsy. If `handleColorChange` is called without a value while `editingTiles` is `undefined`, this will throw a `TypeError`.",
+      "file": "src/components/Board/TileEditor/TileEditor.component.js",
+      "line_hint": "handleColorChange",
+      "severity": "minor",
+      "suggested_fix": "Use `this.editingTile()` (consistent with `render()`) or optional chaining `this.props.editingTiles?.length` when computing the fallback `backgroundColor`.",
+      "title": "Unguarded this.props.editingTiles.length access in handleColorChange",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "When `this.props.editingTiles` is `undefined` (as handled in `getOriginalTileBackground()` with `editingTiles?.[activeStep]?.backgroundColor`) and `handleColorChange` is called with a falsy `event?.target?.value` -> `handleColorChange` evaluates `this.props.editingTiles.length` directly (`src/components/Board/TileEditor/TileEditor.component.js`) -> throws `TypeError` reading `.length` of `undefined`.",
+      "_triage_reason": "Valid bug introduced by the PR: `handleColorChange` guards `event?.target?.value` for falsy values but accesses `this.props.editingTiles.length` without optional chaining, unlike `getOriginalTileBackground()`."
+    },
+    {
+      "explanation": "While `Cboard`, `Fitzgerald`, and `Goossens` are proper names for color schemes, `'Custom'` is a UI word hardcoded in English in `colorSchemes` and rendered directly in `<MenuItem>`, bypassing `react-intl` (`ColorSelect.messages.js`). Non-English users will see `'Custom'` untranslated in the color scheme selector.",
+      "file": "src/components/UI/ColorSelect/ColorSelect.js",
+      "line_hint": "colorSchemes (Custom entry) & Select MenuItem rendering",
+      "severity": "minor",
+      "suggested_fix": "Add a `custom` message to `ColorSelect.messages.js` (and `src/translations/src/cboard.json`) and format the `'Custom'` scheme label with `intl.formatMessage` when rendering the `<MenuItem>`.",
+      "title": "Hardcoded untranslated 'Custom' label in colorSchemes dropdown",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "Non-English user opens TileEditor and opens the `#color-scheme` `<Select>` in `ColorSelect.render` (`src/components/UI/ColorSelect/ColorSelect.js`) -> `colorSchemes.map` renders `{scheme.name}` directly inside `<MenuItem>` for `{ name: 'Custom', colors: [] }` -> displays untranslated English `'Custom'` instead of a localized message from `ColorSelect.messages.js`.",
+      "_triage_reason": "Valid i18n defect introduced by the PR: `'Custom'` is a UI string hardcoded in English instead of using `react-intl` and `ColorSelect.messages.js`."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 20637,
+    "est_output_tokens_flash": 1712,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg5_review_md",
+    "posthoc_dropped_fps": 0
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "case_id": "INC-22",
+  "pr_number": 1097,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg8_counterexample",
+  "findings": [
+    {
+      "explanation": "`SpeechProvider` initializes `state = { voicesRecived: false }` and returns `null` from `render()` until `this.setState({ voicesRecived: true })` is called. However, `this.setState({ voicesRecived: true })` was placed inside `if (tts.isSupported())`. When `tts.isSupported()` returns `false` (for example, on a browser or device without speech synthesis support), `componentDidMount()` skips the `if` block entirely and never updates `voicesRecived` to `true`, leaving the entire application permanently stuck returning `null`.",
+      "failure_trace": "1. User opens Cboard on a browser or device where `tts.isSupported()` returns `false`.\n2. `SpeechProvider` mounts with `state = { voicesRecived: false }` (line 23), and `render()` returns `null` (line 57).\n3. `componentDidMount()` evaluates `if (tts.isSupported())` (line 34) as `false`, skipping the entire block including `this.setState({ voicesRecived: true })` (line 52).\n4. `voicesRecived` remains `false` forever, so `SpeechProvider.render()` never renders `children` and the app stays on a permanent blank screen.",
+      "file": "src/providers/SpeechProvider/SpeechProvider.container.js",
+      "line_hint": "componentDidMount / render (lines 23-58)",
+      "severity": "critical",
+      "suggested_fix": "Move `this.setState({ voicesRecived: true })` outside the `if (tts.isSupported())` block (inside a `finally` block or unconditional post-check path) so children always mount even when TTS is unsupported.",
+      "title": "App permanently renders blank screen when TTS is not supported",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR adds `state = { voicesRecived: false }` and `if (!this.state.voicesRecived) return null;` in `render()`, while placing `this.setState({ voicesRecived: true })` inside `if (tts.isSupported())`. When TTS is unsupported, `children` never mount and the app permanently renders a blank screen."
+    },
+    {
+      "explanation": "`SpeechProvider.render()` now blocks mounting its `children` (`return null`) until `componentDidMount()` finishes `await setTtsEngine(ttsEngine.name)`, `await getVoices()`, and `await updateLangSpeechStatus(voices)` and sets `voicesRecived: true`. Neither `getVoices()` nor `setTtsEngine()` is wrapped in a bounded timeout, and `this.setState({ voicesRecived: true })` is not in a `finally` block. On browsers, OSes, or headless/missing-TTS environments where `window.speechSynthesis.getVoices()` / `voiceschanged` or the native TTS engine initialization hangs without resolving (or rejects with a non-Error value causing `err.message` to throw), `voicesRecived` never becomes `true` and the entire app freezes on a blank screen.",
+      "failure_trace": "1. User launches Cboard in an environment where `tts.isSupported()` is `true`, but `window.speechSynthesis.getVoices()` / `voiceschanged` or `setTtsEngine()` never resolves (or rejects with `null`/`undefined`, throwing in `console.error(err.message)` at lines 42 or 50).\n2. `SpeechProvider` renders `null` because `this.state.voicesRecived` is `false` (line 57).\n3. `componentDidMount()` awaits `setTtsEngine(...)` / `getVoices()` indefinitely (lines 40, 46) with no timeout fallback, so execution never reaches `this.setState({ voicesRecived: true })` (line 52).\n4. Cboard remains stuck on a blank screen indefinitely and the user cannot access boards or communicate.",
+      "file": "src/providers/SpeechProvider/SpeechProvider.container.js",
+      "line_hint": "componentDidMount / render (lines 23-58)",
+      "severity": "critical",
+      "suggested_fix": "Gate startup TTS initialization with a bounded timeout (e.g., `Promise.race` with a short timeout) and set `voicesRecived: true` in a `finally` block (also guarding `err?.message || err` in catch blocks and clearing any timer on unmount) so the app always renders its children even if TTS hangs or fails.",
+      "title": "Unbounded await on getVoices/setTtsEngine can freeze app startup on a blank screen",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Before this PR, `SpeechProvider.render()` always rendered `children` immediately without waiting for `componentDidMount()`. By gating `render()` on `this.state.voicesRecived` set at the end of `if (tts.isSupported())` (without a timeout on `setTtsEngine`/`getVoices` or a `finally` block), any hang or uncaught error (such as `err.message` on a non-Error rejection) permanently stalls the app on a blank screen."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 5729,
+    "est_output_tokens_flash": 1114,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

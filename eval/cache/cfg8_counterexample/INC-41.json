@@ -1,0 +1,42 @@
+{
+  "case_id": "INC-41",
+  "pr_number": 1182,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg8_counterexample",
+  "findings": [
+    {
+      "explanation": "`getVoiceLabel` reads `voice.lang` on its first line before the existing `if (!voice)` guard. Because optional chaining (`?.`) is only applied after `voice.lang` and not on `voice` itself, calling `getVoiceLabel(undefined)` or `getVoiceLabel(null)` throws a `TypeError` instead of returning `undefined`. `Speech.component.js` explicitly anticipates a falsy `voice` (both via `if (!voice)` inside `getVoiceLabel` and `voice && voice.voiceSource` checks on lines 102, 118, 123, and 139), such as when no voice is matched or before voices finish loading.",
+      "failure_trace": "1. User opens Speech Settings when `voice` prop is `undefined` or `null` (e.g., no matching voiceURI in `voices`, or empty/unloaded voices list).\n2. `Speech` renders `<ListItemText secondary={getVoiceLabel(voice)} />`.\n3. `getVoiceLabel` executes `const isSerbianVoice = voice.lang?.startsWith('sr');` before `if (!voice) { return undefined; }`.\n4. JavaScript throws `TypeError: Cannot read properties of undefined (reading 'lang')`, crashing the Speech Settings component render.",
+      "file": "src/components/Settings/Speech/Speech.component.js",
+      "line_hint": "getVoiceLabel (around line 52)",
+      "severity": "major",
+      "suggested_fix": "Move `const isSerbianVoice = voice.lang?.startsWith('sr');` after the `if (!voice) { return undefined; }` guard (or use `voice?.lang?.startsWith('sr')` after checking `!voice`).",
+      "title": "TypeError in getVoiceLabel when voice is undefined or null",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Adding `const isSerbianVoice = voice.lang?.startsWith('sr');` before the existing `if (!voice)` check causes a runtime `TypeError` when `voice` is `undefined` or `null`, crashing `Speech` component rendering. This line was added directly by the PR."
+    },
+    {
+      "explanation": "`localizeSerbianVoicesNames` enters the Serbian branch for any `voiceLang` matching `voiceLang?.startsWith('sr')`, but the inner `getNativeNameOfDialect` helper only handles `'sr-ME'`, `'sr-SP'`, and `'sr-RS'` and has no default return value. For any other `'sr*'` language tag (such as `'sr'`, `'sr-BA'`, `'sr-Latn-RS'`, `'sr-Cyrl-RS'`, or `'sr_RS'`), `getNativeNameOfDialect` returns `undefined`, and `voice.name` is overwritten with `\"<voiceName> - undefined\"`.",
+      "failure_trace": "1. `tts.getVoices()` returns a voice with `lang: 'sr'` (or `'sr-Latn-RS'`, `'sr-BA'`, `'sr_RS'`) and `name: 'Srpski'`.\n2. In `getVoices()`, `localizeSerbianVoicesNames('Srpski', 'sr')` enters `if (voiceLang?.startsWith('sr'))`.\n3. `getNativeNameOfDialect('sr')` matches none of `'sr-ME'`, `'sr-SP'`, `'sr-RS'` and returns `undefined`.\n4. `localizeSerbianVoicesNames` returns `'Srpski - undefined'`, which is stored on `voice.name` and displayed in the Speech Settings voice menu and selected voice label.",
+      "file": "src/providers/SpeechProvider/SpeechProvider.actions.js",
+      "line_hint": "getVoices -> localizeSerbianVoicesNames (around lines 162-172)",
+      "severity": "minor",
+      "suggested_fix": "Check that `getNativeNameOfDialect(voiceLang)` returns a defined string before appending it, e.g.:\n```js\nconst nativeName = getNativeNameOfDialect(voiceLang);\nreturn nativeName ? `${voiceName} - ${nativeName}` : voiceName;\n```",
+      "title": "Serbian voice names render \" - undefined\" for unrecognized sr* language tags",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The newly introduced `localizeSerbianVoicesNames` helper matches any `sr*` language tag via `voiceLang?.startsWith('sr')`, but `getNativeNameOfDialect` only handles `'sr-ME'`, `'sr-SP'`, and `'sr-RS'`, causing other `'sr*'` tags to overwrite `voice.name` with `\"<voiceName> - undefined\"` in the UI. Both the helper and its call site were introduced by this PR."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 11385,
+    "est_output_tokens_flash": 952,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

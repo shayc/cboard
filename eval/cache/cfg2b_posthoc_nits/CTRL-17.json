@@ -1,0 +1,31 @@
+{
+  "case_id": "CTRL-17",
+  "pr_number": 1955,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg2b_posthoc_nits",
+  "findings": [
+    {
+      "explanation": "The base component was declared with a named export (`export class SignUp extends Component`), while the refactored functional component omits the `export` keyword (`function SignUp(props)`), leaving only the `injectIntl(SignUp)` default export. Any test or consumer importing the unwrapped `{ SignUp }` named export from `SignUp.component.js` will now receive `undefined` and fail at runtime.",
+      "file": "src/components/Account/SignUp/SignUp.component.js",
+      "line_hint": "line 22, function SignUp",
+      "severity": "major",
+      "suggested_fix": "Preserve the named export by declaring `export function SignUp(props) { ... }`.",
+      "title": "Removed named export `SignUp`",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Removing the `export` keyword from `SignUp` breaks the module's public/test contract for any consumer importing the named `{ SignUp }` export (which becomes `undefined` at runtime), and this removal was directly introduced in the PR diff (`-export class SignUp extends Component` -> `+function SignUp(props)`)."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 11242,
+    "est_output_tokens_flash": 276,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg0_baseline"
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "case_id": "INC-31",
+  "pr_number": 1668,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg5_review_md",
+  "findings": [
+    {
+      "explanation": "In `EditToolbar`, `openDeleteTiles` is managed via local `useState(false)` at the top of the component, and the confirmation `<Dialog>`'s confirm `<Button>` uses `onClick={onDeleteClick}` directly without calling `handleClose()` (or `setOpenDeleteTiles(false)`). As a result, `openDeleteTiles` remains `true` after confirming deletion: if `onDeleteClick` leaves `isSelecting` true, the modal stays open after deleting; if `onDeleteClick` sets `isSelecting` to false, `EditToolbar` stays mounted with `openDeleteTiles === true`, causing the delete confirmation dialog to immediately reopen the next time the user enters selection/edit mode.",
+      "file": "src/components/Board/EditToolbar/EditToolbar.component.js",
+      "line_hint": "lines 107-113, 196-216 (EditToolbar)",
+      "severity": "major",
+      "suggested_fix": "Close the dialog before or alongside invoking `onDeleteClick`, e.g.:\n```jsx\n<Button\n  onClick={event => {\n    handleClose();\n    if (onDeleteClick) {\n      onDeleteClick(event);\n    }\n  }}\n  variant=\"contained\"\n  color=\"primary\"\n  autoFocus\n>\n```",
+      "title": "Delete confirmation dialog does not close after confirming deletion",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The confirmation dialog's confirm button invokes `onDeleteClick` without calling `handleClose()`, leaving `openDeleteTiles` true after deletion. This is a behavioral UI defect introduced by the new Dialog and state added in this PR."
+    },
+    {
+      "explanation": "`EditToolbar.propTypes` adds three required props (`open`, `onClose`, `onDialogAccecpted`) that are neither destructured/used in `EditToolbar` (which uses local `openDeleteTiles` state and `handleClose` instead) nor passed by callers. Because they are marked `.isRequired`, React will log PropTypes warnings whenever `EditToolbar` renders.",
+      "file": "src/components/Board/EditToolbar/EditToolbar.component.js",
+      "line_hint": "lines 77-80 (EditToolbar.propTypes)",
+      "severity": "minor",
+      "suggested_fix": "Remove the unused `open`, `onClose`, and `onDialogAccecpted` entries from `EditToolbar.propTypes`.",
+      "title": "Unused required PropTypes added to EditToolbar cause console warnings",
+      "category": "nit",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Adding unused `.isRequired` entries (`open`, `onClose`, `onDialogAccecpted`) to `EditToolbar.propTypes` causes React PropTypes console warnings without breaking runtime functionality, which falls under PropTypes/React warnings (`nit`). These lines were added in this PR diff."
+    },
+    {
+      "explanation": "`deleteTileOk` uses `id: 'cboard.components.EditToolbar.Board.deleteTileOk'`, reversing the `Board.EditToolbar` namespace used by all other messages in this file (e.g., `cboard.components.Board.EditToolbar.deleteTileTitle`). Also note that the new message keys were not added to `src/translations/src/cboard.json`.",
+      "file": "src/components/Board/EditToolbar/EditToolbar.messages.js",
+      "line_hint": "lines 28-31 (deleteTileOk)",
+      "severity": "minor",
+      "suggested_fix": "Change the message ID to `'cboard.components.Board.EditToolbar.deleteTileOk'` and extract the new messages into `src/translations/src/cboard.json`.",
+      "title": "Inconsistent message ID namespace for deleteTileOk and missing translation source entries",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Using the reversed message ID namespace (`cboard.components.EditToolbar.Board.deleteTileOk`) and omitting the new message keys from `src/translations/src/cboard.json` constitutes i18n key breakage introduced by the new messages added in this PR."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 10596,
+    "est_output_tokens_flash": 911,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

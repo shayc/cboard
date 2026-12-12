@@ -1,0 +1,57 @@
+{
+  "case_id": "INC-31",
+  "pr_number": 1668,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg9_posthoc_ce_triage",
+  "findings": [
+    {
+      "explanation": "In `EditToolbar`, `openDeleteTiles` is managed via local `useState(false)` at the top of the component, and the confirmation `<Dialog>`'s confirm `<Button>` uses `onClick={onDeleteClick}` directly without calling `handleClose()` (or `setOpenDeleteTiles(false)`). As a result, `openDeleteTiles` remains `true` after confirming deletion: if `onDeleteClick` leaves `isSelecting` true, the modal stays open after deleting; if `onDeleteClick` sets `isSelecting` to false, `EditToolbar` stays mounted with `openDeleteTiles === true`, causing the delete confirmation dialog to immediately reopen the next time the user enters selection/edit mode.",
+      "file": "src/components/Board/EditToolbar/EditToolbar.component.js",
+      "line_hint": "lines 107-113, 196-216 (EditToolbar)",
+      "severity": "major",
+      "suggested_fix": "Close the dialog before or alongside invoking `onDeleteClick`, e.g.:\n```jsx\n<Button\n  onClick={event => {\n    handleClose();\n    if (onDeleteClick) {\n      onDeleteClick(event);\n    }\n  }}\n  variant=\"contained\"\n  color=\"primary\"\n  autoFocus\n>\n```",
+      "title": "Delete confirmation dialog does not close after confirming deletion",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "User selects tile(s) -> clicks delete IconButton (lines 187-195 of EditToolbar.component.js) -> handleClickOpen() sets openDeleteTiles = true (lines 107-110) -> user clicks confirm Button (lines 207-214), which has onClick={onDeleteClick} and never calls handleClose() / setOpenDeleteTiles(false). Consequently openDeleteTiles stays true: the Dialog remains open after deletion if isSelecting stays true, or immediately reopens the next time isSelecting becomes true while EditToolbar stays mounted.",
+      "_triage_reason": "Genuine UI state bug introduced by the PR: the confirmation Dialog's confirm Button invokes onDeleteClick without closing the dialog via handleClose() or setOpenDeleteTiles(false)."
+    },
+    {
+      "explanation": "`EditToolbar.propTypes` adds three required props (`open`, `onClose`, `onDialogAccecpted`) that are neither destructured/used in `EditToolbar` (which uses local `openDeleteTiles` state and `handleClose` instead) nor passed by callers. Because they are marked `.isRequired`, React will log PropTypes warnings whenever `EditToolbar` renders.",
+      "file": "src/components/Board/EditToolbar/EditToolbar.component.js",
+      "line_hint": "lines 77-80 (EditToolbar.propTypes)",
+      "severity": "minor",
+      "suggested_fix": "Remove the unused `open`, `onClose`, and `onDialogAccecpted` entries from `EditToolbar.propTypes`.",
+      "title": "Unused required PropTypes added to EditToolbar cause console warnings",
+      "category": "nit",
+      "scope": "introduced_by_pr",
+      "failure_trace": "EditToolbar renders -> EditToolbar.propTypes (lines 78-80 of EditToolbar.component.js) requires open, onClose, and onDialogAccecpted (.isRequired), none of which are destructured/used by EditToolbar (lines 83-104) or passed by callers -> React logs PropTypes validation warnings in development/test builds.",
+      "_triage_reason": "Verified unused required PropTypes (including typoed onDialogAccecpted) added by the PR that cause React PropTypes warnings when EditToolbar renders."
+    },
+    {
+      "explanation": "`deleteTileOk` uses `id: 'cboard.components.EditToolbar.Board.deleteTileOk'`, reversing the `Board.EditToolbar` namespace used by all other messages in this file (e.g., `cboard.components.Board.EditToolbar.deleteTileTitle`). Also note that the new message keys were not added to `src/translations/src/cboard.json`.",
+      "file": "src/components/Board/EditToolbar/EditToolbar.messages.js",
+      "line_hint": "lines 28-31 (deleteTileOk)",
+      "severity": "minor",
+      "suggested_fix": "Change the message ID to `'cboard.components.Board.EditToolbar.deleteTileOk'` and extract the new messages into `src/translations/src/cboard.json`.",
+      "title": "Inconsistent message ID namespace for deleteTileOk and missing translation source entries",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "New messages added in EditToolbar.messages.js (lines 15-30) -> deleteTileOk uses id 'cboard.components.EditToolbar.Board.deleteTileOk' instead of the 'cboard.components.Board.EditToolbar.*' namespace used by all sibling messages, and none of the four new message keys were added to src/translations/src/cboard.json (not modified in PR) -> Crowdin translation extraction misses these UI strings and deleteTileOk uses an inconsistent namespace.",
+      "_triage_reason": "Verified both the reversed message ID namespace for deleteTileOk in EditToolbar.messages.js and the omission of the new strings from src/translations/src/cboard.json, breaking i18n extraction/translation."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 12987,
+    "est_output_tokens_flash": 1193,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg5_review_md",
+    "posthoc_dropped_fps": 0
+  }
+}

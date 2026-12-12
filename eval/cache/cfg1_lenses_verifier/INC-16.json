@@ -1,0 +1,69 @@
+{
+  "case_id": "INC-16",
+  "pr_number": 1170,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg1_lenses_verifier",
+  "findings": [
+    {
+      "explanation": "`componentDidUpdate` has no `prevProps` or `prevState` guard and calls `await this.lookDownloadingLang()` whenever `this.props.downloadingLang` has `isdownloading && isUpdated`. Inside `lookDownloadingLang()`, `this.setState({ downloadLangLoading: false })` is called unconditionally, and in both error branches (`!ttsEnginesNames.includes(engineName)` and `ttsEngine.name !== engineName || !localLangs.includes(selectedLang)`), `this.setState({ downloadingLangError: ... })` is called without clearing `downloadingLang.isdownloading` or `downloadingLang.isUpdated` via `setDownloadingLang`. Each `setState` triggers another update where `isdownloading && isUpdated` remains true, causing an infinite `componentDidUpdate` -> `setState` loop (`Maximum update depth exceeded`) that freezes or crashes the Language settings screen (and persists across reloads because `downloadingLang` is persisted in `redux-persist`).",
+      "file": "src/components/Settings/Language/Language.container.js",
+      "line_hint": "componentDidUpdate (L106-L111) and lookDownloadingLang (L424-L467)",
+      "severity": "critical",
+      "suggested_fix": "Guard `componentDidUpdate(prevProps)` so `lookDownloadingLang` only runs on transition into `isdownloading && isUpdated` (or track that verification has already run), avoid calling `setState` when values haven't changed, and clear `isdownloading`/`isUpdated` via `setDownloadingLang` in the error branches as well so `componentDidUpdate` cannot re-trigger `lookDownloadingLang()`.",
+      "title": "Infinite re-render loop in LanguageContainer.componentDidUpdate on download error"
+    },
+    {
+      "explanation": "`LanguageContainer` removed `langsFetched`, `refreshLanguageList`, and the `prevProps` check in `componentDidUpdate` that previously refreshed `downloadablesLangs` once voices/languages were loaded. Now `downloadablesLangs` is computed only once in `componentDidMount` from the current `this.props.langs` and `this.props.localLangs`. If `LanguageContainer` mounts before `SpeechProvider.componentDidMount` finishes `getVoices()` and `updateLangSpeechStatus()` (for example on first launch when `langs` is `[]`), or when `localLangs` changes after `lookDownloadingLang()` returns early on `if (isDiferentTts) return;`, `state.downloadablesLangs` is never updated to reflect the new `langs`/`localLangs`.",
+      "file": "src/components/Settings/Language/Language.container.js",
+      "line_hint": "componentDidMount / componentDidUpdate / lookDownloadingLang (L89-L111, L436-L445)",
+      "severity": "major",
+      "suggested_fix": "Recompute `downloadablesLangs` in `componentDidUpdate` when `prevProps.langs !== this.props.langs || prevProps.localLangs !== this.props.localLangs` (or derive it from props instead of storing a stale copy in component state).",
+      "title": "downloadablesLangs in LanguageContainer state becomes stale when langs or localLangs update"
+    },
+    {
+      "explanation": "`componentDidMount` and `componentDidUpdate` unconditionally destructure `this.props.downloadingLang` (`const { isdownloading } = this.props.downloadingLang`), whereas the previous `componentDidUpdate` guarded it with optional chaining (`this.props.downloadingLang?.isdownloading`). In addition, `lookDownloadingLang` unconditionally accesses `ttsEngine.name` and `ttsEngines.map(...)` even though `render()` guards `ttsEngines ? ttsEngines : []`, `Language.component.js` guards `ttsEngine && ...`, and `SpeechProvider.container.js` guards `ttsEngine && ttsEngine.name`. If `downloadingLang`, `ttsEngine`, or `ttsEngines` is `null`/`undefined`, these lines throw a `TypeError`.",
+      "file": "src/components/Settings/Language/Language.container.js",
+      "line_hint": "componentDidMount / componentDidUpdate / lookDownloadingLang (L90, L107, L436, L447, L456)",
+      "severity": "major",
+      "suggested_fix": "Use safe defaults/optional chaining when reading `this.props.downloadingLang` (e.g., `const { isdownloading, isUpdated } = this.props.downloadingLang || {};`) and guard `ttsEngine?.name` and `(ttsEngines || []).map(...)` in `lookDownloadingLang`.",
+      "title": "Unsafe null/undefined dereferences on downloadingLang, ttsEngine, and ttsEngines in LanguageContainer"
+    },
+    {
+      "explanation": "In `SpeechProvider.actions.js`, `setTtsEngine` removed the availability check against `tts.getTtsEngines()` and fallback to `tts.getTtsDefaultEngine().name`, and continues to dispatch `receiveTtsEngine(ttsEngineName)` before checking `if (!voices.length)`. If a user's persisted `ttsEngine` is no longer installed, startup no longer falls back to the default engine; if `tts.setTtsEngine(ttsEngineName)` resolves with `[]`, `state.speech.ttsEngine` is updated to an engine with zero voices before `setTtsEngine` throws. Separately, in `SpeechProvider.container.js`, `downloadingLang.engineName` is only read inside `if (ttsEngine && ttsEngine.name)`, so if `ttsEngine` is initially unset (`{}` or missing `name`) while `downloadingLang.isdownloading` is `true`, `downloadingLang.engineName` is never applied on startup.",
+      "file": "src/providers/SpeechProvider/SpeechProvider.actions.js",
+      "line_hint": "setTtsEngine (L61-L75); SpeechProvider.container.js componentDidMount (L44-L56)",
+      "severity": "major",
+      "suggested_fix": "Dispatch `receiveTtsEngine(ttsEngineName)` only after validating `voices.length > 0`, restore a fallback to `tts.getTtsDefaultEngine().name` on normal startup when a persisted `ttsEngine` is unavailable, and in `SpeechProvider.container.js` check `downloadingLang?.isdownloading && downloadingLang.engineName` even when `ttsEngine?.name` is unset.",
+      "title": "setTtsEngine removes default-engine fallback, persists voice-less engine before checking voices, and skips switching when ttsEngine is unset"
+    },
+    {
+      "explanation": "Removing `blacklist: ['language']` from `config` and removing `persistReducer(languagePersistConfig, languageProviderReducer)` moves the `language` slice from the dedicated `persist:language` storage key into `persist:root` without a `redux-persist` migration. For existing users upgrading the app, `persist:root` has no saved `language` entry, so `state.language` rehydrates from `initialState` (`lang: DEFAULT_LANG`, `dir: 'ltr'`) and ignores their saved language in `persist:language`; on startup, `SpeechProvider` then runs `updateLangSpeechStatus` and resets the user's UI language and TTS voice to `DEFAULT_LANG`.",
+      "file": "src/reducers.js",
+      "line_hint": "config / createReducer (L12-L21)",
+      "severity": "major",
+      "suggested_fix": "Keep `languagePersistConfig` (with `blacklist: []` since `langsFetched` was removed) or add a `redux-persist` migration in `src/reducers.js` that reads any existing `persist:language` entry into `state.language` on upgrade.",
+      "title": "Removing languagePersistConfig drops existing users' saved language settings on upgrade"
+    },
+    {
+      "explanation": "In `SpeechProvider.container.js`, `forceChangeVoice = true` is set unconditionally whenever `ttsEngine && ttsEngine.name` is truthy and `setTtsEngine` succeeds\u2014even on normal startups when `downloadingLang.isdownloading` is `false` and the TTS engine did not change. When `updateLangSpeechStatus(voices, true)` runs, it always enters the voice-change branch and evaluates `if (uris.includes(voiceURI))` with `let voiceURI = '';` instead of `getState().speech.options.voiceURI`, so it falls into the `else` branch and dispatches `changeVoice(getVoiceURI(lang, voices), lang)`, overwriting the user's persisted `voiceURI` on every app startup.",
+      "file": "src/providers/SpeechProvider/SpeechProvider.container.js",
+      "line_hint": "componentDidMount (L37-L61); SpeechProvider.actions.js updateLangSpeechStatus (L76-L115)",
+      "severity": "major",
+      "suggested_fix": "Only set `forceChangeVoice = true` when switching to a newly requested TTS engine (`downloadingLang?.isdownloading && downloadingLang.engineName !== ttsEngine.name`), and update `updateLangSpeechStatus` to check `uris.includes(getState().speech.options.voiceURI)` before falling back to `getVoiceURI(lang, voices)`.",
+      "title": "Persisted speech voiceURI is overwritten on every startup due to unconditional forceChangeVoice"
+    }
+  ],
+  "usage": {
+    "llm_calls": 4,
+    "est_input_tokens_flash": 50460,
+    "est_output_tokens_flash": 6500,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "raw_candidate_count": 13,
+    "post_verifier_count": 6
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "case_id": "INC-01",
+  "pr_number": 2334,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg2b_posthoc_nits",
+  "findings": [
+    {
+      "explanation": "`isPackagedApp()` already exists specifically for module-load-time URL-scheme detection. Redefining `isCordova()` to return `IS_PACKAGED_APP` instead of `!!window.cordova` breaks the contract of `isCordova()` in three ways:\n\n1. **`isCordova()` returns `true` when `window.cordova` is undefined**: Before `cordova.js` executes (prior to `deviceready`), or in any non-Cordova non-`http:`/`https:` context (such as opening a `file://` build in a browser or running under `about:`/`chrome-extension:` schemes), `isCordova()` now returns `true` even though `window.cordova` does not exist. The PR had to add optional chaining (`window.cordova?.platformId`) to `isAndroid`, `isElectron`, and `isIOS` for this exact reason, meaning any other callers of `isCordova()` that guard `window.cordova.*` access with `if (isCordova())` can throw `TypeError` when called before `window.cordova` is initialized.\n2. **False negatives for `http:`/`https:` Cordova contexts**: Because `IS_PACKAGED_APP` is cached at module load as `protocol !== 'http:' && protocol !== 'https:'`, `isCordova()` (and consequently `isAndroid()`, `isElectron()`, and `isIOS()`) will permanently return `false` whenever Cordova runs over `http://` or `https://` (e.g., Cordova live-reload during development or WebView configurations using `https://localhost`).\n3. **Inconsistent platform checks at module load**: `isCordova()` now evaluates to `true` at module load time on packaged apps while `isAndroid()`, `isElectron()`, and `isIOS()` still evaluate to `false` until `window.cordova` is populated.",
+      "file": "src/cordova-util.js",
+      "line_hint": "lines 1-19 (IS_PACKAGED_APP, isCordova, isAndroid, isElectron, isIOS)",
+      "severity": "major",
+      "suggested_fix": "Keep `export const isCordova = () => !!window.cordova;` so `isCordova()` continues to accurately reflect whether the Cordova runtime is loaded, and update any callers that need a reliable module-load-time packaged-app check to use `isPackagedApp()` instead.",
+      "title": "Conflating `isCordova()` with `isPackagedApp()` breaks `window.cordova` availability invariant and `http:`/`https:` Cordova contexts",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Redefining `isCordova()` to return `IS_PACKAGED_APP` breaks the contract that `window.cordova` is defined when `isCordova()` is true, risks `TypeError`s in callers accessing `window.cordova.*` before `deviceready` or in non-Cordova non-HTTP(S) contexts, and causes false negatives in `http:`/`https:` Cordova contexts. This change was directly introduced by the PR in `src/cordova-util.js`."
+    },
+    {
+      "explanation": "In the `'should set google analytics user id after login - ANDROID IOS'` test, `cordovaUtil.isCordova.mockReturnValue(false);` is called at the end of the test after `await store.dispatch(...)` and `expect(...)`. If `dispatch` or `expect` throws, the reset line is skipped and `cordovaUtil.isCordova` remains mocked to return `true` for subsequent tests in the suite.",
+      "file": "src/components/Account/Login/Login.actions.test.js",
+      "line_hint": "lines 395-410 ('should set google analytics user id after login - ANDROID IOS')",
+      "severity": "minor",
+      "suggested_fix": "Reset `cordovaUtil.isCordova` and `cordovaUtil.isElectron` mocks inside a `try ... finally` block or in `afterEach`/`beforeEach`.",
+      "title": "Mock reset in Login.actions.test.js can be skipped if test assertions fail",
+      "category": "nit",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Leaving `cordovaUtil.isCordova.mockReturnValue(false)` at the end of the test instead of in `try...finally` or `afterEach`/`beforeEach` is a minor test-isolation nit (only affecting subsequent tests if this test already fails). The `cordovaUtil` mock and its inline reset were added by this PR in `src/components/Account/Login/Login.actions.test.js`."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 4963,
+    "est_output_tokens_flash": 973,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg0_baseline"
+  }
+}

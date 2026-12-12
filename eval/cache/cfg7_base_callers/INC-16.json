@@ -1,0 +1,62 @@
+{
+  "case_id": "INC-16",
+  "pr_number": 1170,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg7_base_callers",
+  "findings": [
+    {
+      "explanation": "`componentDidUpdate` invokes `this.lookDownloadingLang()` whenever `this.props.downloadingLang` has `isdownloading && isUpdated`, with no `prevProps` or `prevState` guard. In `lookDownloadingLang`, if either error branch is taken (`!ttsEnginesNames.includes(engineName)` or `ttsEngine.name !== engineName || !localLangs.includes(selectedLang)`), `setDownloadingLang({ isdownloading: false })` is never called, while `this.setState({ downloadLangLoading: false })` and `this.setState({ downloadingLangError: ... })` are called. Each `setState` triggers another render and another `componentDidUpdate` call with `isdownloading && isUpdated` still `true`, creating an infinite re-render loop that freezes or crashes the app.",
+      "file": "src/components/Settings/Language/Language.container.js",
+      "line_hint": "componentDidUpdate / lookDownloadingLang (lines 106-111, 424-467)",
+      "severity": "critical",
+      "suggested_fix": "Guard `componentDidUpdate` with a `prevProps` check (e.g., only invoke `lookDownloadingLang()` when `isdownloading && isUpdated` transitions from false to true, or clear `isdownloading`/`isUpdated` via `setDownloadingLang({ isdownloading: false, isUpdated: false })` in all branches of `lookDownloadingLang`, including error branches).",
+      "title": "Infinite re-render loop in LanguageContainer.componentDidUpdate on download error",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "In src/components/Settings/Language/Language.container.js, the PR rewrote componentDidUpdate without a prevProps/prevState guard and modified lookDownloadingLang so error branches call setState without clearing downloadingLang.isdownloading/isUpdated, causing an infinite re-render loop on download error."
+    },
+    {
+      "explanation": "Previously, `setTtsEngine` checked whether the requested engine existed in `tts.getTtsEngines()` and fell back to `tts.getTtsDefaultEngine().name` when unavailable. Removing that check means if a persisted `ttsEngine.name` was uninstalled from the device or a `downloadingLang.engineName` was not installed, `SpeechProvider.componentDidMount` attempts to initialize the missing engine directly and fails instead of falling back to the default TTS engine. Additionally, `dispatch(receiveTtsEngine(ttsEngineName))` now runs before `if (!voices.length)`, so if `tts.setTtsEngine` returns an empty voice list and throws, Redux `state.speech.ttsEngine` is still overwritten with the broken engine.",
+      "file": "src/providers/SpeechProvider/SpeechProvider.actions.js",
+      "line_hint": "setTtsEngine (lines 61-75)",
+      "severity": "critical",
+      "suggested_fix": "Restore the `tts.getTtsEngines()` availability check and fallback to `tts.getTtsDefaultEngine().name` when the persisted engine is unavailable, and dispatch `receiveTtsEngine` only after confirming `voices && voices.length > 0`.",
+      "title": "setTtsEngine drops unavailable-engine fallback and persists empty/broken engine before validation",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "In src/providers/SpeechProvider/SpeechProvider.actions.js, the PR removed the tts.getTtsEngines() availability check and fallback to tts.getTtsDefaultEngine().name in setTtsEngine, causing TTS initialization to fail instead of falling back when a persisted or downloading engine is unavailable."
+    },
+    {
+      "explanation": "In `SpeechProvider.componentDidMount`, `forceChangeVoice` is set to `true` whenever `ttsEngine && ttsEngine.name` is truthy and `setTtsEngine(ttsEnginesName)` succeeds\u2014including on normal app startups when `downloadingLang.isdownloading` is `false` and the engine did not change. Inside `updateLangSpeechStatus`, `forceChangeVoice` forces entry into the voice-selection branch, where `let voiceURI = ''; if (uris.includes(voiceURI))` fails to match any URI and falls back to `getVoiceURI(lang, voices)`. As a result, `dispatch(changeVoice(voiceURI, lang))` runs on every Android startup and overwrites the user's previously selected voice with the default voice.",
+      "file": "src/providers/SpeechProvider/SpeechProvider.container.js",
+      "line_hint": "SpeechProvider.componentDidMount (lines 45-58) and SpeechProvider.actions.js updateLangSpeechStatus (lines 94-110)",
+      "severity": "major",
+      "suggested_fix": "Only set `forceChangeVoice = true` when the TTS engine actually changed (e.g., `downloadingLang?.isdownloading && downloadingLang.engineName !== ttsEngine.name`), and check `uris.includes(getState().speech.options.voiceURI)` in `updateLangSpeechStatus` so an existing valid `voiceURI` is preserved.",
+      "title": "forceChangeVoice overwrites user-selected voice on every Android startup",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "In src/providers/SpeechProvider/SpeechProvider.container.js and SpeechProvider.actions.js, the PR introduced forceChangeVoice and sets it to true whenever setTtsEngine succeeds on startup, forcing updateLangSpeechStatus to overwrite the user's selected voiceURI with the default voice on every Android startup."
+    },
+    {
+      "explanation": "Previously, the `language` reducer was persisted separately under `key: 'language'` (`persist:language`) and excluded from `persist:root` via `blacklist: ['language']`. Removing `languagePersistConfig` and removing `'language'` from `config.blacklist` moves persistence to `persist:root` without migrating existing `persist:language` data. Upgrading users will have their persisted `language` state (`lang`, `dir`, `downloadingLang`) ignored and reset to `initialState` (`DEFAULT_LANG`).",
+      "file": "src/reducers.js",
+      "line_hint": "config / createReducer (lines 12-27)",
+      "severity": "major",
+      "suggested_fix": "Keep `persistReducer(languagePersistConfig, languageProviderReducer)` with `blacklist: ['language']` in root `config` (simply removing the deleted `'langsFetched'` entry from `languagePersistConfig.blacklist`), or add a `redux-persist` migration in `src/reducers.js` to migrate existing `persist:language` state into `persist:root`.",
+      "title": "Removing separate language persist config drops existing users' saved language state on upgrade",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "In src/reducers.js, the PR removed languagePersistConfig and the 'language' blacklist entry from root persist config without migrating existing persist:language data, dropping existing users' saved language state on upgrade."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 30381,
+    "est_output_tokens_flash": 1613,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

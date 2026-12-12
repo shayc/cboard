@@ -1,0 +1,17 @@
+{
+  "case_id": "CTRL-16",
+  "pr_number": 2017,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg10_core_pro",
+  "findings": [],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 0,
+    "est_output_tokens_flash": 0,
+    "est_input_tokens_pro": 6914,
+    "est_output_tokens_pro": 4,
+    "high_risk_escalated": true
+  },
+  "trace": {}
+}

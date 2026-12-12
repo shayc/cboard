@@ -1,0 +1,312 @@
+{
+  "config_id": "cfg7_base_callers",
+  "judge_model": "pro",
+  "split_nits": true,
+  "results": [
+    {
+      "case_id": "CTRL-01",
+      "pr_number": 2458,
+      "total_findings": 0,
+      "blocking_findings": 0,
+      "assessments": []
+    },
+    {
+      "case_id": "CTRL-02",
+      "pr_number": 2444,
+      "total_findings": 3,
+      "blocking_findings": 1,
+      "assessments": [
+        {
+          "finding_index": 0,
+          "reason": "Genuine correctness defect in the new `copyBoardTreeStep` / `updateCopiedBoardReferences` implementation in `src/components/Board/Board.actions.js` on the logged-in path (`isLogged === true`). `dispatch(updateCopiedBoardReferences(board, newBoard, records))` runs while `newBoard.id` is still the temporary `shortid.generate()`, rewriting matching `tile.loadBoard` references on already-created visible boards (such as a parent board's folder tile pointing to this child, any self-link on `board`, and any pre-existing visible board tile referencing `board.id`) to that temporary `shortid`. `await dispatch(updateApiObjectsNoChild(newBoard, true))` then creates the board on the API and returns the server `boardId`, after which `copyBoardTreeStep` updates `records.find(({ prev }) => prev === board.id).next = boardId` and local `newBoard.id = boardId` (as part of the PR's review fix for server IDs), but never updates the tiles already rewritten to the temporary `shortid`. Furthermore, because `updateApiObjectsNoChild(newBoard, true)` uploads the parent board before its `for (const tile of board.tiles)` child-copy loop runs, the parent board created on the server retains the original remote `tile.loadBoard` IDs (and any temporary `shortid` self-links) rather than the copied children's server IDs.",
+          "verdict": "real_worth_acting_on"
+        }
+      ]
+    },
+    {
+      "case_id": "CTRL-03",
+      "pr_number": 2435,
+      "total_findings": 0,
+      "blocking_findings": 0,
+      "assessments": []
+    },
+    {
+      "case_id": "CTRL-04",
+      "pr_number": 2425,
+      "total_findings": 0,
+      "blocking_findings": 0,
+      "assessments": []
+    },
+    {
+      "case_id": "CTRL-05",
+      "pr_number": 2353,
+      "total_findings": 0,
+      "blocking_findings": 0,
+      "assessments": []
+    },
+    {
+      "case_id": "CTRL-06",
+      "pr_number": 2347,
+      "total_findings": 0,
+      "blocking_findings": 0,
+      "assessments": []
+    },
+    {
+      "case_id": "CTRL-07",
+      "pr_number": 2308,
+      "total_findings": 0,
+      "blocking_findings": 0,
+      "assessments": []
+    },
+    {
+      "case_id": "CTRL-08",
+      "pr_number": 2286,
+      "total_findings": 2,
+      "blocking_findings": 2,
+      "assessments": [
+        {
+          "finding_index": 0,
+          "reason": "In SubscriptionPlans.js, the PR adds the 'Fix Payment on PayPal' button gated on `!isCordova() && isLogged && status === SUSPENDED` (line 194) while hiding all plan cards unconditionally on `{status !== SUSPENDED && plans.map(...)}` (line 222). Because `isCordova()` is true for Windows (Electron), Android, and iOS\u2014and `API.getSubscriber(userId)` fetches the user's PayPal status regardless of platform (on Electron, PayPal via `DefaultBrowser.open` is the only subscription flow)\u2014users on Electron/Cordova with a suspended PayPal subscription are shown the red alert telling them to fix their payment on PayPal, while receiving neither plan cards nor any button/link to act on it. This is a genuine functional platform defect introduced by the PR's new JSX conditions.",
+          "verdict": "real_worth_acting_on"
+        },
+        {
+          "finding_index": 1,
+          "reason": "In SubscriptionProvider.actions.js, `isOnTrialPeriod` depends solely on `userData.createdAt` (< 15 days) and `isSubscribed` is `false` when `status === SUSPENDED`. In SubscriptionPlans.js, `subscriptionStatus` (lines 97-105) evaluates `if (isOnTrialPeriod && !isSubscribed && status !== PROCCESING) return ON_TRIAL_PERIOD;` before falling through to `status`, and the PR did not add a `if (status === SUSPENDED) return SUSPENDED;` check (unlike `UNVERIFIED` on line 99). Meanwhile, the PR's new JSX gates the plan-card hiding and 'Fix Payment on PayPal' button directly on `status === SUSPENDED`. As a result, a user within their 15-day trial whose PayPal subscription becomes suspended gets a contradictory UI: a blue info banner saying they are on a 15-day free trial and will need to subscribe, while all plan cards are hidden and the 'Fix Payment on PayPal' button is displayed. This is a genuine edge-case correctness defect in the PR's new SUSPENDED flow.",
+          "verdict": "real_worth_acting_on"
+        }
+      ]
+    },
+    {
+      "case_id": "CTRL-09",
+      "pr_number": 2229,
+      "total_findings": 0,
+      "blocking_findings": 0,
+      "assessments": []
+    },
+    {
+      "case_id": "CTRL-10",
+      "pr_number": 2216,
+      "total_findings": 0,
+      "blocking_findings": 0,
+      "assessments": []
+    },
+    {
+      "case_id": "CTRL-11",
+      "pr_number": 2209,
+      "total_findings": 0,
+      "blocking_findings": 0,
+      "assessments": []
+    },
+    {
+      "case_id": "CTRL-12",
+      "pr_number": 2133,
+      "total_findings": 3,
+      "blocking_findings": 3,
+      "assessments": [
+        {
+          "finding_index": 0,
+          "reason": "Factual and reproducible from the diff. In src/components/Board/Board.container.js, handleLockNotify only intercepts with PinDialog when `pinLockEnabled && pinCode && pinCode.length === 4`, falling back to the multi-click countdown and calling `this.handleLockClick()` at `countdown === 0` if `pinCode` is missing or not length 4. However, handleLockClick enters its PIN branch on `if (pinLockEnabled && this.state.isLocked)` without checking `hasValidPinCode`, opening PinDialog with `pinError: !hasValidPinCode` (true) and returning without unlocking. Because PinDialog strips non-digits and requires `value.length === 4` to submit, and handlePinSubmit checks `this.state.pinAttempt === pinCode`, no submittable input can ever match a missing, shorter, or non-numeric `pinCode` (note also that a 4-char non-numeric `pinCode` passes handleLockNotify's length check and still cannot be matched). Since App.reducer.js merges `settings.navigation` on LOGIN_SUCCESS without validating `pinCode`, and handleLockClick itself explicitly anticipates `!hasValidPinCode` in a broken way, this is a concrete lockout defect.",
+          "verdict": "real_worth_acting_on"
+        },
+        {
+          "finding_index": 1,
+          "reason": "Factual and directly introduced by the PR in normal usage. In src/components/Settings/Navigation/Navigation.component.js, turning on `quickUnlockActive` via `toggleQuickUnlock` sets `disabled={this.state.quickUnlockActive}` on the PIN lock ListItem/Switch and PIN TextField while leaving `pinLockEnabled` as `true` if a 4-digit PIN was previously saved; `onSubmit` then saves both `quickUnlockActive: true` and `pinLockEnabled: true`. Back in src/components/Board/Board.container.js, `handleLockNotify` handles `if (quickUnlockActive)` by calling `this.handleLockClick()`, which checks `if (pinLockEnabled && this.state.isLocked)` without checking `!quickUnlockActive`, opening PinDialog instead of single-click unlocking while the PIN lock toggle remains disabled in Settings.",
+          "verdict": "real_worth_acting_on"
+        },
+        {
+          "finding_index": 2,
+          "reason": "Factual behavioral and UX correctness defect in src/components/Settings/Navigation/Navigation.component.js. When a user enables the PIN lock switch (`pinLockEnabled: true`) and either leaves the PIN blank or enters fewer than 4 digits, clicking Save executes `onSubmit`, which does not prevent submission or show feedback and silently overrides `pinLockEnabled` to `false` via `navigationSettings.pinLockEnabled && hasValidPinCode`. Furthermore, the TextField `error` and `helperText` conditions include `this.state.pinCode?.length > 0`, so leaving the PIN empty gives no validation error before or after saving that PIN lock was silently turned off. For a lock/security setting, silently discarding the user's enabled state without warning is a genuine correctness defect worth fixing before merge.",
+          "verdict": "real_worth_acting_on"
+        }
+      ]
+    },
+    {
+      "case_id": "CTRL-13",
+      "pr_number": 2102,
+      "total_findings": 0,
+      "blocking_findings": 0,
+      "assessments": []
+    },
+    {
+      "case_id": "CTRL-14",
+      "pr_number": 2124,
+      "total_findings": 0,
+      "blocking_findings": 0,
+      "assessments": []
+    },
+    {
+      "case_id": "CTRL-15",
+      "pr_number": 2082,
+      "total_findings": 3,
+      "blocking_findings": 3,
+      "assessments": [
+        {
+          "finding_index": 0,
+          "reason": "In SpeechProvider.container.js, the PR changed the condition around setTtsEngine(ttsEngine.name) from `ttsEngine && ttsEngine.name` to `ttsEngine && ttsEngine.name && defaultEngine && defaultEngine.name && ttsEngine.name !== defaultEngine.name`. Because tts.getTtsDefaultEngine() in tts.js explicitly falls back to `{}` when synth.getDefaultEngine() is falsy, defaultEngine.name is undefined in that case, causing the guard to silently skip applying the user's saved Android TTS engine on startup even when ttsEngine.name is valid in getTtsEngines() (whereas setTtsEngine in SpeechProvider.actions.js only falls back to getTtsDefaultEngine().name when selectedTtsEngineName is unavailable). This is a genuine edge-case regression introduced by the PR's guard logic.",
+          "verdict": "real_worth_acting_on"
+        },
+        {
+          "finding_index": 1,
+          "reason": "The first claim\u2014that `'onvoiceschanged' in synth` runs before `this._getPlatformVoices()` without initializing `synth`\u2014complains about pre-existing untouched code (lines 209-210 of tts.js were not modified by this PR), and in the startup flow on Android SpeechProvider.container.js calls getTtsEngines() (which refreshes `synth = window.speechSynthesis`) prior to getVoices(), while Web/iOS WKWebView/Electron already define `window.speechSynthesis` natively at module load. The second claim\u2014that removing `isCordova()` exposes environments where `synth` \"may define `onvoiceschanged` without implementing `addEventListener`/`removeEventListener`\"\u2014is a speculative hypothetical without evidence in the codebase and objects to the PR's intentional fix to allow Cordova to listen for `voiceschanged`.",
+          "verdict": "false_positive_or_noise"
+        },
+        {
+          "finding_index": 2,
+          "reason": "Technically accurate observation: the rewritten setTtsEngine() in tts.js schedules `timeoutId = setTimeout(..., 7000)` before calling `synth.setEngine(...)` without a try/catch or clearTimeout cleanup (unlike the base code's `.finally(() => clearTimeout(timer))`). However, if synth is unavailable or synth.setEngine throws synchronously, the Promise still rejects immediately without crashing or hanging; the only impact is the 7-second timer remaining active for 7 seconds before calling a no-op reject() and logging a spurious timeout warning, making this a trivial non-blocking nit.",
+          "verdict": "minor_valid_nit"
+        }
+      ]
+    },
+    {
+      "case_id": "CTRL-16",
+      "pr_number": 2017,
+      "total_findings": 4,
+      "blocking_findings": 4,
+      "assessments": [
+        {
+          "finding_index": 0,
+          "reason": "In src/providers/SpeechProvider/tts.js, the PR introduces isRetryableError which unconditionally executes error.message.toLowerCase() inside the retry loop's catch (err) block (for attempt < MAX_RETRIES) without an outer try/catch, while SpeechProvider.actions.js calls tts.speak() without await or .catch(). Previously, catch (err) handled any rejected value safely and always ran clearTimeout(speakAlertTimeoutId) and onend({ error: true }). With this change, if synthesizeSpeechElevenLabs rejects with a non-Error or an object lacking a string .message, error.message.toLowerCase() throws an unhandled TypeError that skips clearTimeout(speakAlertTimeoutId), skips the local fallback branch, and skips onend({ error: true }) (which dispatches endSpeech()), leaving speech.isSpeaking stuck true. Guarding error?.message is a concrete edge-case fix worth making before merge.",
+          "verdict": "real_worth_acting_on"
+        },
+        {
+          "finding_index": 1,
+          "reason": "This is largely speculative/already guarded and complains about a pre-existing codebase pattern. In environments without Web Speech API, platformVoices cannot be populated, so the if (platformVoices.length && voice.lang) condition already prevents entering the SpeechSynthesisUtterance/synth block and falls through to onend({ error: true }). In addition, SpeechSynthesis.speak(msg) does not throw synchronously on normal synthesis failures, and the PR's fallback block follows the exact same pattern already used in the pre-existing local speech branch of tts.js (lines 352-375, and cancel() at line 275), which also calls this.getVoices(), new SpeechSynthesisUtterance(text), synth.cancel(), and synth.speak(msg) without checking synth or wrapping in try/catch.",
+          "verdict": "false_positive_or_noise"
+        },
+        {
+          "finding_index": 2,
+          "reason": "The PR adds a retry loop (MAX_RETRIES = 2) with 600ms and 1200ms async delay() waits, subsequent ElevenLabs synthesis calls, and a local synth.speak(msg) fallback inside tts.speak(), while tts.cancel() only pauses audioElement, clears speakQueue, and calls synth.cancel(). If cancelSpeech() is triggered while speak() is awaiting delay(backoffMs) or an in-flight retry, speak() is never aborted: after the delay resolves, it still triggers additional ElevenLabs requests and then either pushes cancelled audio into speakQueue and calls playQueue(), calls synth.speak(msg) (and synth.cancel() on Safari/Apple touch) for the cancelled phrase, or calls onend({ error: true }) after cancellation. Adding a cancellation/generation check in the retry loop and fallback path is a concrete correctness bug introduced by the async retry/fallback flow.",
+          "verdict": "real_worth_acting_on"
+        },
+        {
+          "finding_index": 3,
+          "reason": "The timer in SpeechProvider.actions.js is explicitly defined as REASONABLE_TIME_TO_AWAIT = 5000 to enforce a 5-second total wait ceiling from the start of cloud speech before alerting the user with cloudSpeakError (the same behavior already applied to slow Azure or single-attempt ElevenLabs calls exceeding 5s). Resetting, extending, or suppressing this timeout across retries directly contradicts that intentional UX design by allowing cloud TTS to stall much longer than 5s with no user feedback. Moreover, clearTimeout(speakAlertTimeoutId) is already called immediately upon exiting the retry loop with !success before the local fallback runs.",
+          "verdict": "false_positive_or_noise"
+        }
+      ]
+    },
+    {
+      "case_id": "CTRL-17",
+      "pr_number": 1955,
+      "total_findings": 0,
+      "blocking_findings": 0,
+      "assessments": []
+    },
+    {
+      "case_id": "CTRL-18",
+      "pr_number": 1952,
+      "total_findings": 0,
+      "blocking_findings": 0,
+      "assessments": []
+    },
+    {
+      "case_id": "CTRL-19",
+      "pr_number": 1914,
+      "total_findings": 0,
+      "blocking_findings": 0,
+      "assessments": []
+    },
+    {
+      "case_id": "CTRL-20",
+      "pr_number": 1891,
+      "total_findings": 2,
+      "blocking_findings": 2,
+      "assessments": [
+        {
+          "finding_index": 0,
+          "reason": "In `src/components/FixedGrid/utils.ts`, the newly added `getDeprecatedOrderedPages` accesses `item.id` without a truthiness check in both `tileItems.find((item) => item.id === id)` and `tileItems.filter((item) => !orderedIds.has(item.id))`. Although `tileItems` is typed `Array<TileItem>` in TypeScript, the callers (`handleAddRemoveRow` and `handleAddRemoveColumn` in `src/components/Board/Board.container.js`) are untyped JavaScript passing `board.tiles` directly without filtering. In the same file (`Board.container.js`), `handleLayoutChange` explicitly guards `if (!tile) return false;` when searching `board.tiles` (and `tilesIds.map(t => board.tiles.find(...))` can itself store `undefined` back into `board.tiles`), demonstrating that persisted `board.tiles` arrays in this codebase can contain falsy (`null`/`undefined`) slots. Because `order` cells are legitimately `null` for empty slots (such as when `resize` pads new rows/columns with `null`) and `.filter` inspects all entries, any sparse/nullish slot in `board.tiles` causes an uncaught `TypeError` during grid resizing\u2014a crash path newly introduced in `handleAddRemoveRow`/`handleAddRemoveColumn` by this PR.",
+          "verdict": "real_worth_acting_on"
+        },
+        {
+          "finding_index": 1,
+          "reason": "Although `lodash.chunk(restOfTiles, 0)` indeed returns `[]` if `getDeprecatedOrderedPages` were passed an `order` with zero cells (and chunking `restOfTiles` is redundant because `getTilesListForNewOrder` immediately calls `newPages.flat()`), `getDeprecatedOrderedPages` is a private unexported helper whose only call sites via `getTilesListForNewOrder` are `handleAddRemoveRow` and `handleAddRemoveColumn` in `src/components/Board/Board.container.js`. Both methods explicitly check `if (Array.isArray(board.grid.order) && board.grid.order.length)`\u2014falling back to `this.getDefaultOrdering(board.tiles)` when `order` is empty\u2014and guard row/column decrements with `board.grid.rows > 1` / `board.grid.columns > 1` (and `< 12` on add) around `resize`. Consequently, on valid fixed grids (`rows >= 1`, `columns >= 1`), `newOrder` cannot have zero cells, so the claimed silent wipe of `board.tiles` in `Board.container.js` is already guarded / a speculative hypothetical on degenerate grid state.",
+          "verdict": "false_positive_or_noise"
+        }
+      ]
+    },
+    {
+      "case_id": "CTRL-21",
+      "pr_number": 1803,
+      "total_findings": 5,
+      "blocking_findings": 4,
+      "assessments": [
+        {
+          "finding_index": 0,
+          "reason": "In CommunicatorDialogBoardItem.component.js, `getFormattedName` falls back to `navigator.language` when `board.locale` is falsy, slices to 2 lowercase characters, and unconditionally passes `{...Language[formattedLocale]}` into `<FormattedMessage>` (which is also rendered unconditionally in `ListItemText` `secondary` across all tabs). When `board.locale` or a user's `navigator.language` resolves to a code absent from `Language` (`Settings/Language/Language.messages`), `Language[formattedLocale]` is `undefined`, passing no `id` to `<FormattedMessage>` and throwing a react-intl invariant error during render.",
+          "verdict": "real_worth_acting_on"
+        },
+        {
+          "finding_index": 1,
+          "reason": "In `getFormattedName` inside CommunicatorDialogBoardItem.component.js, `const locale = lang.slice(0, 2).toLowerCase()` always produces a lowercase string of length at most 2 (e.g., `'sr'` for `'sr-ME'`). Consequently, `locale === 'sr-ME' ? 'srme' : locale` is unreachable dead code that always evaluates to `false`, causing `'sr-ME'` boards/locales to resolve to `Language['sr']` instead of the intended `Language['srme']`.",
+          "verdict": "real_worth_acting_on"
+        },
+        {
+          "finding_index": 2,
+          "reason": "In the diff, `CommunicatorDialog.messages.js` defines `boardInfoLocale` with `id: 'cboard.components.CommunicatorDialog.boardInfoLanguage'`, while `src/translations/src/cboard.json` adds `\"cboard.components.CommunicatorDialog.boardInfoLocale\": \"Language\"`. Because `<FormattedMessage {...messages['boardInfoLocale']} />` looks up and `scripts/check-messages.js` / Crowdin extract by the message `id` (`...boardInfoLanguage`), the actual ID is missing from `cboard.json` and will not be extracted or translated.",
+          "verdict": "real_worth_acting_on"
+        },
+        {
+          "finding_index": 4,
+          "reason": "The PR replaces the directly rendered `<Dialog>` in `CommunicatorDialogBoardItem.component.js` with `const PublicBoardInfo = () => (...)` defined inside `render()` and rendered as `<PublicBoardInfo />`. Because a new function reference is created on every `render()`, React treats `<PublicBoardInfo />` as a different component type and unmounts/remounts the `Dialog` on every state or prop update (including unmounting while `open={true}` when closing), breaking the dialog's close transition and resetting focus/DOM selection state.",
+          "verdict": "real_worth_acting_on"
+        }
+      ]
+    },
+    {
+      "case_id": "CTRL-22",
+      "pr_number": 1705,
+      "total_findings": 2,
+      "blocking_findings": 2,
+      "assessments": [
+        {
+          "finding_index": 0,
+          "reason": "In DeleteConfirmationDialog.js, the PR adds confirmationText state and handleDialogClose (which resets confirmationText to '' before calling handleClose), wires handleDialogClose only to the Cancel Button, and leaves <Dialog open={open} onClose={handleClose}> unchanged. When the dialog is closed via backdrop click or Escape, handleClose runs without clearing confirmationText, while MUI Dialog unmounts its children once closed. Because <TextField> also omits value={confirmationText}, reopening the dialog mounts an empty input while confirmationText remains 'delete-account', leaving the delete button (disabled={confirmationText !== DELETE_ACCOUNT}) immediately enabled and bypassing the PR's confirmation guard.",
+          "verdict": "real_worth_acting_on"
+        },
+        {
+          "finding_index": 1,
+          "reason": "The PR adds autoFocus={true} to the new <TextField> in <DialogContent> while leaving autoFocus on the Cancel <Button> later in <DialogActions>. Because React runs autoFocus (.focus()) in tree order during mount/commit, the later Cancel <Button> steals initial focus from <TextField> every time the dialog opens, breaking the PR's intended autofocus on the confirmation input and causing poor initial focus behavior for keyboard and screen-reader/accessibility users.",
+          "verdict": "real_worth_acting_on"
+        }
+      ]
+    },
+    {
+      "case_id": "CTRL-23",
+      "pr_number": 1634,
+      "total_findings": 0,
+      "blocking_findings": 0,
+      "assessments": []
+    },
+    {
+      "case_id": "CTRL-24",
+      "pr_number": 1544,
+      "total_findings": 1,
+      "blocking_findings": 1,
+      "assessments": [
+        {
+          "finding_index": 0,
+          "reason": "In the diff for `src/components/Board/SymbolSearch/SymbolSearch.component.js`, the 3rd chained replacement in `fixEspecialCharacters` is `.replace(/\u00c3/g, '\\u00ED') // Replace \u00ed`, which matches bare `\u00c3` (`\\u00C3`) with no trailing `\\u00AD` (soft hyphen). Because it runs globally before the remaining 19 `.replace(/\u00c3.../g, ...)` calls (`\u00c3\u00b3`, `\u00c3\u00ba`, `\u00c3\u00b1`, `\u00c3\u2018`, `\u00c3\u20ac`, `\u00c3\u02c6`, `\u00c3\u0152`, `\u00c3\u2019`, `\u00c3\u2122`, `\u00c3\u00a4`, `\u00c3\u00ab`, `\u00c3\u00af`, `\u00c3\u00b6`, `\u00c3\u00bc`, `\u00c3\u201e`, `\u00c3\u2039`, `\u00c3`, `\u00c3\u2013`, `\u00c3\u0153`), it replaces their leading `\u00c3` with `\\u00ED` (`\u00ed`), turning inputs like `\u00c3\u00b1` into `\u00ed\u00b1` and `\u00c3\u00b3` into `\u00ed\u00b3` and making all 19 subsequent rules unreachable dead code. It also corrupts legitimate `\u00c3` characters (such as uppercase Portuguese `\u00c3`) into `\u00ed`, and `symbolText` is assigned to `translatedId`, which `handleSuggestionSelected` uses as the tile `label` when `autoFill` is empty. Also factually accurate that the 20th rule `.replace(/\u00c3/g, '\\u00CF')` embeds a literal `\\uFFFD` replacement character rather than `\\u008F`. This is a concrete correctness bug introduced by the PR that breaks 19 of its 22 intended replacements.",
+          "verdict": "real_worth_acting_on"
+        }
+      ]
+    },
+    {
+      "case_id": "CTRL-25",
+      "pr_number": 1496,
+      "total_findings": 4,
+      "blocking_findings": 2,
+      "assessments": [
+        {
+          "finding_index": 0,
+          "reason": "Verified in the diff and base files: in src/api/api.js, getAuthToken() uses `getUserData() || {}`, whereas the new deleteAccount() reads `getUserData().id` unguarded (throwing a TypeError if userData is null/undefined) and wraps the auth check and DELETE call in `if (userId) { ... }` with no else branch. When userId is falsy, deleteAccount() silently resolves to undefined rather than throwing (unlike sibling methods postTransaction/updateSubscriber). Because PeopleContainer.handleDeleteAccount only treats thrown errors as failures, a resolved undefined causes it to call this.handleLogout() and redirect to `/login-signup/` without sending any DELETE request (reachable e.g. if DeleteConfirmationDialog\u2014rendered outside `{isLogged && ...}`\u2014remains open after userData is cleared, or from any direct caller). This is a concrete correctness bug in the deletion error-handling contract.",
+          "verdict": "real_worth_acting_on"
+        },
+        {
+          "finding_index": 1,
+          "reason": "Verified in src/components/Settings/People/People.component.js and DeleteConfirmationDialog.js: `handleCloseDeleteDialog` only calls `setOpenDeleteConfirmation(false)` without resetting `errorDeletingAccount`, and the button `onClick` only calls `setOpenDeleteConfirmation(true)`. If deletion fails (`errorDeletingAccount` becomes `true`), closing and reopening the dialog immediately displays `messages.errorDeletingAccount` instead of the confirmation prompt `messages.deleteAccountConfirmation`. Additionally, `DeleteConfirmationDialog` passes `onClose={handleClose}` to MUI `Dialog` without guarding `isDeletingAccount` (or disabling backdrop/Escape closing), allowing the user to dismiss the dialog mid-request even though `<DialogActions>` is intentionally hidden and `<LinearProgress>` is shown while `isDeletingAccount` is true. These are real UI state-management defects introduced by the PR.",
+          "verdict": "real_worth_acting_on"
+        }
+      ]
+    }
+  ]
+}

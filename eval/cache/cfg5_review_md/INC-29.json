@@ -1,0 +1,40 @@
+{
+  "case_id": "INC-29",
+  "pr_number": 1977,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg5_review_md",
+  "findings": [
+    {
+      "explanation": "`handleCopyRemoteBoard` was changed to accept `(variantBoard = false)` and copy `variantBoard` whenever it is truthy (`if (variantBoard) { toCopyBoard = variantBoard; }`). However, the confirmation dialog Accept button in `render()` still passes the method directly to `onClick={this.handleCopyRemoteBoard}` (around line 1626 in base / 1638 in head). When a user clicks Accept to copy a public board or import a Cbuilder board, React passes a `SyntheticEvent` as the first argument (`variantBoard`), which is truthy. As a result, `toCopyBoard` is assigned the `SyntheticEvent` object instead of `this.state.copyPublicBoard`, breaking `createBoardsRecursively(toCopyBoard)` and preventing public and Cbuilder board copying from working.",
+      "file": "src/components/Board/Board.container.js",
+      "line_hint": "handleCopyRemoteBoard (L1169-L1182) and Dialog Button onClick (L1626 in base)",
+      "severity": "major",
+      "suggested_fix": "Wrap the click handler in an arrow function in JSX so no `SyntheticEvent` is passed as `variantBoard`: `onClick={() => this.handleCopyRemoteBoard()}` (or accept an options/board parameter cleanly separate from event handlers, e.g. `handleCopyRemoteBoard = async (variantBoard = null) =>` while ensuring `onClick` does not pass the event).",
+      "title": "Dialog onClick passes SyntheticEvent as variantBoard to handleCopyRemoteBoard, breaking public/Cbuilder board copying",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "Changing handleCopyRemoteBoard to accept (variantBoard = false) and prioritize it when truthy breaks the existing Button onClick={this.handleCopyRemoteBoard} caller in render(), because React passes a truthy SyntheticEvent as the first argument, breaking public and Cbuilder board copying. This is a functional defect introduced by the PR."
+    },
+    {
+      "explanation": "`this.state.isVariantBoard` is initialized to `false` and `BoardTour` declares `isVariantBoard: PropTypes.bool`, but `Board.container.js` sets `const isVariantBoard = queryParams.get('variant'); this.setState({ isCbuilderBoard, isVariantBoard });`. `URLSearchParams.prototype.get` returns `string | null`, not a boolean. Passing a string such as `'true'` to `BoardTour` triggers a PropTypes type mismatch warning, `?variant=false` evaluates as truthy (triggering variant board copying and hiding the gallery), and `?variant` without a value returns `''` (falsy), failing to trigger variant behavior.",
+      "file": "src/components/Board/Board.container.js",
+      "line_hint": "L375-L377",
+      "severity": "minor",
+      "suggested_fix": "Convert the query parameter to an explicit boolean, e.g., `const isVariantBoard = queryParams.get('variant') === 'true';` (or `queryParams.has('variant') && queryParams.get('variant') !== 'false'`), so state and the `isVariantBoard` prop passed to `BoardTour` are always booleans.",
+      "title": "queryParams.get('variant') stores a string/null instead of a boolean, violating BoardTour propTypes and mishandling 'false'/empty values",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The PR introduces queryParams.get('variant'), which returns string | null rather than a boolean. This causes behavioral defects such as '?variant=false' evaluating as truthy (triggering variant board copying and hiding the tour gallery) and '?variant' evaluating as falsy, as well as a PropTypes.bool mismatch on BoardTour."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 18911,
+    "est_output_tokens_flash": 860,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

@@ -1,0 +1,38 @@
+{
+  "case_id": "INC-27",
+  "pr_number": 2208,
+  "kind": "incident",
+  "severity": "major",
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [
+    {
+      "category": "bug",
+      "explanation": "In `pushLocalChangesToApi`, the PR removes the `activeCommunicator.email !== userEmail` guard with the comment `// verifyAndUpsertCommunicator is a no-op when the email already matches.` However, `verifyAndUpsertCommunicator` in `src/components/Communicator/Communicator.actions.js` (lines 226-229) is NOT a no-op when `communicator.email === userData.email`: it only skips the fork block (lines 205-224) and still unconditionally dispatches `upsertCommunicator(updatedCommunicatorData)` (which resolves to `EDIT_COMMUNICATOR`) and `changeCommunicator(updatedCommunicatorData.id)`. In `Communicator.reducer.js` (lines 73-87), `EDIT_COMMUNICATOR` sets `lastEdited: moment().format()` on the communicator (and mutates `state.communicators` in-place). As a result, whenever a user whose active communicator already matches `userEmail` syncs any board with `needsCreate: true`, the communicator's `lastEdited` timestamp is unnecessarily bumped to the current time even though nothing on the communicator changed (and even if the subsequent board push fails), which can make the local communicator appear newer than the remote copy on future communicator syncs.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "pushLocalChangesToApi (lines 729-740)",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Either restore the `activeCommunicator.email !== userEmail` check before calling `verifyAndUpsertCommunicator`, or make `verifyAndUpsertCommunicator` return early without dispatching `upsertCommunicator`/`changeCommunicator` when the communicator already belongs to the logged-in user and has no changes.",
+      "title": "verifyAndUpsertCommunicator is not a no-op when email matches; removing the guard bumps lastEdited unnecessarily"
+    },
+    {
+      "category": "nit",
+      "explanation": "`CREATE_API_COMMUNICATOR_SUCCESS` unconditionally assigns `email: action.communicator.email` and `author: action.communicator.author`. If a server response or action payload omits `email` or `author` (making it `undefined`), this will overwrite the existing `communicator.email`/`communicator.author` with `undefined`, which would cause subsequent `communicator.email !== userData.email` checks to repeatedly fork the communicator.",
+      "file": "src/components/Communicator/Communicator.reducer.js",
+      "line_hint": "communicatorReducer, case CREATE_API_COMMUNICATOR_SUCCESS (lines 226-233)",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Preserve the existing field as a fallback when absent from the payload, e.g. `email: action.communicator.email || communicator.email` and `author: action.communicator.author || communicator.author`.",
+      "title": "Fallback for email/author in CREATE_API_COMMUNICATOR_SUCCESS if omitted in payload"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 12343,
+    "est_output_tokens_flash": 700,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

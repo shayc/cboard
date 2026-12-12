@@ -1,0 +1,66 @@
+{
+  "case_id": "INC-21",
+  "pr_number": 1106,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg0_baseline",
+  "findings": [
+    {
+      "explanation": "In `setAVoice`, `uris` is an array of strings produced by `voices.map(v => v.voiceURI)`, and the condition calls `uris.include(browserVoiceUri)` instead of `uris.includes(browserVoiceUri)`. Whenever `browserVoiceUri` is truthy and `browserVoiceLanguage === appLanguage`, this throws `TypeError: uris.include is not a function`. Because `setAVoice` executes inside `login()`'s `try` block after `dispatch(loginSuccess(loginData))`, the exception is caught by `catch (e)` and `login()` rejects with `'Unable to contact server. Try in a moment'` while leaving speech settings uninitialized.",
+      "file": "src/components/Account/Login/Login.actions.js",
+      "line_hint": "setAVoice (uris.include(browserVoiceUri))",
+      "severity": "major",
+      "suggested_fix": "Replace `uris.include(browserVoiceUri)` with `uris.includes(browserVoiceUri)`.",
+      "title": "Typo `uris.include` throws TypeError during login"
+    },
+    {
+      "explanation": "In `setAVoice`, `userVoiceLang` is computed as `voices.filter(voice => voice.voiceURI === userVoiceUri)[0]?.voiceURI`. When `userVoiceUri` is missing or does not match any voice on the current device/browser (a common cross-device scenario, and the exact fallback case the PR intends to handle), `userVoiceLang` is `undefined`. The next line immediately calls `userVoiceLang.substring(0, 2)` without optional chaining, throwing `TypeError: Cannot read properties of undefined (reading 'substring')`. Because this occurs inside `login()`'s `try` block after `loginSuccess`, `login()` rejects with a fake server-unreachable error and never reaches the `getVoiceURI` fallback.",
+      "file": "src/components/Account/Login/Login.actions.js",
+      "line_hint": "setAVoice (userVoiceLang.substring(0, 2))",
+      "severity": "major",
+      "suggested_fix": "Read the matched voice's `.lang` property with optional chaining before calling `substring`, e.g. `const matchedVoice = voices.find(voice => voice.voiceURI === userVoiceUri); const userVoiceLanguage = matchedVoice?.lang?.substring(0, 2);`.",
+      "title": "Uncaught TypeError when saved voiceURI is unavailable locally"
+    },
+    {
+      "explanation": "`userVoiceLang` reads `[0]?.voiceURI` instead of `[0]?.lang`. `userVoiceLanguage` is therefore derived from the first two characters of the voice URI (e.g., `'Go'` from `'Google US English'`) rather than the voice's BCP-47 language code (e.g., `'en'`). As a result, `appLanguage === userVoiceLanguage` will almost always evaluate to `false` even when the saved API voice matches the user's language, preventing the saved voice (and its pitch/rate) from being applied.",
+      "file": "src/components/Account/Login/Login.actions.js",
+      "line_hint": "setAVoice (voices.filter(...)[0]?.voiceURI)",
+      "severity": "major",
+      "suggested_fix": "Use `.lang` from the matching voice object instead of `.voiceURI`: `const matchedVoice = voices.find(voice => voice.voiceURI === userVoiceUri); const userVoiceLanguage = matchedVoice?.lang?.substring(0, 2);`.",
+      "title": "Voice language comparison checks `voiceURI` prefix instead of `voice.lang`"
+    },
+    {
+      "explanation": "In the base code, `changePitch` and `changeRate` were always dispatched if `loginData.settings.speech.pitch` / `.rate` existed. The PR moves `changePitch` and `changeRate` inside the `if (userVoiceUri && appLanguage === userVoiceLanguage && uris.includes(userVoiceUri))` branch. When the browser's existing voice is kept (branch 1) or when the fallback `getVoiceURI` voice is used (branch 3), `setAVoice` returns early and never restores the user's saved pitch and rate settings.",
+      "file": "src/components/Account/Login/Login.actions.js",
+      "line_hint": "setAVoice (changePitch / changeRate)",
+      "severity": "major",
+      "suggested_fix": "Dispatch `changePitch` and `changeRate` whenever `loginData.settings?.speech` has `pitch`/`rate`, independent of which voice selection branch succeeds.",
+      "title": "Saved speech pitch and rate are skipped when using browser or fallback voice"
+    },
+    {
+      "explanation": "`setAVoice` uses optional chaining for `loginData.settings?.language?.lang`, indicating `loginData.settings` may be undefined, but accesses `loginData.settings.speech` without optional chaining. If `loginData.settings` is null or undefined, `loginData.settings.speech` throws a `TypeError` inside `login()`'s `try` block and causes `login()` to reject with the disconnected message after `loginSuccess`.",
+      "file": "src/components/Account/Login/Login.actions.js",
+      "line_hint": "setAVoice (if (loginData.settings.speech))",
+      "severity": "minor",
+      "suggested_fix": "Use optional chaining: `if (loginData.settings?.speech)`.",
+      "title": "Missing optional chaining on `loginData.settings.speech`"
+    },
+    {
+      "explanation": "`voices` is added to `LanguageContainer.propTypes` and mapped from `state.speech.voices` in `mapStateToProps`, but `this.props.voices` is never referenced anywhere in `LanguageContainer`.",
+      "file": "src/components/Settings/Language/Language.container.js",
+      "line_hint": "LanguageContainer.propTypes / mapStateToProps",
+      "severity": "minor",
+      "suggested_fix": "Remove the unused `voices` propType and `voices: state.speech.voices` mapping from `Language.container.js`.",
+      "title": "Unused `voices` prop added to LanguageContainer"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 4918,
+    "est_output_tokens_flash": 1292,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

@@ -1,0 +1,53 @@
+{
+  "case_id": "INC-47",
+  "pr_number": 2221,
+  "kind": "incident",
+  "severity": "minor",
+  "config_id": "cfg2b_posthoc_nits",
+  "findings": [
+    {
+      "explanation": "The PR description states that local unauthenticated changes are discarded on login \"if the user is not a first-time user or already has saved communicators on the backend\". However, `login` only checks `hasRemoteCommunicators` (`loginData.communicators && loginData.communicators.length > 0`) and ignores `loginData.isFirstLogin`. As a result, a returning user (`loginData.isFirstLogin === false`) whose backend account has an empty `communicators` array will keep their unauthenticated local boards and communicator edits instead of restoring clean state. Note that if `discardLocalChanges` is also enabled for `loginData.isFirstLogin === false`, `Communicator.reducer.js` must also ensure `activeCommunicatorId` falls back to `defaultCommunicatorID` when `userCommunicators` is empty so it does not point to a discarded local communicator ID (which would make `currentCommunicator` `undefined` in `Board.container.js`).",
+      "file": "src/components/Account/Login/Login.actions.js",
+      "line_hint": "login (around lines 176-178 in diff)",
+      "severity": "major",
+      "suggested_fix": "Set `const discardLocalChanges = loginData.isFirstLogin === false || hasRemoteCommunicators;` in `Login.actions.js`, and in `src/components/Communicator/Communicator.reducer.js` (`LOGIN_SUCCESS`), when `userCommunicators` is empty and `action.payload.discardLocalChanges` is true, fall back `activeCommunicatorId` to `defaultCommunicatorID` (or verify `base.some(c => c.id === state.activeCommunicatorId)`).",
+      "title": "Returning users without saved communicators do not discard local changes on login",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "In Login.actions.js, the PR introduced `discardLocalChanges = hasRemoteCommunicators` without checking `loginData.isFirstLogin === false`, causing returning users with empty `communicators` to retain local unauthenticated changes instead of discarding them as specified. This is a behavioral/sync defect introduced by the PR."
+    },
+    {
+      "explanation": "`<Dialog>` sets `aria-labelledby=\"dialog\"`, but neither the modal title `<Typography variant=\"h3\">` nor any other child element has `id=\"dialog\"`. Screen readers and other assistive technologies therefore cannot associate the dialog with its heading (\"You are not logged in\").",
+      "file": "src/components/LoggedInFeature/UnauthenticatedEditModal.js",
+      "line_hint": "UnauthenticatedEditModal (lines 15-25)",
+      "severity": "major",
+      "suggested_fix": "Add `id=\"dialog\"` (or a more specific ID such as `id=\"unauthenticated-edit-dialog-title\"` matching `aria-labelledby`) to the `<Typography variant=\"h3\">` element rendering `<FormattedMessage {...messages.title} />`.",
+      "title": "Dialog aria-labelledby references a non-existent element ID",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The newly added UnauthenticatedEditModal component sets `aria-labelledby=\"dialog\"` on `<Dialog>` without any child element having `id=\"dialog\"`, breaking assistive technology dialog labeling. Accessibility defects are categorized as bugs and this file was introduced by the PR."
+    },
+    {
+      "explanation": "In the `discardLocalChanges` branch of `LOGIN_SUCCESS`, `action.payload.boards` is mapped directly with `deepCopy(b)` and `b.id` without checking that each entry is non-null and has an `id`. Both the previous `ADD_BOARDS` reducer case (`b != null && b.id`) and the non-discard branch immediately below it (`b?.id`) explicitly filter out null or malformed entries. If `action.payload.boards` contains a `null` entry, `remoteBoards.map(b => b.id)` will throw a `TypeError` and abort login.",
+      "file": "src/components/Board/Board.reducer.js",
+      "line_hint": "boardReducer LOGIN_SUCCESS (discardLocalChanges branch)",
+      "severity": "minor",
+      "suggested_fix": "Filter `(action.payload.boards || []).filter(b => b != null && b.id)` before calling `deepCopy(b)` and building `remoteIds`/`syncMeta` in the `discardLocalChanges` branch, matching the non-discard branch.",
+      "title": "Missing null/id guard on action.payload.boards in discardLocalChanges branch",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "The new `discardLocalChanges` branch in `LOGIN_SUCCESS` in Board.reducer.js maps `action.payload.boards` directly with `b.id` without filtering `b != null && b.id` (unlike `ADD_BOARDS` and the non-discard branch below it), which can throw a `TypeError` on null entries. This runtime crash defect was introduced by the PR."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 27047,
+    "est_output_tokens_flash": 1135,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {
+    "seeded_from": "cfg0_baseline"
+  }
+}

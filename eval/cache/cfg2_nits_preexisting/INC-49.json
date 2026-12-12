@@ -1,0 +1,28 @@
+{
+  "case_id": "INC-49",
+  "pr_number": 1872,
+  "kind": "incident",
+  "severity": "minor",
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [
+    {
+      "category": "nit",
+      "explanation": "In React, `key` is a reserved special attribute handled during element creation and reconciliation; it is stripped from `props` and never forwarded to the `Tile` component or validated against `Tile.propTypes`. Declaring `key: PropTypes.string` in `propTypes` is therefore dead and misleading code that documents a prop `Tile` never receives.",
+      "file": "src/components/Board/Tile/Tile.component.js",
+      "line_hint": "propTypes (lines 28-33)",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Remove the `key: PropTypes.string` entry and its JSDoc comment from `propTypes` in `src/components/Board/Tile/Tile.component.js`.",
+      "title": "Remove reserved React `key` prop from Tile.propTypes"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 2984,
+    "est_output_tokens_flash": 189,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

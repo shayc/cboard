@@ -1,0 +1,116 @@
+{
+  "case_id": "INC-03",
+  "pr_number": 2242,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg11_targeted_callers",
+  "findings": [
+    {
+      "explanation": "`uploadBoardLocalImages` only scans and rewrites `tile?.image` for `data:` and `file:`/`cdvfile:` URLs. Cboard also stores local media in recorded tile audio (`tile.sound`) and board cover/caption media (`board.caption`), and can produce `filesystem:`/`blob:` URLs. Leaving `tile.sound` or `board.caption` unsanitized sends oversized base64 `data:` payloads to `POST /board` (causing 409/413 sync poison loops) or persists device-local URLs that fail on other devices, losing recorded tile speech and captions across devices.",
+      "file": "src/api/api.js",
+      "line_hint": "uploadBoardLocalImages (lines 467-529)",
+      "severity": "critical",
+      "suggested_fix": "Extend URL detection (`isDataURL` / `isLocalFileURL` plus `filesystem:`/`blob:` handling where applicable) and `uploadBoardLocalImages` to upload and rewrite local media URLs in `board.caption` and each tile's `tile.sound` as well as `tile.image`.",
+      "title": "uploadBoardLocalImages only sanitizes tile.image, omitting tile.sound and board.caption",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "Board with a data: or file:// URL in tile.sound (recorded tile audio) or board.caption -> src/api/api.js uploadBoardLocalImages only filters `tiles.filter(tile => isDataURL(tile?.image) || isLocalFileURL(tile?.image))` and ignores `filesystem:`/`blob:` URLs -> tile.sound and board.caption are left untouched in the board payload sent to POST /board or PUT /board/:id, causing 409/413 sync failures or broken device-local media across devices.",
+      "_triage_reason": "Verified in src/api/api.js diff: uploadBoardLocalImages only inspects and rewrites tile.image for data:/file:/cdvfile: URLs, omitting tile.sound, board.caption, and filesystem:/blob: URLs as required by REVIEW.md Section 2."
+    },
+    {
+      "explanation": "In `uploadBoardLocalImages`, the `isLocalFileURL(tile.image) && isAndroid()` branch resolves `fileEntry.file(file => resolve(file), ...)` and passes the Cordova `File` object directly to `this.uploadFile(file, name)` (`formData.append('file', file, filename)`). Likewise, `uploadFromDataURL` relies on `dataURLtoFile`, which returns `new File([u8arr], name, { type })` while `cordova-plugin-file` overrides `window.File`. In Android WebView, passing Cordova/reconstructed `File` objects directly to `FormData` can fail with status `0` or upload `0` bytes, causing every upload attempt on Android to fail (`hadFailure = true`) and trapping the board in `PENDING`.",
+      "file": "src/api/api.js",
+      "line_hint": "uploadBoardLocalImages & uploadFromDataURL (lines 457-505)",
+      "severity": "critical",
+      "suggested_fix": "Read the `File` obtained from `fileEntry.file` via `FileReader.readAsArrayBuffer(file)` and wrap it in a standard `new Blob([arrayBuffer], { type: file.type || 'application/octet-stream' })` before passing it to `this.uploadFile(blob, name)`. Update `dataURLtoFile` (or add a `dataURLtoBlob` helper used by `uploadFromDataURL`) to return a standard `Blob` instead of `new File(...)`.",
+      "title": "Cordova/reconstructed File objects passed directly to FormData fail on Android WebView",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "Android device syncing a board with tile.image as file:///.../img.png or data:image/png;base64,... -> src/api/api.js uploadBoardLocalImages resolves `fileEntry.file(file => resolve(file), ...)` and passes the Cordova File directly to `this.uploadFile(file, name)`, and `uploadFromDataURL` passes `dataURLtoFile(...)` (`new File(...)` in src/helpers.js L29) to `this.uploadFile(file, filename)` -> `formData.append('file', file, filename)` in Android WebView fails with status 0 / 0-byte upload, setting `hadFailure = true` and keeping the board trapped in PENDING.",
+      "_triage_reason": "Verified in src/api/api.js and src/helpers.js: both upload paths pass a Cordova File or reconstructed File object directly to FormData instead of converting to a standard Blob via ArrayBuffer, matching the Android WebView bug documented in REVIEW.md Section 2."
+    },
+    {
+      "explanation": "In `uploadBoardLocalImages`, if a local `file://`/`cdvfile://` file is permanently missing on the device (e.g., `FileError.NOT_FOUND_ERR` after cache clear or device migration), `resolveLocalFileSystemURL` / `fileEntry.file` error callbacks resolve to `null`, leaving `url = null` and setting `hadFailure = true`. Similarly, if `tile.image` is a malformed or non-base64 `data:` URL (e.g., `data:image/svg+xml,<svg...>` or truncated base64), `dataURLtoFile` throws inside `uploadFromDataURL`, which catches and returns `null`, also setting `hadFailure = true`. Because `sanitizeBoardImages` throws `'image upload failed'` whenever `hadFailure` is true, `createApiBoard`/`updateApiBoard` aborts on every sync cycle forever, trapping the entire board in `PENDING` and preventing any changes from ever syncing.",
+      "file": "src/api/api.js",
+      "line_hint": "uploadFromDataURL & uploadBoardLocalImages (lines 457-520)",
+      "severity": "critical",
+      "suggested_fix": "Distinguish permanent local errors (such as `FileError.NOT_FOUND_ERR` / `ENCODING_ERR` in `resolveLocalFileSystemURL` or unparseable `data:` URIs in `dataURLtoFile`) from transient network/auth/5xx upload errors. Clear or drop permanently unrecoverable local URLs instead of setting `hadFailure = true` so the board can graduate from `PENDING`, while keeping `hadFailure = true` only for retryable upload failures.",
+      "title": "Missing local files and malformed data URLs permanently trap boards in PENDING",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "Board has a deleted local file (file://) or malformed/non-base64 data: URL (e.g., `data:image/svg+xml,<svg...>` where `dataURLtoFile` throws) -> src/api/api.js `resolveLocalFileSystemURL` error callback resolves `null` or `uploadFromDataURL` catches and returns `null` -> `uploadBoardLocalImages` sets `hadFailure = true` -> `sanitizeBoardImages` in src/components/Board/Board.actions.js throws `'image upload failed'` -> `createApiBoard`/`updateApiBoard` aborts on every sync cycle forever, trapping the board in PENDING.",
+      "_triage_reason": "Verified in src/api/api.js and src/components/Board/Board.actions.js: permanent local file errors and malformed data: URLs produce `url = null`, which unconditionally sets `hadFailure = true` and aborts sync permanently."
+    },
+    {
+      "explanation": "`syncBoardsWithAPI` destructures only `{ board: sanitized }` from `API.uploadBoardLocalImages(boardToCreate)` and ignores `hadFailure`. If any tile upload fails, `API.createBoard(sanitized)` is still called with remaining `data:` or `file://` URLs (triggering a 409 or sending device-local `file://` paths to the server). Additionally, when `API.createBoard` throws, the `catch` block calls `this.prepareLocalBoard(boardToCreate)` with the pre-sanitization `boardToCreate` rather than `sanitized`, discarding all partial `/media` upload URLs that succeeded and keeping raw `data:`/`file://` URLs in Redux.",
+      "file": "src/components/Settings/Import/Import.container.js",
+      "line_hint": "syncBoardsWithAPI (lines 94-110)",
+      "severity": "major",
+      "suggested_fix": "Store the working copy in `let currentBoard = boardToCreate;`, destructure `{ board: sanitized, hadFailure }`, immediately set `currentBoard = sanitized;`, throw before calling `API.createBoard(currentBoard)` if `hadFailure` is true, and pass `currentBoard` instead of `boardToCreate` to `this.prepareLocalBoard` inside the `catch` block.",
+      "title": "Import syncBoardsWithAPI ignores hadFailure and discards partial uploads in catch block",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "Logged-in user imports a board with multiple data:/file:// tile images where one upload fails -> src/components/Settings/Import/Import.container.js `syncBoardsWithAPI` destructures only `{ board: sanitized }` from `API.uploadBoardLocalImages(boardToCreate)` ignoring `hadFailure` -> calls `API.createBoard(sanitized)` with remaining unsanitized local URLs (triggering 409 or sending file:// URLs to server) -> on `API.createBoard` error, the `catch` block passes pre-sanitization `boardToCreate` to `this.prepareLocalBoard(boardToCreate)`, discarding all partial `/media` uploads.",
+      "_triage_reason": "Verified in src/components/Settings/Import/Import.container.js diff and base context: `hadFailure` is ignored before `API.createBoard(sanitized)` and the `catch` block reverts to `boardToCreate` instead of `sanitized`."
+    },
+    {
+      "explanation": "`publishBoard` destructures `{ board: sanitized }` from `API.uploadBoardLocalImages(boardData)` without checking `hadFailure`. On a partial or total upload failure, `sanitized` still contains `data:` or `file://` URLs, yet `publishBoard` still proceeds to call `API.updateBoard(sanitized)`, sending unsanitized local URLs to `PUT /board/:id` and potentially persisting broken `file://` URLs onto a published public board (`isPublic: true`). It also dispatches `replaceBoard(boardData, sanitized)` unconditionally even when `sanitized === boardData`.",
+      "file": "src/components/Communicator/CommunicatorDialog/CommunicatorDialog.container.js",
+      "line_hint": "publishBoard (lines 443-451)",
+      "severity": "major",
+      "suggested_fix": "Only call `replaceBoard(boardData, sanitized)` when `sanitized !== boardData`, and check `if (hadFailure)` before calling `API.updateBoard(sanitized)` so boards with failed local media uploads are not sent to `PUT /board/:id` or published with unresolvable local URLs.",
+      "title": "publishBoard ignores hadFailure and sends unsanitized local images to PUT /board/:id",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "Logged-in user publishes a board containing a local image whose upload fails -> src/components/Communicator/CommunicatorDialog/CommunicatorDialog.container.js `publishBoard` destructures only `{ board: sanitized }` from `API.uploadBoardLocalImages(boardData)` without checking `hadFailure` -> proceeds to call `API.updateBoard(sanitized)` with `isPublic: true` and unsanitized `data:`/`file://` URLs, and always dispatches `replaceBoard(boardData, sanitized)` even when `sanitized === boardData`.",
+      "_triage_reason": "Verified in src/components/Communicator/CommunicatorDialog/CommunicatorDialog.container.js diff: `hadFailure` is not checked before calling `API.updateBoard(sanitized)`, allowing failed local media URLs to be sent to PUT /board/:id on publish."
+    },
+    {
+      "explanation": "`sanitizeBoardImages` awaits `API.uploadBoardLocalImages(board)` (which uploads batches of 5 files over the network) and then dispatches `updateBoard(sanitized)` and returns `sanitized`, which was constructed from the pre-upload `board` snapshot. Any concurrent edits made to that board in Redux while uploads were in flight (such as tile changes or `loadBoard` ID rewrites) are overwritten locally and on the server. Additionally, on non-Android platforms, `uploadBoardLocalImages` includes `file://`/`cdvfile://` tiles in `targets` and allocates a new `sanitizedBoard` object even when `urlByTileId` is empty, making `sanitized !== board` true and triggering a redundant `updateBoard` dispatch on every sync.",
+      "file": "src/components/Board/Board.actions.js",
+      "line_hint": "sanitizeBoardImages (lines 953-966) and uploadBoardLocalImages in src/api/api.js",
+      "severity": "major",
+      "suggested_fix": "In `uploadBoardLocalImages`, exclude non-Android `file://` URLs from `targets` (or return the original `board` reference when no URLs were replaced). In `sanitizeBoardImages`, accept `getState` and merge uploaded URLs onto the latest board from `getState().board?.boards` by `board.id` (replacing only tiles whose `image` still matches the uploaded local URL, falling back to `sanitized` if not present) before dispatching `updateBoard` and returning the payload.",
+      "title": "sanitizeBoardImages can clobber concurrent edits with a stale snapshot and dispatches redundantly on non-Android file:// tiles",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "1) User edits a board (or sync rewrites loadBoard IDs) in Redux while `API.uploadBoardLocalImages(board)` is awaiting batch uploads -> `sanitizeBoardImages` in src/components/Board/Board.actions.js dispatches `updateBoard(sanitized)` and returns `sanitized` built from the stale pre-upload `board` snapshot, overwriting concurrent edits. 2) On non-Android, a board with a `file://` tile enters `targets` in `uploadBoardLocalImages`, returns early without modifying `urlByTileId`, and allocates a new `sanitizedBoard` object so `sanitized !== board` triggers a redundant `updateBoard` dispatch on every sync.",
+      "_triage_reason": "Verified in src/components/Board/Board.actions.js and src/api/api.js: `sanitizeBoardImages` does not re-read fresh Redux state after awaiting network uploads, and `uploadBoardLocalImages` returns a new board reference for non-Android `file://` tiles even when nothing changed."
+    },
+    {
+      "explanation": "`uploadBoardLocalImages` stores uploaded URLs in a plain object `{}` keyed by `tile.id`. If any tile with a local image has `id === undefined` (e.g., an imported tile without an ID) and `tiles` contains a `null` or `undefined` slot, `urlByTileId[tile?.id]` evaluates `urlByTileId[undefined]` as truthy and executes `{ ...tile, image: urlByTileId[tile.id] }`, throwing `TypeError: Cannot read properties of null (reading 'id')`. Missing or duplicate `tile.id`s also collide and overwrite unrelated tiles, and plain `{}` lookup matches `Object.prototype` keys (such as `'toString'`) as truthy.",
+      "file": "src/api/api.js",
+      "line_hint": "uploadBoardLocalImages (lines 476-528)",
+      "severity": "minor",
+      "suggested_fix": "Track target tiles by array index using a `Map` (`urlByIndex.set(index, url)`), guard `if (!tile) return tile;` when mapping `tiles`, and check `urlByIndex.has(index)` to apply updates.",
+      "title": "Keying urlByTileId by tile.id collides on missing/duplicate IDs and can throw on null tile slots",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "Board has an imported tile with `id === undefined` and a local image, plus a `null`/`undefined` slot in `board.tiles` (or duplicate/missing `tile.id`s) -> `uploadBoardLocalImages` in src/api/api.js writes `urlByTileId[tile.id] = url` (setting key `'undefined'`) -> `tiles.map(tile => urlByTileId[(tile?.id)] ? { ...tile, image: urlByTileId[tile.id] } : tile)` evaluates `urlByTileId[undefined]` as truthy for the `null` slot and throws `TypeError: Cannot read properties of null (reading 'id')`, or overwrites unrelated tiles sharing missing/duplicate IDs.",
+      "_triage_reason": "Verified in src/api/api.js diff: keying `urlByTileId` by `tile.id` on a plain `{}` collides on missing/duplicate IDs and crashes on `null`/`undefined` tile slots when `urlByTileId[undefined]` is set."
+    },
+    {
+      "explanation": "`uploadBoardLocalImages` calls `this.uploadFromDataURL(tile.image, tile.id, true)` with `checkExtension = true`. Although `dataURLtoFile(dataURL, filename, true)` appends the MIME extension to `file.name`, `uploadFromDataURL` passes the original extensionless `filename` (`tile.id`) to `this.uploadFile(file, filename)`, so `formData.append('file', file, filename)` overrides `file.name` and strips the extension from the uploaded multipart filename.",
+      "file": "src/api/api.js",
+      "line_hint": "uploadFromDataURL (lines 457-464)",
+      "severity": "minor",
+      "suggested_fix": "Pass the extension-suffixed filename (e.g., `file.name || filename`, or compute the extension before calling `uploadFile`) as the second argument to `this.uploadFile`.",
+      "title": "uploadFromDataURL strips the computed file extension when calling uploadFile",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "failure_trace": "Board has a tile with a `data:image/png;base64,...` image and extensionless `tile.id` (e.g., `'t1'`) -> `uploadBoardLocalImages` calls `this.uploadFromDataURL(tile.image, tile.id, true)` -> `dataURLtoFile` in src/helpers.js computes `name = 't1.png'` on `file.name`, but `uploadFromDataURL` in src/api/api.js calls `this.uploadFile(file, filename)` with the original extensionless `filename` (`'t1'`) -> `formData.append('file', file, filename)` strips the `.png` extension from the uploaded multipart filename.",
+      "_triage_reason": "Verified in src/api/api.js and src/helpers.js: `uploadBoardLocalImages` passes `checkExtension = true` with `tile.id`, yet `uploadFromDataURL` passes the original `filename` rather than `file.name` to `uploadFile`, overriding `file.name` in `FormData.append`."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 19212,
+    "est_output_tokens_flash": 1786,
+    "est_input_tokens_pro": 16386,
+    "est_output_tokens_pro": 2386,
+    "high_risk_escalated": true
+  },
+  "trace": {
+    "posthoc_dropped_fps": 0
+  }
+}

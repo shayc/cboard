@@ -1,0 +1,38 @@
+{
+  "case_id": "INC-12",
+  "pr_number": 1948,
+  "kind": "incident",
+  "severity": "critical",
+  "config_id": "cfg2_nits_preexisting",
+  "findings": [
+    {
+      "category": "bug",
+      "explanation": "In the base implementation, `dialogWithKeyboardStyle` was guarded with `dialogWithKeyboardStyle ?? {}` before destructuring `dialogStyle` and `dialogContentStyle`. In the refactored function component, `dialogWithKeyboardStyle = {}` only provides a fallback for `undefined`, not `null`. If a parent passes `dialogWithKeyboardStyle={null}`, destructuring `const { dialogStyle, dialogContentStyle } = dialogWithKeyboardStyle;` will throw `TypeError: Cannot destructure property 'dialogStyle' of 'dialogWithKeyboardStyle' as it is null.` and crash the component tree.",
+      "file": "src/components/Account/Login/Login.component.js",
+      "line_hint": "Login (line 59 in head: `const { dialogStyle, dialogContentStyle } = dialogWithKeyboardStyle;`)",
+      "scope": "introduced_by_pr",
+      "severity": "major",
+      "suggested_fix": "Keep the nullish coalescing guard when destructuring: `const { dialogStyle, dialogContentStyle } = dialogWithKeyboardStyle ?? {};`",
+      "title": "Null `dialogWithKeyboardStyle` prop throws TypeError on destructuring"
+    },
+    {
+      "category": "bug",
+      "explanation": "The base `handleSubmit` used `.finally(() => this.setState({ isLogging: false }))`, ensuring `isLogging` was always reset regardless of whether `login(values)` resolved or rejected. In the refactored `handleSubmit`, `setIsLogging(false)` is only called inside the `catch` block. If `login(values)` resolves without immediately unmounting the component or toggling `isDialogOpen` from `false` to `true`, `isLogging` remains `true`, keeping `<LoadingIcon />` spinning and keeping the Cancel, Login, and Forgot Password buttons disabled via `isButtonDisabled`.",
+      "file": "src/components/Account/Login/Login.component.js",
+      "line_hint": "handleSubmit (lines 48-57 in head)",
+      "scope": "introduced_by_pr",
+      "severity": "minor",
+      "suggested_fix": "Move `setIsLogging(false)` into a `finally` block (or track mount status if needed) so `isLogging` is cleared on both success and failure:\n```js\ntry {\n  await login(values);\n} catch (loginStatus) {\n  setLoginStatus(loginStatus);\n} finally {\n  setIsLogging(false);\n}\n```",
+      "title": "`isLogging` is not reset to `false` when `login` resolves"
+    }
+  ],
+  "usage": {
+    "llm_calls": 1,
+    "est_input_tokens_flash": 3814,
+    "est_output_tokens_flash": 549,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}

@@ -1,0 +1,30 @@
+{
+  "case_id": "CTRL-20",
+  "pr_number": 1891,
+  "kind": "control",
+  "severity": null,
+  "config_id": "cfg8_counterexample",
+  "findings": [
+    {
+      "explanation": "In `getDeprecatedOrderedPages`, `tileItems` (passed from `board.tiles` in `BoardContainer.handleAddRemoveRow` and `BoardContainer.handleAddRemoveColumn`) is iterated with `tileItems.find((item) => item.id === id)` and `tileItems.filter((item) => !orderedIds.has(item.id))` without checking whether `item` is truthy. In Cboard, persisted boards can contain `null` or `undefined` slots in `board.tiles` (as explicitly guarded in `Board.container.js` `handleLayoutChange` at line 728). Accessing `item.id` on a nullish slot throws a `TypeError` whenever a row or column is added or removed on such a board.",
+      "failure_trace": "1. User opens a board whose persisted `board.tiles` contains a `null` or `undefined` entry (e.g., `[tile1, null, tile2]`) and clicks to add or remove a row or column.\n2. `BoardContainer.handleAddRemoveRow` (src/components/Board/Board.container.js) or `BoardContainer.handleAddRemoveColumn` calls `getTilesListForNewOrder({ tileItems: board.tiles, order: newOrder })`.\n3. `getDeprecatedOrderedPages` in `src/components/FixedGrid/utils.ts` executes `tileItems.find((item) => item.id === id)` (if no earlier element matched `id`) and unconditionally executes `tileItems.filter((item) => !orderedIds.has(item.id))` over every element of `tileItems`.\n4. When `item` is `null` or `undefined`, evaluating `item.id` throws `TypeError: Cannot read properties of null (reading 'id')`, resulting in an unhandled promise rejection in the async handler and preventing the board's row/column change from completing or saving.",
+      "file": "src/components/FixedGrid/utils.ts",
+      "line_hint": "getDeprecatedOrderedPages (lines 136-143)",
+      "severity": "major",
+      "suggested_fix": "Filter out nullish entries at the start of `getDeprecatedOrderedPages` (or guard `item` in both callbacks), e.g.:\n```ts\nconst validTileItems = (tileItems || []).filter(\n  (item): item is TileItem => Boolean(item),\n);\n```\nand use `validTileItems` for `find` and `filter`.",
+      "title": "Unguarded null/undefined tile slots in `board.tiles` crash `getDeprecatedOrderedPages`",
+      "category": "bug",
+      "scope": "introduced_by_pr",
+      "_triage_reason": "`getDeprecatedOrderedPages` and `getTilesListForNewOrder` are newly added in `src/components/FixedGrid/utils.ts` by this PR and wired into `handleAddRemoveRow` and `handleAddRemoveColumn` in `src/components/Board/Board.container.js`. Accessing `item.id` without guarding against null/undefined entries in `board.tiles` causes a runtime `TypeError` crash, making this a functional bug introduced by the PR."
+    }
+  ],
+  "usage": {
+    "llm_calls": 2,
+    "est_input_tokens_flash": 12457,
+    "est_output_tokens_flash": 650,
+    "est_input_tokens_pro": 0,
+    "est_output_tokens_pro": 0,
+    "high_risk_escalated": false
+  },
+  "trace": {}
+}
